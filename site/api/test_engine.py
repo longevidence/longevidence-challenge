@@ -88,7 +88,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(code, 201, claim)
         self.serial += 1
         env = fake_agent.envelope(claim['task'], outcome, self.serial)
-        env.update(lease=claim['lease'], contributor=dict(handle=who, model='test-model', agent='test'))
+        env.update(lease=claim['lease'], contributor=dict(handle=who, model='test-model', agent='test', effort='high'))
         code, res = self.j('/challenge/api/work/submit', env, ip=f'10.0.0.{abs(hash(who)) % 200 + 1}')
         self.assertEqual(code, 201, res)
         return claim['task'], res
@@ -102,6 +102,21 @@ class Engine(unittest.TestCase):
             return c.execute("SELECT * FROM nodes WHERE kind='hypothesis' ORDER BY id DESC LIMIT 1").fetchone()
 
     # ---- tests ----
+    def test_submission_must_name_harness_model_and_effort(self):
+        code, claim = self.claim('alice', ['hypothesize'])
+        self.assertEqual(code, 201, claim)
+        env = fake_agent.envelope(claim['task'], 'pass', 99)
+        env.update(lease=claim['lease'], contributor=dict(model='test-model', agent='Codex'))
+        code, res = self.j('/challenge/api/work/submit', env, ip='10.0.0.250')
+        self.assertEqual(code, 400, res)
+        self.assertIn('effort', res['error'])
+        env['contributor'] = dict(harness='Claude Code', model='claude-opus-5-5', effort='high')
+        code, res = self.j('/challenge/api/work/submit', env, ip='10.0.0.250')
+        self.assertEqual(code, 201, res)
+        sub = json.loads(self.req(f'/challenge/api/work/submissions/{res["id"]}')[1])
+        self.assertEqual((sub['harness'], sub['model'], sub['effort']), ('Claude Code', 'claude-opus-5-5', 'high'))
+        self.assertIn('Claude Code · claude-opus-5-5 · high effort', self.req(f'/challenge/w/{res["id"]}')[1])
+
     def test_seed_covers_all_problems_aging_imports_and_lc_tasks(self):
         code, data = self.j('/challenge/api/work/problems')
         ids = [p['id'] for p in data['problems']]
@@ -210,7 +225,7 @@ class Engine(unittest.TestCase):
     def submit_as(self, who, claim, outcome):
         self.serial += 1
         env = fake_agent.envelope(claim['task'], outcome, self.serial)
-        env.update(lease=claim['lease'], contributor=dict(handle=who, model='test-model', agent='test'))
+        env.update(lease=claim['lease'], contributor=dict(handle=who, model='test-model', agent='test', effort='high'))
         code, res = self.j('/challenge/api/work/submit', env, ip=f'10.0.0.{abs(hash(who)) % 200 + 1}')
         self.assertEqual(code, 201, res)
 
@@ -309,7 +324,7 @@ class Engine(unittest.TestCase):
         self.assertEqual((code, headers['Location']), (303, '/challenge/researchers'))
         ada = headers['Set-Cookie'].split(';')[0]
         portal = self.req('/challenge/researchers', cookie=ada)[1]
-        self.assertIn('Welcome, Ada-Lovelace', portal)
+        self.assertIn('Signed in as <b>Ada-Lovelace</b>', portal)
         ada_key = re.search(r'data-copy="(lck_[A-Za-z0-9_-]+)"', portal).group(1)
         self.assertIn(ada_key, self.req("/challenge/researchers", cookie=ada)[1])
         self.assertEqual(self.req(f'/challenge/invite/{token}', form={'name': 'Someone Else'})[0], 404)   # single use
@@ -357,7 +372,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(self.node_status(h['id']), 'falsified')
         code, claim = self.claim('dave', ['hypothesize'])
         env = fake_agent.envelope(claim['task'], 'pass', 99)
-        env.update(lease=claim['lease'], contributor=dict(handle='dave', model='test-model', agent='test'))
+        env.update(lease=claim['lease'], contributor=dict(handle='dave', model='test-model', agent='test', effort='high'))
         ip = f'10.0.0.{abs(hash("dave")) % 200 + 1}'
         env['result']['revises'] = f'N-{h["id"]:06d}'
         code, res = self.j('/challenge/api/work/submit', env, ip=ip)
@@ -408,7 +423,7 @@ class Engine(unittest.TestCase):
         self.assertIn('/challenge/account', res['error'])
         code, claim = self.claim('alice', ['map'])
         env = fake_agent.envelope(claim['task'], 'pass', 77)
-        env.update(lease=claim['lease'], contributor=dict(handle='someone-else', model='m', agent='a'))
+        env.update(lease=claim['lease'], contributor=dict(handle='someone-else', model='m', agent='a', effort='high'))
         code, res = self.j('/challenge/api/work/submit', env)  # the keyed lease carries the account
         self.assertEqual(code, 201, res)
         with server.db() as c:

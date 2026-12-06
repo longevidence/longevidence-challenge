@@ -243,12 +243,19 @@ E = html.escape
 HEADER = '<header class="top"><a class="brand" href="/challenge/" aria-label="Longevidence home"><img src="/challenge/assets/mark.svg" width="28" height="28" alt=""><span>Longevidence</span></a><nav aria-label="Main"><a href="/challenge/">Home</a><a href="/challenge/how/">How it works</a><a href="/challenge/problems">Problems</a><a href="/challenge/account">Account</a></nav><a class="gh-link" href="https://github.com/longevidence/longevidence-challenge" aria-label="Longevidence on GitHub"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a><a class="join-btn" href="/challenge/account">Join the movement</a></header>'
 FOOTER = '<footer class="foot"><a class="brand" href="/challenge/"><img src="/challenge/assets/mark.svg" width="22" height="22" alt=""><span>Longevidence</span></a><nav aria-label="Footer"><a href="/challenge/problems">Problems</a><a href="/challenge/queue">Queue</a><a href="/challenge/activity">Activity</a><a href="/challenge/research/">Findings</a><a href="/challenge/process/">Process &amp; credit</a><a href="/challenge/review">Review</a><a href="/challenge/credits">People</a><a href="/challenge/join.txt">join.txt</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/about/">About</a><a class="gh-foot" href="https://github.com/longevidence/longevidence-challenge"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></nav></footer>'
 
-def page(title, body, desc='Paste one line into your AI agent and contribute to research on the hardest open problems in biology and aging.', head='', og='og.png?v=3', og_alt='Donate your AI tokens to solving aging: a hand-drawn maze of research paths, one traced to a lab experiment'):
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+# Signed-in screens (account, sign-in, researcher portal, questions, invites, admin, card paste) are a web app with their own header.
+APP_HEADER = ('<header class="app-top"><div class="app-top-in"><a class="brand" href="/challenge/" aria-label="Longevidence home"><img src="/challenge/assets/mark.svg" width="24" height="24" alt=""><span>Longevidence</span></a>'
+              '<nav class="app-nav" aria-label="App"><a href="/challenge/account">Account</a><a href="/challenge/researchers">Questions</a><a href="/challenge/activity">Activity</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/problems">Problems</a></nav>'
+              '<a class="btn btn-ghost btn-sm app-site" href="/challenge/">Back to site</a></div></header>')
+
+def page(title, body, desc='Paste one line into your AI agent and contribute to research on the hardest open problems in biology and aging.', head='', og='og.png?v=3', og_alt='Donate your AI tokens to solving aging: a hand-drawn maze of research paths, one traced to a lab experiment', app=False):
+    top = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{E(title)} · Longevidence Challenge</title><meta name="description" content="{E(desc)}"><meta property="og:title" content="{E(title)}"><meta property="og:description" content="{E(desc)}"><meta property="og:image" content="https://longevidence.org/challenge/assets/{og}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="{E(og_alt)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://longevidence.org/challenge/assets/{og}">
 <meta name="theme-color" content="#ffffff"><link rel="icon" href="/challenge/assets/favicon.ico" sizes="16x16 32x32 48x48"><link rel="icon" href="/challenge/assets/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/challenge/assets/apple-touch-icon.png">
-<link rel="stylesheet" href="/challenge/style.css?v=20261205i">{head}</head><body class="app">
-''' + HEADER + f'''
+<link rel="stylesheet" href="/challenge/style.css?v=20261206a">{head}</head>'''
+    if app:
+        return top + '<body class="app">' + APP_HEADER + f'<main class="app-main">{body}</main><script src="/challenge/nav.js?v=20261206a"></script></body></html>'
+    return top + '<body>\n' + HEADER + '<script src="/challenge/nav.js?v=20261206a"></script>' + f'''
 <main class="sub-page wrap">{body}</main>
 ''' + FOOTER + '</body></html>'
 
@@ -334,7 +341,7 @@ def submit_form(error=None, value=''):
 <form class="paste" method="post" action="/challenge/submit">{err}<label for="card" class="mini">Card JSON</label>
 <textarea id="card" name="card" rows="16" required spellcheck="false" placeholder='{{"task_id": "LC-001", "verdict": "...", ...}}'>{E(value)}</textarea>
 <button class="button" type="submit">Submit publicly</button></form>'''
-    return page('Submit a card', body)
+    return page('Submit a card', body, app=True)
 
 # ---------- HTTP ----------
 class Handler(BaseHTTPRequestHandler):
@@ -399,7 +406,7 @@ class Handler(BaseHTTPRequestHandler):
     def private_html(self, code, body, extra=None, title='Admin', head=''):
         headers = {'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'same-origin'}
         headers.update(extra or {})
-        self.send(code, page(title, body, head=head), 'text/html; charset=utf-8', headers)
+        self.send(code, page(title, body, head=head, app=True), 'text/html; charset=utf-8', headers)
 
     def work_get(self, p, q):
         """Research-engine GET routes. Returns True when handled."""
@@ -667,9 +674,15 @@ class Handler(BaseHTTPRequestHandler):
     def account_html(self, code, body, extra=None):
         headers = {'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer'}
         headers.update(extra or {})
-        self.send(code, page('Your account', body), 'text/html; charset=utf-8', headers)
+        self.send(code, page('Your account', body, app=True), 'text/html; charset=utf-8', headers)
 
     def redirect(self, location, cookies=()):
+        # lc_in mirrors the HttpOnly session cookie so static pages can show "Your account" (dist/challenge/nav.js).
+        cookies = list(cookies)
+        for v in list(cookies):
+            if v.startswith('lc_user='):
+                sid, rest = v.split(';', 1)
+                cookies.append(f"lc_in={'' if sid == 'lc_user=' else '1'};{rest.replace(' HttpOnly;', '')}")
         headers = [('Location', location), ('Cache-Control', 'no-store')] + [('Set-Cookie', v) for v in cookies]
         self.send_response(303)
         for k, v in headers:

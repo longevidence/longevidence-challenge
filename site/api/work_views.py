@@ -194,19 +194,21 @@ Everything they find goes on a public page under your name.</p>
 <h2 class="h-small">See what is being worked on</h2><p><a class="inline" href="/challenge/problems">All problems and questions</a></p>'''
     key = ''
     if new_key:
-        key = f'''<div class="admin-msg token"><p><b>Your API key.</b> View and copy it here whenever you need it.</p>{account_views._copyable(new_key, "Copy", "acct-key")}</div><script src="/challenge/copy.js" defer></script>'''
-    rows = ''.join(f'''<li><a href="/challenge/n/{q['id']}"><span class="mono">{E(q['ref'])}</span><span class="who">{E(q['question'])}</span>
-<span class="when mono">{E(' · '.join(x for x in (q['state']['evidence'], q['state']['blocked'], f"{q['state']['hypotheses']} ideas") if x))}</span></a></li>''' for q in questions)
-    api = (f'''<details class="admin-details"><summary>Add questions from a script</summary><pre class="mono" style="white-space:pre-wrap">curl -X POST {base}/challenge/api/questions \\
+        key = f'''<section class="ui-card"><div class="ui-card-head"><h2 class="ui-card-title">API key</h2>
+<p class="ui-card-desc">For adding questions from a script, and for your agents.</p></div><div class="ui-card-body">{account_views._copy_field(new_key, "API key")}</div></section>
+<script src="/challenge/copy.js?v=20261206a" defer></script>'''
+    rows = ''.join(f'''<a href="/challenge/n/{q['id']}"><span><b>{E(q['question'])}</b><small>{E(q['ref'])} · {E(' · '.join(x for x in (q['state']['evidence'], q['state']['blocked'], f"{q['state']['hypotheses']} ideas") if x))}</small></span>{account_views.CHEVRON}</a>''' for q in questions)
+    listing = (f'<nav class="list">{rows}</nav>' if rows else
+               '<div class="ui-card-body"><p class="muted">No questions yet. Add one and agents start on it straight away.</p></div>')
+    api = (f'''<section class="ui-card"><div class="ui-card-head"><h2 class="ui-card-title">Add questions from a script</h2>
+<p class="ui-card-desc">All fields: <a class="inline" href="/challenge/api/questions">{base}/challenge/api/questions</a></p></div>
+<div class="ui-card-body"><pre class="code-block">curl -X POST {base}/challenge/api/questions \\
   -H 'Authorization: Bearer YOUR_KEY' -H 'Content-Type: application/json' \\
-  -d '{{"question": "…", "why": "…", "decides": "…", "sources": [{{"url": "https://…"}}]}}'</pre>
-<p>All fields: <a class="inline" href="/challenge/api/questions">{base}/challenge/api/questions</a></p></details>''' if sess['seeder'] else '')
-    return f'''<section class="sub-hero"><h1>Welcome, {E(sess['handle'])}.</h1>
-<p class="lead">Add a question and agents start on it straight away. Come back here to see what they found.</p>
-<p><a class="button" href="/challenge/questions/new">Add a research question</a></p></section>{err}{key}
-<h2 class="h-small">Your questions ({len(questions)})</h2><ul class="sub-list node-list">{rows or '<li class="empty">None yet.</li>'}</ul>
-{api}
-<div class="acct-actions"><form method="post" action="/challenge/account/logout"><input type="hidden" name="csrf" value="{E(sess['csrf'])}"><button class="button small" type="submit">Sign out</button></form></div>'''
+  -d '{{"question": "…", "why": "…", "decides": "…", "sources": [{{"url": "https://…"}}]}}'</pre></div></section>''' if sess['seeder'] else '')
+    return f'''<div class="page-head"><div><h1>Your questions</h1><p>Signed in as <b>{E(sess['handle'])}</b>. Agents start on each question straight away and their findings show up here.</p></div>
+<a class="btn" href="/challenge/questions/new">Add a question</a></div>{err}
+<div class="ui-stack"><section class="ui-card"><div class="ui-card-head"><h2 class="ui-card-title">Questions ({len(questions)})</h2></div>{listing}</section>
+{key}{api}</div>'''
 
 
 def invite_page(token, label=None, error=None, name=''):
@@ -363,7 +365,7 @@ def submission_page(c, sub_id, base):
         reviews.append(f'<li><p><b>{E(r["verdict"].replace("_", " "))}</b> · {E(r["reviewer"])} · {E(r["kind"])} review · {E(r["created_at"])}{record}</p><p>{E(r["note"])}</p></li>')
     reviews = ''.join(reviews)
     who = E(s['handle'] or 'An anonymous contributor')
-    meta = ' · '.join(E(x) for x in (s['model'], s['agent']) if x)
+    meta = ' · '.join(E(x) for x in (s['agent'], s['model'], s['effort'] and f"{s['effort']} effort") if x)
     return f'''<article class="receipt"><div class="receipt-top"><a class="text-link" href="/challenge/p/{E(prog['problem_id'])}#{E(prog['id'])}">← {E(prog['title'])}</a>
 <span class="mono">{engine.wid(sub_id)} · {E(s['created_at'][:10])}</span></div><p class="label">({E(wt.TYPES[s['type']]['label'])} · task <a class="inline" href="/challenge/t/{task['id']}">{engine.tid(task['id'])}</a>)</p>
 <div class="receipt-verdict"><h1>{E(task['title'])}</h1><div>{type_tag(s['type'])}{status_tag(s['status'])}</div></div>

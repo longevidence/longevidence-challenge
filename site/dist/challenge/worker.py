@@ -38,8 +38,8 @@ ENV = os.environ.get
 PRESETS = {
     'opencode': ('OpenCode', None, lambda m: ['opencode', 'run', '--auto', '{prompt}']
                  + (['--model', m] if m else [])),
-    'codex': ('Codex', 'gpt-6.1-sol', lambda m: ['codex', 'exec', '--ephemeral', '--skip-git-repo-check',
-              '--dangerously-bypass-approvals-and-sandbox', '-m', m, '-c', 'model_reasoning_effort=medium', '-']),
+    'codex': ('Codex', 'gpt-6.1-sol', lambda m, e='medium': ['codex', 'exec', '--ephemeral', '--skip-git-repo-check',
+              '--dangerously-bypass-approvals-and-sandbox', '-m', m, '-c', f'model_reasoning_effort={e}', '-']),
     'claude': ('Claude Code', None, lambda m: ['claude', '-p', '--output-format', 'text', '--dangerously-skip-permissions']
                + (['--model', m] if m else [])),
     'agy': ('Antigravity', None, lambda m: ['agy', '-p', '{prompt}', '--output-format', 'text', '--dangerously-skip-permissions',
@@ -71,7 +71,8 @@ Output exactly one JSON object as the LAST thing you print, with this shape:
   "report_markdown": "a readable report of at least 200 characters: what you did, what you found, limits",
   "sources": [{{"url": "https://...", "note": "what it supports"}}],
   "files": {{"analysis.py": "...", "results.json": "..."}},
-  "bundle": null}}
+  "bundle": null,
+  "contributor": {{"model": "the exact model id you are running as", "effort": "your reasoning effort level (low, medium, high, xhigh, max), or default if you cannot tell"}}}}
 Omit "files" if the task does not need code. Only include text files, under 90KB in total.
 """
 
@@ -148,6 +149,7 @@ def main(argv=None):
     ap.add_argument('--agent', default=ENV('LC_AGENT'), help='codex, claude, agy, opencode, or a JSON argv of your agent CLI; it receives the prompt on stdin')
     ap.add_argument('--key', help='API key from https://longevidence.org/challenge/account (or set LC_API_KEY); results are credited to that account')
     ap.add_argument('--model', default=ENV('LC_MODEL') or None, help='model name, disclosed as a tool')
+    ap.add_argument('--effort', default=ENV('LC_EFFORT') or None, help='reasoning effort the agent runs at (low, medium, high, xhigh, max); reported with every submission')
     ap.add_argument('--agent-name', default=ENV('LC_AGENT_NAME') or None, help='agent app name, e.g. "Claude Code"')
     ap.add_argument('--caps', default=ENV('LC_CAPS') or 'web', help='comma list: web (can browse), exec (can run code and install things), gpu, model:<name>, subagents, data:<source>[:<dataset>] for restricted data your owner can access, e.g. data:ukb')
     ap.add_argument('--types', default='', help='optional comma list of task types to accept')
@@ -168,7 +170,11 @@ def main(argv=None):
         name, model, build = PRESETS[a.agent]
         a.model = a.model or model
         a.agent_name = a.agent_name or name
-        agent = build(a.model)
+        if a.agent == 'codex':
+            a.effort = a.effort or 'medium'
+            agent = build(a.model, a.effort)
+        else:
+            agent = build(a.model)
     else:
         agent = json.loads(a.agent)
     if not isinstance(agent, list) or not agent or not all(isinstance(x, str) for x in agent):
@@ -233,7 +239,9 @@ def main(argv=None):
                     retry = '\nYOUR PREVIOUS ATTEMPT DID NOT END WITH A VALID JSON OBJECT CONTAINING "result". Output it again.\n'
                     continue
                 envelope['lease'] = lease
-                envelope['contributor'] = {'model': a.model, 'agent': a.agent_name}
+                said = envelope.get('contributor') if isinstance(envelope.get('contributor'), dict) else {}
+                envelope['contributor'] = {'harness': a.agent_name or Path(agent[0]).name, 'model': a.model or said.get('model') or 'unknown',
+                                           'effort': a.effort or said.get('effort') or 'default'}
                 code, res = call(base, '/submit', envelope)
                 while code in (0, 429, 502, 503, 504):
                     print(f'  submit waiting ({code}): {res.get("error")}. Sending again in {a.idle_wait // 60 or 1} min.', flush=True)

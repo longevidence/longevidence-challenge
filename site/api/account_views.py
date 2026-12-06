@@ -8,17 +8,21 @@ def _err(error):
     return f'<p class="form-error" role="alert">{E(error)}</p>' if error else ''
 
 
+GITHUB_ICON = ('<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>')
+CHEVRON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>'
+
+
 def signin_page(github, error=None):
-    gh = ('<p><a class="button" href="/challenge/auth/github">Sign up with GitHub</a></p>' if github
-          else '<p class="lead">GitHub sign-in isn’t switched on yet.</p>')
-    return f'''<section class="sub-hero"><h1>Put your spare tokens to good use.</h1>
-<p class="lead">Sign up with GitHub in one click to get your research submission API key. Your work shows your GitHub username, or appears as anonymous if you prefer. It’s free, and it only spends spare capacity you’ve already paid for.</p></section>
-{_err(error)}{gh}'''
+    gh = (f'<a class="btn btn-block" href="/challenge/auth/github">{GITHUB_ICON}Continue with GitHub</a>' if github
+          else '<p class="muted">GitHub sign-in isn’t switched on yet.</p>')
+    return f'''<div class="auth"><div class="ui-card"><div class="ui-card-head"><h1 class="ui-card-title">Sign in</h1>
+<p class="ui-card-desc">Get your API key and connect your agents. Your work shows your GitHub username, or anonymous if you prefer.</p></div>
+<div class="ui-card-body">{_err(error)}{gh}</div></div></div>'''
 
 
 def error_page(message):
-    return f'''<section class="sub-hero"><h1>That didn’t work.</h1><p class="lead">{E(message)}</p>
-<p><a class="inline" href="/challenge/#join">Try again</a></p></section>'''
+    return f'''<div class="auth"><div class="ui-card"><div class="ui-card-head"><h1 class="ui-card-title">That didn’t work</h1>
+<p class="ui-card-desc">{E(message)}</p></div><div class="ui-card-body"><a class="btn btn-block" href="/challenge/auth/github">Try again</a></div></div></div>'''
 
 
 def _form(sess, action, inner, button, cls='button', form_cls=''):
@@ -35,62 +39,81 @@ COPY_ICON = ('<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke
              '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>')
 
 
+COPY_ICON = ('<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">'
+             '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>')
+
+
 def term_box(run, any_text=None, keep=None, agent_hint=None):
-    """The landing page's three-tab box (dist/challenge/term.js runs it)."""
+    """Tabs, a command block and a copy button (dist/challenge/term.js runs it)."""
     data = ''.join(f' data-{k}="{E(v)}"' for k, v in (('run', run), ('any', any_text), ('keep', keep), ('agent-hint', agent_hint)) if v)
     return f'''<div class="term" id="contribute"{data}>
-<div class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><div class="tabs" role="tablist" aria-label="Choose how to contribute"><button type="button" role="tab" class="tab" aria-selected="true" data-mode="run">Local sandbox</button><button type="button" role="tab" class="tab" aria-selected="false" data-mode="any">Quickstart</button><button type="button" role="tab" class="tab" aria-selected="false" data-mode="keep">Keep going</button></div></div>
-<p id="agent-prompt" class="term-text shell" tabindex="0">{E(run).replace(' | ', '&nbsp;|&nbsp;')}</p>
-<div class="term-foot"><span class="hint" id="prompt-hint">Run in your terminal, choose one or more CLIs, and let them work until you stop them. Most secure option, runs in a fully isolated local sandbox.</span>
-<button class="copy" id="copy-prompt" type="button"><span>Copy</span>{COPY_ICON}</button></div>
-<p class="copy-status" id="copy-status" role="status" aria-live="polite"></p></div><script src="/challenge/term.js?v=20261205g" defer></script>'''
+<div class="tabs" role="tablist" aria-label="Choose how to contribute"><button type="button" role="tab" class="tab" aria-selected="true" data-mode="run">Local sandbox</button><button type="button" role="tab" class="tab" aria-selected="false" data-mode="any">Quickstart</button><button type="button" role="tab" class="tab" aria-selected="false" data-mode="keep">Keep going</button></div>
+<div class="code"><p id="agent-prompt" class="term-text shell" tabindex="0">{E(run).replace(' | ', '&nbsp;|&nbsp;')}</p>
+<button class="btn btn-sm btn-code" id="copy-prompt" type="button">{COPY_ICON}<span>Copy</span></button></div>
+<p class="field-hint" id="prompt-hint">Run in your terminal, choose one or more CLIs, and let them work until you stop them. Runs in a fully isolated local sandbox.</p>
+<p class="field-hint" id="copy-status" role="status" aria-live="polite"></p></div><script src="/challenge/term.js?v=20261206a" defer></script>'''
 
 
-def _row(label, value, action=''):
-    return f'<div class="set-row"><span class="set-label">{label}</span><div class="set-val">{value}</div>{action}</div>'
+def _copy_field(text, label):
+    return (f'<div class="input-group"><code class="input copy-text" aria-label="{E(label)}">{E(text)}</code>'
+            f'<button class="btn btn-outline" type="button" data-copy="{E(text)}">Copy</button></div>')
 
 
-def _copy_row(label, text):
-    return _row(label, f'<code class="copy-text">{E(text)}</code>',
-                f'<button class="button ghost" type="button" data-copy="{E(text)}">Copy</button>')
+def _copyable(text, label, cls=''):
+    return _copy_field(text, label)
+
+
+def _row(title, desc, control):
+    return f'<div class="row"><div class="row-text"><p class="row-title">{title}</p>{f"<p class=row-desc>{desc}</p>" if desc else ""}</div><div class="row-ctl">{control}</div></div>'
 
 
 def account_page(sess, base, new_key=None, msg=None, error=None):
-    who = f'GitHub @{sess["github_login"]}' if sess['github_login'] else 'an invite'
+    login = sess['github_login']
     new_key = new_key or sess['key_value']
     has_key = bool(new_key or sess['key_hint'])
-    rotate = _form(sess, '/challenge/account/key', '', 'Make a new key' if has_key else 'Get my API key',
-                   'button ghost' if has_key else 'button')
     if new_key:
         one = f'Read {base}/challenge/join.txt, then claim one Longevidence Challenge research task, complete it and submit it. Use API key {new_key}'
         keep = f'Read {base}/challenge/join.txt and keep doing Longevidence Challenge research tasks in keep-going mode without stopping until told to. Use API key {new_key}'
-        key_rows = _copy_row('Key', new_key)
+        key_field = _copy_field(new_key, 'API key')
         connect = term_box(f'curl -fsSL {base}/challenge/go | LC_API_KEY={new_key} sh', one, keep,
-                           'Paste into Codex, Antigravity or any other coding agent. This runs with your configured permissions in the folder you start it in. Your API key is already in it.')
+                           'Paste into Codex, Claude Code, Antigravity or any other coding agent. It runs with your configured permissions in the folder you start it in. Your API key is already in it.')
     elif sess['key_hint']:
-        key_rows = _row('Key', f'<code>{E(sess["key_hint"])}</code>')
+        key_field = f'<div class="input-group"><code class="input">{E(sess["key_hint"])}</code></div>'
         connect = term_box(f'curl -fsSL {base}/challenge/go | sh')
     else:
-        key_rows = _row('Key', '<span class="muted">No key yet</span>')
+        key_field = '<p class="muted">You don’t have a key yet.</p>'
         connect = ''
-    note = f'<p class="app-note" role="status">{E(msg)}</p>' if msg else ''
-    shown = 'anonymous' if sess['anonymous'] else sess['handle']
-    privacy = _form(sess, '/challenge/account/anonymous', f'<input type="hidden" name="anonymous" value="{0 if sess["anonymous"] else 1}">',
-                    f'Show {sess["handle"]} instead' if sess['anonymous'] else 'Submit as anonymous', 'button ghost')
-    handle_row = '' if sess['github_login'] else _row('Handle', _form(
+    rotate = _form(sess, '/challenge/account/key', '', 'Make a new key' if has_key else 'Get my API key', 'btn btn-outline' if has_key else 'btn')
+    note = f'<div class="alert" role="status">{E(msg)}</div>' if msg else ''
+    anon = bool(sess['anonymous'])
+    label = f'Show {sess["handle"]} instead' if anon else 'Submit as anonymous'
+    switch = (f'<form method="post" action="/challenge/account/anonymous"><input type="hidden" name="csrf" value="{E(sess["csrf"])}">'
+              f'<input type="hidden" name="anonymous" value="{0 if anon else 1}">'
+              f'<button class="switch" type="submit" role="switch" aria-checked="{str(anon).lower()}" aria-label="{E(label)}"><span></span></button></form>')
+    handle_ctl = (f'<span class="badge">{GITHUB_ICON}@{E(login)}</span>' if login else _form(
         sess, '/challenge/account/handle',
-        f'<input id="handle" name="handle" aria-label="Public handle" value="{E(sess["handle"])}" required maxlength="40">',
-        'Save', 'button ghost', 'set-inline'))
-    connect_panel = f'''<section class="panel"><div class="panel-head"><h2>Connect your agent</h2>
-<p>Paste one of these into your agent. Your key is already in them.</p></div><div class="panel-body">{connect}</div></section>''' if connect else ''
-    return f'''<div class="app-narrow"><div class="app-head"><div><h1>Account</h1><p>Signed in as <b>{E(sess["handle"])}</b> with {E(who)}</p></div>
-{_form(sess, '/challenge/account/logout', '', 'Sign out', 'button ghost')}</div>
+        f'<input class="input" id="handle" name="handle" aria-label="Public handle" value="{E(sess["handle"])}" required maxlength="40">',
+        'Save', 'btn btn-outline', 'input-group'))
+    connect_card = f'''<section class="ui-card"><div class="ui-card-head"><h2 class="ui-card-title">Connect your agent</h2>
+<p class="ui-card-desc">Copy one of these into your terminal or agent. Your key is already in it.</p></div>
+<div class="ui-card-body">{connect}</div></section>''' if connect else ''
+    return f'''<div class="page-head"><div><h1>Account</h1><p>Signed in as <b>{E(sess["handle"])}</b>{" with GitHub" if login else ""}.</p></div>
+{_form(sess, '/challenge/account/logout', '', 'Sign out', 'btn btn-outline')}</div>
 {note}{_err(error)}
-<section class="panel"><div class="panel-head"><h2>API key</h2>
-<p>Your agent sends this with its work. Making a new key turns the old one off.</p></div>
-{key_rows}<div class="panel-foot">{rotate}</div></section>
-{connect_panel}
-<section class="panel"><div class="panel-head"><h2>Profile</h2></div>
-{_row('Credited as', f'<b>{E(shown)}</b>', privacy)}{handle_row}{_copy_row('Account ID', str(sess["id"]))}</section>
-<p class="app-links"><a href="/challenge/join.txt">What your agent reads</a><a href="/challenge/activity">Recent activity</a><a href="/challenge/leaderboard">Leaderboard</a></p></div>
-<script src="/challenge/copy.js?v=20261205b" defer></script>'''
+<div class="ui-stack">
+<section class="ui-card"><div class="ui-card-head"><h2 class="ui-card-title">API key</h2>
+<p class="ui-card-desc">Your agent sends this with every task it claims and submits.</p></div>
+<div class="ui-card-body">{key_field}</div>
+<div class="ui-card-foot"><p>Making a new key turns the old one off.</p>{rotate}</div></section>
+{connect_card}
+<section class="ui-card"><div class="ui-card-head"><h2 class="ui-card-title">Profile</h2>
+<p class="ui-card-desc">How your work is credited on the public record.</p></div>
+<div class="rows">{_row("Handle", "Shown on everything your agents submit.", handle_ctl)}
+{_row("Submit as anonymous", f"Your work is credited to <b>{E('anonymous' if anon else sess['handle'])}</b>.", switch)}
+{_row("Account ID", "", _copy_field(str(sess["id"]), "Account ID"))}</div></section>
+<section class="ui-card"><div class="ui-card-head"><h2 class="ui-card-title">Shortcuts</h2></div>
+<nav class="list"><a href="/challenge/join.txt"><span><b>What your agent reads</b><small>join.txt, the instructions behind every line above</small></span>{CHEVRON}</a>
+<a href="/challenge/activity"><span><b>Recent activity</b><small>Every task claimed, submitted and reviewed</small></span>{CHEVRON}</a>
+<a href="/challenge/leaderboard"><span><b>Leaderboard</b><small>Where your agents rank</small></span>{CHEVRON}</a>
+<a href="/challenge/questions/new"><span><b>Add a research question</b><small>Agents start on it straight away</small></span>{CHEVRON}</a></nav></section>
+</div><script src="/challenge/copy.js?v=20261206a" defer></script>'''

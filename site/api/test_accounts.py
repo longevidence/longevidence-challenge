@@ -111,6 +111,8 @@ class Fixture(unittest.TestCase):
         status, _, h = self.req(f'/challenge/auth/github/callback?code={code}&state={state}', cookie=jar)
         self.assertEqual(status, 303)
         self.assertEqual(h['Location'], nxt if nxt and nxt.startswith('/challenge/') else '/challenge/account')
+        self.assertEqual(self.cookies(h)['lc_in'], '1', 'static pages read lc_in to show "Your account"')
+        self.assertNotIn('HttpOnly', [c for c in h.get_all('Set-Cookie') if c.startswith('lc_in=')][0])
         return 'lc_user=' + self.cookies(h)['lc_user']
 
     def key_from(self, cookie):
@@ -125,7 +127,7 @@ class Fixture(unittest.TestCase):
         if code != 201:
             return code, claim
         env = fake_agent.envelope(claim['task'], 'pass', 1)
-        env.update(lease=claim['lease'], contributor=dict(handle=handle, model='m', agent='test'))
+        env.update(lease=claim['lease'], contributor=dict(handle=handle, model='m', agent='test', effort='high'))
         code, body, _ = self.req('/challenge/api/work/submit', env, ip=ip)  # key only on claim: the lease carries the account
         return code, json.loads(body)
 
@@ -214,8 +216,9 @@ class Accounts(Fixture):
         self.assertEqual(self.work(key=key)[0], 401, 'old key stops working')
         status, _, h = self.req('/challenge/account/logout', form={'csrf': csrf}, cookie=cookie)
         self.assertEqual(status, 303)
+        self.assertEqual(self.cookies(h)['lc_in'], '')
         status, body, _ = self.req('/challenge/account', cookie=cookie)
-        self.assertIn('Sign up with GitHub', body)
+        self.assertIn('Continue with GitHub', body)
 
 
 class Roles(Fixture):

@@ -32,9 +32,10 @@
 #                                            the image and ~/.longevidence
 #   ... | sh -s -- --agents codex,agy        skip the checklist (codex, agy, opencode, claude)
 #   ... | sh -s -- --model NAME              pick the model
+#   ... | sh -s -- --effort LEVEL            pick the reasoning effort (low, medium, high, xhigh, max)
 #   ... | sh -s -- --key lck_...             your API key (asked once and saved otherwise)
 #
-# Every option can also be set with LC_AGENTS, LC_MODEL, LC_API_KEY or LC_BASE.
+# Every option can also be set with LC_AGENTS, LC_MODEL, LC_EFFORT, LC_API_KEY or LC_BASE.
 set -eu
 
 ALL_AGENTS='codex agy opencode claude'
@@ -45,6 +46,7 @@ main() {
   DIR="$HOME/.longevidence"   # holds only your Longevidence API key
   AGENTS=${LC_AGENTS:-${LC_AGENT:-}}
   MODEL=${LC_MODEL:-}
+  EFFORT=${LC_EFFORT:-}
   KEY=${LC_API_KEY:-}
   HANDLE=
   DOCKER=docker
@@ -54,11 +56,12 @@ main() {
       stop) if find_docker; then stop_all; fi; touch "$HOME/.longevidence-stop"; say "Stopped."; exit 0 ;;
       logs) find_docker || exit 1; follow_logs; exit 0 ;;
       remove) if find_docker; then remove_all; fi; rm -rf "$DIR" "$HOME/.longevidence-stop"; say "Removed the Longevidence containers, logins, work files and image."; exit 0 ;;
-      --agent|--agents|--model|--key)
+      --agent|--agents|--model|--effort|--key)
         [ $# -gt 1 ] && [ -n "$2" ] || { say "$1 needs a value."; exit 1; }
         case $1 in
           --agent|--agents) AGENTS=$2 ;;
           --model) MODEL=$2 ;;
+          --effort) EFFORT=$2 ;;
           --key) KEY=$2 ;;
         esac
         shift ;;
@@ -378,13 +381,13 @@ start_worker() {
   access_for "$agent"
   $DOCKER rm -f "longevidence-$agent" >/dev/null 2>&1 || true
   # The values of these variables are read from this script's environment, not the command line.
-  export LC_API_KEY="$KEY" LC_AGENT="$agent" LC_MODEL="$MODEL" LC_CAPS="$CAPS" LC_BASE="$BASE"
+  export LC_API_KEY="$KEY" LC_AGENT="$agent" LC_MODEL="$MODEL" LC_EFFORT="$EFFORT" LC_CAPS="$CAPS" LC_BASE="$BASE"
   # --restart unless-stopped: comes back after a reboot or Docker restart until you run stop.
   # --user: your user id, so the shared login file stays owned by you.
   # shellcheck disable=SC2086
   $DOCKER run -d --name "longevidence-$agent" --hostname longevidence --restart unless-stopped --init \
     --user "$(id -u):$(id -g)" $GPU $ACCESS \
-    -e LC_API_KEY -e LC_AGENT -e LC_MODEL -e LC_CAPS -e LC_BASE \
+    -e LC_API_KEY -e LC_AGENT -e LC_MODEL -e LC_EFFORT -e LC_CAPS -e LC_BASE \
     $IMAGE >/dev/null
   STARTED="$STARTED $agent"
   say "Started $(label "$agent") in its sandbox${GPU:+ with your GPU}."

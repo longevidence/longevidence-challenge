@@ -70,7 +70,8 @@ def result_for(task, outcome='pass', serial=0):
 
 
 def envelope(task, outcome='pass', serial=0):
-    env = dict(result=result_for(task, outcome, serial), report_markdown=LONG + f' Fixture {serial}.', sources=SRC)
+    env = dict(result=result_for(task, outcome, serial), report_markdown=LONG + f' Fixture {serial}.', sources=SRC,
+               contributor=dict(harness='test-harness', model='test-model', effort='high'))
     if task['type'] in ('test', 'build'):
         env['files'] = {'verify.py': 'print("ok")\n', 'results.json': '{"rho": 0.41}\n'}
     return env

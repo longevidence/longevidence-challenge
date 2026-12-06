@@ -111,6 +111,9 @@ def migrate(c):
         if 'question_id' not in {r[1] for r in c.execute(f'PRAGMA table_info({table})')}:
             c.execute(f'ALTER TABLE {table} ADD COLUMN question_id INTEGER')
     c.execute('CREATE INDEX IF NOT EXISTS node_question ON nodes(question_id, kind)')
+    # Every submission names the harness (stored in agent), the model and the effort level it ran at.
+    if 'effort' not in {r[1] for r in c.execute('PRAGMA table_info(work_submissions)')}:
+        c.execute('ALTER TABLE work_submissions ADD COLUMN effort TEXT')
 
 
 # ---------- primitives ----------
@@ -304,7 +307,7 @@ def release(c, token):
 
 def public_submission(c, sub, base, full=True):
     d = dict(id=sub['id'], ref=wid(sub['id']), task_id=sub['task_id'], task_ref=tid(sub['task_id']), type=sub['type'], program_id=sub['program_id'],
-             status=sub['status'], status_label=SUB_LABELS.get(sub['status'], sub['status']), handle=sub['handle'], model=sub['model'], agent=sub['agent'],
+             status=sub['status'], status_label=SUB_LABELS.get(sub['status'], sub['status']), handle=sub['handle'], model=sub['model'], agent=sub['agent'], harness=sub['agent'], effort=sub['effort'],
              created_at=sub['created_at'], url=f'{base}/challenge/w/{sub["id"]}')
     if full:
         files = json.loads(sub['files_json'])
@@ -448,7 +451,14 @@ def contributor(payload):
     import re
     if handle and not re.fullmatch(r'[A-Za-z0-9_.@ \-]{1,40}', handle):
         raise wt.Invalid('contributor.handle may use letters, numbers, spaces and _ . @ - only')
-    return handle, wt.text(who.get('model'), 'contributor.model', 60, False), wt.text(who.get('agent'), 'contributor.agent', 60, False)
+    harness = wt.text(who.get('harness') or who.get('agent'), 'contributor.harness', 60, False)
+    model = wt.text(who.get('model'), 'contributor.model', 60, False)
+    effort = wt.text(who.get('effort'), 'contributor.effort', 40, False)
+    missing = [k for k, v in (('harness', harness), ('model', model), ('effort', effort)) if not v]
+    if missing:
+        raise wt.Invalid('contributor needs ' + ', '.join(missing) + ': {"harness": "<agent app, e.g. Codex, Claude Code, Antigravity, OpenCode>", '
+                         '"model": "<exact model id>", "effort": "<reasoning effort, e.g. low, medium, high, xhigh, or default>"}')
+    return handle, model, harness, effort
 
 
 def submit(c, payload, ip_hash, base):
@@ -463,7 +473,7 @@ def submit(c, payload, ip_hash, base):
     task = c.execute('SELECT * FROM work_tasks WHERE id=?', (row['task_id'],)).fetchone()
     if task['status'] != 'open' and not task['accepted']:   # a task that already has an accepted result still takes late ones
         raise Rejected('This task is no longer open. Claim a new one.', 409)
-    handle, model, agent = contributor(payload)
+    handle, model, agent, effort = contributor(payload)
     handle = handle or row['handle']
     result = payload.get('result')
     if not isinstance(result, dict):
@@ -497,14 +507,14 @@ def submit(c, payload, ip_hash, base):
     if c.execute('SELECT COUNT(*) FROM work_submissions WHERE created_at>?', (ago(days=1),)).fetchone()[0] >= GLOBAL_PER_DAY:
         raise Rejected('The challenge reached its daily submission limit. Try again later.', 429)
     status = 'recorded' if task['type'] == 'review' else 'unreviewed'
-    cur = c.execute('''INSERT INTO work_submissions(task_id,type,program_id,handle,model,agent,result_json,report_md,sources_json,files_json,bundle_json,
-                       digest,status,ip_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
-                    (task['id'], task['type'], task['program_id'], handle, model, agent, json.dumps(clean, ensure_ascii=False), report,
+    cur = c.execute('''INSERT INTO work_submissions(task_id,type,program_id,handle,model,agent,effort,result_json,report_md,sources_json,files_json,bundle_json,
+                       digest,status,ip_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                    (task['id'], task['type'], task['program_id'], handle, model, agent, effort, json.dumps(clean, ensure_ascii=False), report,
                      json.dumps(sources, ensure_ascii=False), json.dumps(files, ensure_ascii=False), json.dumps(bundle) if bundle else None,
                      digest, status, ip_hash, now(), now()))
     sub_id = cur.lastrowid
     c.execute("UPDATE leases SET state='submitted' WHERE token_hash=?", (row['token_hash'],))
-    event(c, 'submission.created', handle or 'anonymous', task_id=task['id'], submission_id=sub_id, program_id=task['program_id'], type=task['type'], model=model)
+    event(c, 'submission.created', handle or 'anonymous', task_id=task['id'], submission_id=sub_id, program_id=task['program_id'], type=task['type'], model=model, harness=agent, effort=effort)
     if task['type'] == 'review':
         apply_review(c, clean['submission_id'], clean['verdict'], clean['note'], handle or 'anonymous agent', 'agent', sub_id)
         bump_task(c, task['id'])
