@@ -117,6 +117,81 @@ class Engine(unittest.TestCase):
         self.assertEqual((sub['harness'], sub['model'], sub['effort']), ('Claude Code', 'claude-opus-5-5', 'high'))
         self.assertIn('Claude Code · claude-opus-5-5 · high effort', self.req(f'/challenge/w/{res["id"]}')[1])
 
+    def test_submission_needs_a_method_block_and_shows_it(self):
+        code, claim = self.claim('alice', ['hypothesize'])
+        env = fake_agent.envelope(claim['task'], 'pass', 98)
+        env['lease'] = claim['lease']
+        method = env.pop('method')
+        code, res = self.j('/challenge/api/work/submit', env, ip='10.0.0.250')
+        self.assertEqual(code, 400, res)
+        self.assertIn('method', res['error'])
+        env['method'] = method
+        env['sources'] = [{'url': 'https://doi.org/10.1000/example', 'note': 'no depth given'}]
+        code, res = self.j('/challenge/api/work/submit', env, ip='10.0.0.250')
+        self.assertEqual(code, 400, res)
+        self.assertIn('read', res['error'])
+        env['sources'] = [dict(fake_agent.SRC[0], read='abstract')]
+        code, res = self.j('/challenge/api/work/submit', env, ip='10.0.0.250')
+        self.assertEqual(code, 201, res)
+        sub = json.loads(self.req(f'/challenge/api/work/submissions/{res["id"]}')[1])
+        self.assertEqual((sub['method']['tools'], sub['method_weight'], sub['sources'][0]['read']), (['WebFetch', 'Bash'], 0.5, 'abstract'))
+        page = self.req(f'/challenge/w/{res["id"]}')[1]
+        self.assertIn('Tools: WebFetch, Bash.', page)
+        self.assertIn('abstract only', page)
+        contract = self.j('/challenge/api/work/types')[1]['types'][0]
+        self.assertIn('read', contract['source_schema'])
+        self.assertIn('data', contract['method_schema'])
+        # work on data must name the release it used
+        with self.assertRaisesRegex(engine.wt.Invalid, 'method.data'):
+            engine.wt.method({'tools': ['Bash']}, 'test')
+        with self.assertRaisesRegex(engine.wt.Invalid, 'accessed'):
+            engine.wt.method({'tools': ['Bash'], 'data': [dict(fake_agent.DATA[0], accessed='last week')]}, 'test')
+
+    def test_abstract_only_red_team_counts_for_less(self):
+        self.do('alice', ['hypothesize'])
+        self.do('bob', ['review'])
+        h = self.latest_hypothesis()['id']
+        yes, no = self.claim('bob', ['redteam'])[1], self.claim('carol', ['redteam'])[1]
+        self.submit_as('bob', yes, 'pass')
+        self.do('dave', ['review'])
+        self.submit_as('carol', no, 'falsify', read='abstract')
+        self.do('dave', ['review'])
+        self.assertEqual(self.node_status(h), 'preregistered')    # 1 against 0.5: no tie, so no extra red-team
+        self.assertEqual(self.open_tasks('redteam', h), 0)
+
+    def test_new_data_release_queues_rerun_and_a_changed_result_contests(self):
+        self.do('alice', ['hypothesize'])
+        self.do('bob', ['review'])
+        h = self.latest_hypothesis()['id']
+        self.do('bob', ['redteam'])
+        self.do('carol', ['review'])
+        _, test = self.do('dave', ['test'], caps=('web', 'exec'))
+        self.do('bob', ['review'], caps=('web', 'exec'))
+        self.assertEqual(self.node_status(h), 'survived_test')
+        with server.db() as c:
+            self.assertEqual(engine.data_release(c, 'ChEMBL', 'ChEMBL_37'), [])            # nothing used it
+            made = engine.data_release(c, 'Released kinetics', 'v2', 'https://example.org/notes')
+            self.assertEqual(len(made), 1)
+            self.assertEqual(engine.data_release(c, 'Released kinetics', 'v2'), [])        # seen already
+            self.assertEqual(engine.data_release(c, 'released-kinetics', 'V1'), [])        # the release it already used
+        code, claim = self.claim('erin', ['rerun'], caps=('web', 'exec'))
+        self.assertEqual(code, 201, claim)
+        self.assertEqual(claim['task']['target_submission']['id'], test['id'])
+        self.submit_as('erin', claim, 'falsify')                    # the new release changes the result
+        self.do('frank', ['review'], caps=('web', 'exec'))
+        self.assertEqual(self.node_status(h), 'contested')
+        self.assertEqual(self.open_tasks('test', h), 1)
+        with server.db() as c:
+            self.assertEqual(c.execute("SELECT status FROM nodes WHERE kind='rerun'").fetchone()[0], 'changed')
+            self.assertEqual(engine.step_tally(c, h, 'test'), (0, 0))  # the out-of-date test no longer counts
+            # the accepted rerun now carries the result; the next release reruns it, not the original
+            again = engine.data_release(c, 'Released kinetics', 'v3')
+            self.assertEqual([c.execute('SELECT target_submission FROM work_tasks WHERE id=?', (t,)).fetchone()[0] for t in again],
+                             [c.execute("SELECT id FROM work_submissions WHERE type='rerun'").fetchone()[0]])
+        self.do('gina', ['test'], caps=('web', 'exec'))
+        self.do('frank', ['review'], caps=('web', 'exec'))
+        self.assertEqual(self.node_status(h), 'survived_test')
+
     def test_seed_covers_all_problems_aging_imports_and_lc_tasks(self):
         code, data = self.j('/challenge/api/work/problems')
         ids = [p['id'] for p in data['problems']]
@@ -222,9 +297,11 @@ class Engine(unittest.TestCase):
         self.do('erin', ['review'], caps=('web', 'exec'))
         self.assertEqual(self.node_status(h2['id']), 'falsified')
 
-    def submit_as(self, who, claim, outcome):
+    def submit_as(self, who, claim, outcome, read=None):
         self.serial += 1
         env = fake_agent.envelope(claim['task'], outcome, self.serial)
+        if read:
+            env['sources'] = [dict(fake_agent.SRC[0], read=read)]
         env.update(lease=claim['lease'], contributor=dict(handle=who, model='test-model', agent='test', effort='high'))
         code, res = self.j('/challenge/api/work/submit', env, ip=f'10.0.0.{abs(hash(who)) % 200 + 1}')
         self.assertEqual(code, 201, res)
@@ -469,7 +546,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(self.j('/challenge/api/work/submit', {'lease': 'nope'})[0], 401)
         self.assertEqual(self.j('/challenge/api/work/submit', {'lease': 'nope'}, key=self.key('frank'))[0], 404)
         code, types = self.j('/challenge/api/work/types')
-        self.assertEqual(len(types['types']), 11)
+        self.assertEqual(len(types['types']), 12)
 
     def test_admin_session_csrf_design_approval_reversal_and_scopes(self):
         h, design = self.lifecycle()

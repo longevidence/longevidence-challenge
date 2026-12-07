@@ -23,9 +23,10 @@ CATS = {'work': ('Submitted', ('submission.created',)),
         'cards': ('Evidence cards', ())}
 CAT_OF = {t: k for k, (_, ts) in CATS.items() for t in ts}
 NODE_ICONS = {'hypothesis': 'hypothesize', 'map': 'map', 'test': 'test', 'design': 'design', 'claim': 'audit', 'asset': 'build',
-              'gap': 'scout', 'synthesis': 'synthesize', 'investigation': 'audit', 'question': 'question'}
+              'gap': 'scout', 'synthesis': 'synthesize', 'investigation': 'audit', 'question': 'question', 'rerun': 'rerun'}
 NODE_LABELS = {'question': 'Question', 'map': 'Frontier map', 'claim': 'Checked claim', 'hypothesis': 'Hypothesis', 'test': 'Test',
-               'design': 'Experiment design', 'asset': 'Asset', 'gap': 'Data gap', 'synthesis': 'Synthesis', 'investigation': 'Investigation'}
+               'design': 'Experiment design', 'asset': 'Asset', 'gap': 'Data gap', 'synthesis': 'Synthesis', 'investigation': 'Investigation',
+               'rerun': 'Rerun on new data'}
 NODE_PLURALS = {'hypothesis': 'hypotheses', 'synthesis': 'syntheses'}
 MACHINES = {None, '', 'seed', 'system', 'import', 'cli'}
 LIMIT = 300

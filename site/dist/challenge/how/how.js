@@ -123,7 +123,7 @@ const cyl = (g, cx, cy, w, h) => {
 const paperTok = dyn => { const g = el('g', {}, dyn); paper(g, 0, 0); return g; };
 const mark = (dyn, kind, s = 1) => { const g = el('g', {}, dyn); (kind === 'ok' ? check : cross)(g, 0, 0, s); return g; };
 
-// small pictures for the eleven kinds of task (64×64)
+// small pictures for the twelve kinds of task (64×64)
 const ICONS = {
   map: (g, c) => { line(g, 18, 56, 18, 9, c); poly(g, [[18, 11], [47, 20], [18, 31]], c); curve(g, [[7, 55], [24, 51], [40, 57], [57, 52]], c); },
   audit: (g, c) => { circ(g, 27, 27, 16, c); line(g, 39, 39, 55, 55, c); line(g, 20, 24, 34, 24, c + ' thin', .6); line(g, 20, 31, 30, 31, c + ' thin', .6); },
@@ -131,6 +131,7 @@ const ICONS = {
   redteam: (g, c) => { line(g, 14, 54, 37, 27, c); poly(g, [[31, 10], [54, 27], [46, 37], [23, 20], [31, 10]], c); },
   test: (g, c) => { poly(g, [[9, 9], [9, 55], [57, 55]], c); box(g, 17, 37, 9, 18, c); box(g, 31, 22, 9, 33, c); box(g, 45, 30, 9, 25, c); },
   replicate: (g, c) => { box(g, 9, 10, 24, 32, c); box(g, 31, 22, 24, 32, c + ' fw'); line(g, 37, 31, 49, 31, c + ' thin', .6); line(g, 37, 39, 49, 39, c + ' thin', .6); line(g, 37, 47, 45, 47, c + ' thin', .6); },
+  rerun: (g, c) => { curve(g, [[50, 22], [40, 10], [22, 11], [12, 26], [14, 42], [28, 53], [44, 51], [53, 40]], c); poly(g, [[42, 22], [51, 23], [53, 13]], c); line(g, 24, 28, 40, 28, c + ' thin', .6); line(g, 24, 35, 40, 35, c + ' thin', .6); },
   design: (g, c) => { poly(g, [[26, 9], [26, 26], [11, 54], [53, 54], [38, 26], [38, 9]], c); line(g, 22, 9, 42, 9, c); line(g, 18, 41, 46, 41, c + ' thin', .6); },
   build: (g, c) => { box(g, 9, 35, 22, 19, c); box(g, 33, 35, 22, 19, c); box(g, 21, 14, 22, 19, c); },
   scout: (g, c) => { poly(g, [[10, 30], [45, 15], [49, 26], [14, 41], [10, 30]], c); line(g, 30, 35, 20, 57, c); line(g, 30, 35, 41, 57, c); line(g, 51, 6, 57, 12, c + ' thin', .5); line(g, 57, 6, 51, 12, c + ' thin', .5); },

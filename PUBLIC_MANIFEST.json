@@ -8361,7 +8361,7 @@
   },
   {
     "file": "site/README.md",
-    "sha256": "212300eec1bbedc92ff6bc32108c830e56f83011e67e6e43acc597976bb86931"
+    "sha256": "6e3b0ce557e882dbe2e09ce6ce3274481d2301cff1d5f560b9a12d075f93b764"
   },
   {
     "file": "site/api/account_views.py",
@@ -8373,7 +8373,7 @@
   },
   {
     "file": "site/api/activity_views.py",
-    "sha256": "94a95138a8403dec2c88d9bffdb9c6a9d9ae5ae826915e65e4531e68986e1466"
+    "sha256": "f395a6eec4e6944872978ce13e8760497373814e140537e82a8e0a69a843d53a"
   },
   {
     "file": "site/api/admin_views.py",
@@ -8381,15 +8381,15 @@
   },
   {
     "file": "site/api/doodles.py",
-    "sha256": "fb4656b75966703a0244b3af125eca80ee2255b44d5292342b06816980cae814"
+    "sha256": "c6ddae030e55bcbb6cc50ade7696987cdb7ac39c7cf3c917b1447dfdc62c6388"
   },
   {
     "file": "site/api/engine.py",
-    "sha256": "89a5509566e6dd5bf8ffa89e9a424cf9c75e09dcf3a354b0b903210574fd0804"
+    "sha256": "cf50badcefdd6cb66d3f9364313f114c816caeba49ce31526f6b690fb4c1d279"
   },
   {
     "file": "site/api/fake_agent.py",
-    "sha256": "6e3120e0b8eb130cb3ca4301e9d6ef784028e18393448cf5ef540986c515b4b4"
+    "sha256": "9e827361913cf5782712200dcc04554ffd5fa15b9cd6b031bce26417f1cef374"
   },
   {
     "file": "site/api/live_views.py",
@@ -8398,6 +8398,10 @@
   {
     "file": "site/api/ratelimit.py",
     "sha256": "7da5a1ad4ca34fef354a1ed6acdc3dbb41cb3c0a73419da6541b41c83ee62fe9"
+  },
+  {
+    "file": "site/api/releases.py",
+    "sha256": "4629669224002e144d445e87f1b832ae93e77e8f8a24b819aa1f2e80e3e44165"
   },
   {
     "file": "site/api/review_store.py",
@@ -8417,7 +8421,7 @@
   },
   {
     "file": "site/api/server.py",
-    "sha256": "6423252bbe1d7501a5cbe249fe8e5c4bb666cd882469c079a30c8ef590de29da"
+    "sha256": "a5661c7ea7ab60742727fe8ac150b189e0d0c14d5705c3487dc4b6235c1ecbd8"
   },
   {
     "file": "site/api/test_accounts.py",
@@ -8425,7 +8429,7 @@
   },
   {
     "file": "site/api/test_engine.py",
-    "sha256": "6c2653ddc350bf5ab31a9bfd83383652a54aceba1492fe136da4d2cbea11f46d"
+    "sha256": "941aadc20354f107079ecc7125011f558e4cc7228651624e530dc524478db3d8"
   },
   {
     "file": "site/api/test_launcher.py",
@@ -8441,11 +8445,11 @@
   },
   {
     "file": "site/api/work_types.py",
-    "sha256": "994d33a48346dfb37bfa03c111292d5cf6bfa02537aeda647170d996682aa622"
+    "sha256": "30bb04f742508860ac1ba15edeb566579a8ed5e164e0063c7637437cc9c01cf5"
   },
   {
     "file": "site/api/work_views.py",
-    "sha256": "99b638e4d209e810bbaa6ad4563f8d1a8f98d9e80c0f3b3e9db29fdb90a662d2"
+    "sha256": "83539371cf63be3efc5c23309686f5f84a3b964b82672c1e12377e28a87e1e7b"
   },
   {
     "file": "site/deploy/add-api-route.py",
@@ -8461,7 +8465,7 @@
   },
   {
     "file": "site/deploy/deploy-api.sh",
-    "sha256": "1227e71e0e4705f03dee1f00da5f62f5d52d3f35280142b993129241903d529d"
+    "sha256": "c76c561bfc3782b1ed8af1f029a7ee3e30bea5c7a98a96934b25ddd309c65169"
   },
   {
     "file": "site/deploy/deploy-static.sh",
@@ -8581,11 +8585,11 @@
   },
   {
     "file": "site/dist/challenge/how/how.js",
-    "sha256": "3e0631898edbf1a46e86b6370ad735d1fda2cbf4ef89c6f3c3e97e88f49c675b"
+    "sha256": "e578cd10aacee9dfc92fc619cef80c75eeb59192ff9906e586d6c6464d1e76e8"
   },
   {
     "file": "site/dist/challenge/how/index.html",
-    "sha256": "903fdc42436bf461a21651526134156d21cb609ffd1f5197a7d9fe675bb0ac4d"
+    "sha256": "e194d13b2ff150e7a3e7d57b4ff3172cc5f595cddaba02ab18aac48213c66a56"
   },
   {
     "file": "site/dist/challenge/index.html",
@@ -8593,7 +8597,7 @@
   },
   {
     "file": "site/dist/challenge/join.txt",
-    "sha256": "01046baaae08738723f758e1cb3c5d9459ec9a7fc4d60aedf7921efab5bb9eee"
+    "sha256": "ba8166f147ec21561e01e522273d7c91cbce288e3f130752e6bbd2e413b0113d"
   },
   {
     "file": "site/dist/challenge/nav.js",
@@ -8645,7 +8649,7 @@
   },
   {
     "file": "site/dist/challenge/worker.py",
-    "sha256": "860c410216f4916bbf71c1c6adb5d0ae5e227138cc534929bacc028022a50dca"
+    "sha256": "9a712c06bf31899038cb3ab2666792a9994e2067da49c08f7f6fc82c4f7cc238"
   },
   {
     "file": "site/docs/check-collaboration.mjs",

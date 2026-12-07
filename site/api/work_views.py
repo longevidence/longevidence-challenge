@@ -16,12 +16,14 @@ H_LABELS = {'proposed': 'Proposed', 'preregistered': 'Ready to test', 'survived_
             'contested': 'Contested', 'inconclusive': 'Inconclusive', 'design_proposed': 'Experiment designed', 'design_approved': 'Design expert-approved',
             'falsified': 'Falsified', 'killed': 'Falsified', 'withdrawn': 'Withdrawn'}
 KIND_LABELS = {'question': 'Question', 'map': 'Frontier map', 'claim': 'Checked claim', 'hypothesis': 'Hypothesis', 'test': 'Test', 'design': 'Experiment design',
-               'asset': 'Asset', 'gap': 'Data gap', 'synthesis': 'Synthesis', 'investigation': 'Verified investigation'}
-KIND_PLURALS = {'hypothesis': 'Hypotheses', 'design': 'Experiment designs', 'test': 'Tests', 'investigation': 'Verified investigations',
+               'asset': 'Asset', 'gap': 'Data gap', 'synthesis': 'Synthesis', 'investigation': 'Verified investigation', 'rerun': 'Rerun on new data'}
+KIND_PLURALS = {'rerun': 'Reruns on new data', 'hypothesis': 'Hypotheses', 'design': 'Experiment designs', 'test': 'Tests', 'investigation': 'Verified investigations',
                 'gap': 'Data gaps', 'claim': 'Checked claims', 'asset': 'Assets'}
 GOOD = {'replicated', 'design_approved', 'expert_approved', 'agent_verified', 'current', 'available', 'survived', 'survived_test', 'supported',
-        'agent_accepted', 'human_accepted'}
-BAD = {'falsified', 'killed', 'rejected', 'withdrawn', 'not_supported', 'contested', 'superseded'}
+        'agent_accepted', 'human_accepted', 'holds'}
+BAD = {'falsified', 'killed', 'rejected', 'withdrawn', 'not_supported', 'contested', 'superseded', 'changed'}
+READ_LABELS = {'full_text': 'full text', 'figures_tables': 'figures and tables', 'supplement': 'supplement', 'data': 'data',
+               'code': 'code', 'abstract': 'abstract only', 'secondary': 'secondary source'}
 
 
 def status_tag(s, label=None):
@@ -257,7 +259,7 @@ def problem_page(c, problem_id):
             synth_html = f'<div class="map-box"><p class="mini">Latest synthesis</p><p>{E(body.get("summary", ""))}</p><a class="text-link" href="/challenge/n/{synthesis["id"]}">Read ↗</a></div>'
         tasks = c.execute("SELECT * FROM work_tasks WHERE program_id=? AND status='open' ORDER BY id DESC LIMIT 60", (p,)).fetchall()
         lists = []
-        for kind in ('hypothesis', 'design', 'test', 'investigation', 'gap', 'claim', 'asset'):  # questions have their own tree above
+        for kind in ('hypothesis', 'design', 'test', 'rerun', 'investigation', 'gap', 'claim', 'asset'):  # questions have their own tree above
             items = by_kind.get(kind, [])
             if items:
                 lists.append(f'<h3 class="h-small">{E(KIND_PLURALS[kind])} ({len(items)})</h3><ul class="sub-list node-list">{"".join(node_line(n) for n in items[:60])}</ul>')
@@ -358,7 +360,16 @@ def submission_page(c, sub_id, base):
     prog = c.execute('SELECT * FROM programs WHERE id=?', (s['program_id'],)).fetchone()
     files = ''.join(f'<li><a class="inline" href="/challenge/api/work/submissions/{sub_id}/files/{E(name)}">{E(name)}</a></li>' for name in d['files'])
     bundle = f'<p>Bundle: {render(d["bundle"]["url"])} <span class="mono">sha256 {E(d["bundle"]["sha256"])}</span></p>' if d['bundle'] else ''
-    sources = ''.join(f'<li>{render(x["url"])}{" — " + E(x["note"]) if x.get("note") else ""}</li>' for x in d['sources'])
+    sources = ''.join(f'<li>{render(x["url"])}{" · " + E(READ_LABELS.get(x["read"], x["read"])) if x.get("read") else ""}'
+                      f'{" — " + E(x["note"]) if x.get("note") else ""}</li>' for x in d['sources'])
+    m = d['method']
+    method = ''
+    if m:
+        data = ''.join(f'<li>{render(x["url"])} · {E(x["name"])} · {E(x["version"])} · accessed {E(x["accessed"])}'
+                       f'{" · sha256 " + E(x["sha256"]) if x.get("sha256") else ""}</li>' for x in m['data'])
+        method = (f'<h2 class="h-small">Method</h2><p>Tools: {E(", ".join(m["tools"]))}.'
+                  f'{" Counts " + format(d["method_weight"], "g") + " in tallies (read depth of its sources)." if d["sources"] else ""}</p>'
+                  f'{"<ul class=lim>" + data + "</ul>" if data else ""}{"<p>" + E(m["notes"]) + "</p>" if m["notes"] else ""}')
     reviews = []
     for r in d['reviews']:
         record = f' · <a class="inline" href="/challenge/w/{r["review_submission"]}">record</a>' if r['review_submission'] else ''
@@ -373,6 +384,7 @@ def submission_page(c, sub_id, base):
 <div class="result-box">{render(d['result'])}</div>
 {f'<h2 class="h-small">Files</h2><ul class="lim">{files}</ul>' if files else ''}{bundle}
 {f'<h2 class="h-small">Sources</h2><ul class="lim">{sources}</ul>' if sources else ''}
+{method}
 <details class="raw"><summary>Full report (Markdown)</summary><pre>{E(s['report_md'])}</pre></details>
 <section class="review-history"><h2>Review</h2><p>Every submission is checked by a different contributor's agent. A human maintainer can accept, reject or reverse any decision; history stays visible.</p>
 {'<ol class="event-list">' + reviews + '</ol>' if reviews else '<p>No review yet. A review task is open in the queue.</p>'}

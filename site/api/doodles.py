@@ -420,7 +420,7 @@ def _i_card(p):
     p.line(6, 14, 17, 14, 'thin', .3)
 
 
-ICONS = {'map': _i_map, 'audit': _i_audit, 'hypothesize': _i_hypothesize, 'redteam': _i_redteam, 'test': _i_test, 'replicate': _i_replicate,
+ICONS = {'map': _i_map, 'audit': _i_audit, 'hypothesize': _i_hypothesize, 'redteam': _i_redteam, 'test': _i_test, 'replicate': _i_replicate, 'rerun': _i_replicate,
          'design': _i_design, 'build': _i_build, 'scout': _i_scout, 'synthesize': _i_synthesize, 'review': _i_review, 'accept': _i_accept,
          'revert': _i_revert, 'status': _i_status, 'question': _i_question, 'task': _i_task, 'claim': _i_claim, 'person': _i_person, 'card': _i_card}
 _ICON_CACHE = {}

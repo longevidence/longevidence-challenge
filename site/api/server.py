@@ -28,6 +28,8 @@ Admin CLI: python3 server.py list | review <n> <status> --reviewer <name> --kind
            python3 server.py seeder <handle> [--create] [--off]      (API access for adding questions; --create prints a key)
            python3 server.py role <handle> contributor|researcher|admin
            python3 server.py question-status <id> open|pinned|parked --by <handle> --note <reason>
+           python3 server.py data-release <source> <version> [--url <release notes>]   (queues reruns of results on older releases)
+           python3 server.py releases-check   (asks the watched sources for their current release now; the server does this daily)
            python3 server.py seed
 Set LC_STATIC_DIR to also serve the static site (local development only).
 """
@@ -45,6 +47,7 @@ import accounts
 import account_views
 import live_views
 import ratelimit
+import releases
 import datetime, hashlib, html, json, os, re, secrets, sqlite3, sys, threading, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -1049,6 +1052,20 @@ def cli(argv):
             except (work_types.Invalid, engine.Rejected) as exc: raise SystemExit(str(exc))
         print(f'Question {a.question} is now {a.status}.')
         return
+    if argv[0] == 'data-release':
+        parser = argparse.ArgumentParser(description='Record a new release of a data source and queue reruns of accepted results that used an earlier one.')
+        parser.add_argument('source'); parser.add_argument('version'); parser.add_argument('--url')
+        a = parser.parse_args(argv[1:])
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            try: made = engine.data_release(c, a.source, a.version, a.url, 'cli')
+            except work_types.Invalid as exc: raise SystemExit(str(exc))
+        print(f'{len(made)} rerun task(s) queued: ' + ', '.join(engine.tid(t) for t in made) if made else 'Recorded; no results use an earlier release.')
+        return
+    if argv[0] == 'releases-check':
+        for name, v in releases.check(db).items():
+            print(f'{name}: {v}')
+        return
     if argv[0] == 'seed':
         print('Seeded (idempotent).')
         return
@@ -1085,5 +1102,6 @@ if __name__ == '__main__':
         cli(sys.argv[1:])
     else:
         init_db()
+        releases.start(db)
         print(f'listening on 127.0.0.1:{PORT}', flush=True)
         ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()

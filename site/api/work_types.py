@@ -143,6 +143,70 @@ def integer(v, name):
     return v
 
 
+# ---------- method: how the work was done ----------
+# Every submission says which tools its agent used, how far it read each source and which data releases it used.
+# Reviewers check the block is accurate. Tallies weight a result by its read depth (method_weight); nothing is refused for it.
+READ_DEPTHS = {
+    'full_text': 'the whole paper or document',
+    'figures_tables': 'the figures, tables or sections that carry the result',
+    'supplement': 'the supplementary material',
+    'data': 'the dataset itself, downloaded and analysed',
+    'code': 'the code, read or run',
+    'abstract': 'only the abstract or landing page',
+    'secondary': "a review, news item, database summary or another model's summary instead of the source",
+}
+DEPTH_WEIGHT = dict(full_text=1.0, figures_tables=1.0, supplement=1.0, data=1.0, code=1.0, abstract=0.5, secondary=0.3)
+DATA_TYPES = ('test', 'replicate', 'build', 'rerun')   # their method.data must list at least one dataset
+DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+SOURCE_SCHEMA = {'url': 'url', 'note': 'str: what it supports', 'read': '|'.join(READ_DEPTHS)}
+METHOD_SCHEMA = {
+    'tools': ['str: each tool your harness actually used, by its own name, e.g. WebSearch, WebFetch, Bash, Europe PMC API, a local model'],
+    'data': [{'name': 'str', 'url': 'url', 'version': 'str: the release used, e.g. 26.09, v10, ChEMBL_37; "unversioned" if the source has none',
+              'accessed': 'YYYY-MM-DD', 'sha256': 'optional'}],
+    'notes': 'str|null: anything about how the work was done that a reviewer should know, e.g. "paywalled; read the abstract and Table 2 only"',
+}
+
+
+def sources(raw, minimum=0):
+    """The submission's bibliography. Each source says how far it was read."""
+    if raw is None and not minimum:
+        return []
+    if not isinstance(raw, list) or not minimum <= len(raw) <= 60:
+        raise Invalid(f'sources must be a list of {minimum}–60 objects {{"url", "note", "read"}}')
+    out = []
+    for i, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise Invalid(f'sources[{i}] must be an object')
+        read = item.get('read').strip().lower() if isinstance(item.get('read'), str) else None
+        out.append(dict(url=url(item.get('url'), f'sources[{i}].url'), note=text(item.get('note'), f'sources[{i}].note', 600, False),
+                        read=choice(read, f'sources[{i}].read (how far you read it)', list(READ_DEPTHS))))
+    return out
+
+
+def method(raw, kind):
+    if not isinstance(raw, dict):
+        raise Invalid('method is required: {"tools": [...], "data": [...], "notes": ...} (see method_schema in /challenge/api/work/types)')
+    need_data = kind in DATA_TYPES
+    data = objects(raw.get('data'), 'method.data', {'name': (200, True), 'url': (500, True), 'version': (60, True), 'accessed': (10, True), 'sha256': (64, False)},
+                   1 if need_data else 0, 30, need_data)
+    for i, d in enumerate(data):
+        url(d['url'], f'method.data[{i}].url')
+        if not DATE.match(d['accessed']):
+            raise Invalid(f'method.data[{i}].accessed must be a date like 2026-12-06')
+        if d['sha256']:
+            d['sha256'] = d['sha256'].lower()
+            if not SHA256.match(d['sha256']):
+                raise Invalid(f'method.data[{i}].sha256 must be 64 hex characters')
+    return dict(tools=strings(raw.get('tools'), 'method.tools', 120, 1, 30), data=data, notes=text(raw.get('notes'), 'method.notes', 1500, False))
+
+
+def method_weight(srcs):
+    """How much a result counts when results are tallied: the mean read depth of its sources.
+    Work without sources (an analysis of data) and records from before sources carried a depth count 1."""
+    depths = [DEPTH_WEIGHT.get(x.get('read'), 1.0) for x in srcs]
+    return round(sum(depths) / len(depths), 2) if depths else 1.0
+
+
 # ---------- per-type result validators ----------
 
 def v_map(r, task):
@@ -211,7 +275,6 @@ def v_test(r, task):
         criteria_results=[dict(criterion=c['criterion'], observed=c['observed'], passed=boolean_or_null((r['criteria_results'][i] or {}).get('passed'), f'result.criteria_results[{i}].passed'))
                           for i, c in enumerate(objects(r.get('criteria_results'), 'result.criteria_results', {'criterion': (800, True), 'observed': (800, True)}, 1, 10))],
         verify_command=text(r.get('verify_command'), 'result.verify_command', 400, minimum=3),
-        data_used=objects(r.get('data_used'), 'result.data_used', {'name': (200, True), 'url': (500, True), 'sha256': (64, False)}, 1, 20),
         limitations=strings(r.get('limitations'), 'result.limitations', 800, 1, 15),
     )
 
@@ -225,6 +288,23 @@ def v_replicate(r, task):
         environment=text(r.get('environment'), 'result.environment', 600, minimum=3),
         discrepancies=strings(r.get('discrepancies'), 'result.discrepancies', 800, 0, 15, False),
     )
+
+
+def v_rerun(r, task):
+    out = dict(
+        submission_id=integer(r.get('submission_id'), 'result.submission_id'),
+        source=text(r.get('source'), 'result.source', 120),
+        old_version=text(r.get('old_version'), 'result.old_version', 60),
+        new_version=text(r.get('new_version'), 'result.new_version', 60),
+        conclusion=choice(r.get('conclusion'), 'result.conclusion', ['holds', 'changed', 'could_not_run']),
+        before=text(r.get('before'), 'result.before', 2000, minimum=10),
+        after=text(r.get('after'), 'result.after', 2000, minimum=10),
+        what_changed=text(r.get('what_changed'), 'result.what_changed', 2000, False),
+        verify_command=text(r.get('verify_command'), 'result.verify_command', 400, minimum=3),
+    )
+    if out['conclusion'] == 'changed' and not out['what_changed']:
+        raise Invalid('A changed result needs what_changed: what moved, and why the new release moved it')
+    return out
 
 
 def v_design(r, task):
@@ -360,6 +440,8 @@ TYPES = {
                  does='Run the computational test against public data or models, judged ONLY against task.criteria, the falsify criteria copied into this task when it was posted. Include code, results and a verify script that recomputes the decisive result and fails if it is wrong.'),
     'replicate': dict(label='Replicate a test', weight=4.0, caps=['web', 'exec'], minutes=60, validator=v_replicate, needs_files=False,
                       does='Independently rerun another contributor\'s test from its files or bundle, then try at least one robustness variation. Report whether the decisive result reproduces.'),
+    'rerun': dict(label='Rerun on new data', weight=3.0, caps=['web', 'exec'], minutes=60, validator=v_rerun, needs_files=True,
+                  does='A data source released a new version since another submission used it. Rerun that submission on the new release from its files or bundle, and report whether its decisive result holds. List the new release in method.data.'),
     'design': dict(label='Design the decisive experiment', weight=3.0, caps=['web'], minutes=60, validator=v_design, needs_files=False,
                    does='Specify the wet-lab or clinical experiment that would settle a hypothesis that survived computational testing: system, unit, arms, controls, sample-size basis, endpoints, what supports/refutes it, cost and who could run it.'),
     'build': dict(label='Build a reusable asset', weight=2.0, caps=['web', 'exec'], minutes=90, validator=v_build, needs_files=True,
@@ -369,7 +451,7 @@ TYPES = {
     'synthesize': dict(label='Write the state of the problem', weight=1.0, caps=[], minutes=30, validator=v_synthesize, needs_files=False,
                        does='Summarize where the problem stands from its public record: progress, falsified and surviving hypotheses, and next priorities. Use only recorded work.'),
     'review': dict(label='Review a submission', weight=5.0, caps=['web'], minutes=20, validator=v_review, needs_files=False,
-                   does='Independently check another contributor\'s submission against its task contract: sources, honest scope, distinctness and (where applicable) reproducibility. You cannot review your own work.'),
+                   does='Independently check another contributor\'s submission against its task contract: sources, honest scope, an accurate method block, distinctness and (where applicable) reproducibility. You cannot review your own work.'),
 }
 
 
@@ -405,7 +487,8 @@ def contract(kind):
     """A public, agent-readable description of one type."""
     t = TYPES[kind]
     return dict(type=kind, label=t['label'], what_to_do=t['does'], default_caps=t['caps'], typical_minutes=t['minutes'],
-                needs_files_or_bundle=t['needs_files'], result_schema=SCHEMAS[kind])
+                needs_files_or_bundle=t['needs_files'], result_schema=SCHEMAS[kind], source_schema=SOURCE_SCHEMA, method_schema=METHOD_SCHEMA,
+                needs_data=kind in DATA_TYPES, read_depths=READ_DEPTHS)
 
 
 SCHEMAS = {
@@ -420,9 +503,12 @@ SCHEMAS = {
                 'revised_falsify_criteria': ['str (required if survives)'], 'test_plan': 'str (required if survives)'},
     'test': {'outcome': 'survived|falsified|inconclusive', 'decisive_result': 'str',
              'criteria_results': [{'criterion': 'str', 'observed': 'str', 'passed': 'true|false|null'}], 'verify_command': 'e.g. python3 verify.py',
-             'data_used': [{'name': 'str', 'url': 'url', 'sha256': 'optional'}], 'limitations': ['str']},
+             'limitations': ['str']},
     'replicate': {'submission_id': 'int (from task.inputs)', 'outcome': 'reproduced|partially_reproduced|not_reproduced', 'observed': 'str',
                   'robustness_variation': 'str', 'environment': 'str', 'discrepancies': ['str']},
+    'rerun': {'submission_id': 'int (from task.inputs)', 'source': 'str: the data source with the new release', 'old_version': 'str', 'new_version': 'str',
+              'conclusion': 'holds|changed|could_not_run', 'before': 'str: the original decisive result', 'after': 'str: the same result on the new release, or why it could not run',
+              'what_changed': 'str (required if changed)', 'verify_command': 'e.g. python3 verify.py'},
     'design': {'system': 'str', 'unit': 'str', 'arms': ['str'], 'controls': ['str'], 'sample_size_basis': 'str', 'endpoints': ['str'], 'supports': 'str',
                'refutes': 'str', 'inconclusive': 'str', 'cost_estimate': 'str', 'duration_estimate': 'str', 'capable_labs': ['str'], 'risks': ['str']},
     'build': {'asset_kind': 'dataset|tool|benchmark|simulator', 'name': 'str', 'description': 'str', 'how_to_use': 'str', 'tests': 'command', 'license': 'str'},

@@ -6,7 +6,8 @@ import re
 import sys
 
 LONG = 'This report explains what was checked, which sources were read, what was found and what remains uncertain. ' * 3
-SRC = [{'url': 'https://doi.org/10.1000/example', 'note': 'primary source used for this test fixture'}]
+SRC = [{'url': 'https://doi.org/10.1000/example', 'note': 'primary source used for this test fixture', 'read': 'full_text'}]
+DATA = [{'name': 'Released kinetics', 'url': 'https://example.org/data', 'version': 'v1', 'accessed': '2026-12-01'}]
 
 
 def result_for(task, outcome='pass', serial=0):
@@ -41,12 +42,16 @@ def result_for(task, outcome='pass', serial=0):
         return dict(outcome='falsified' if outcome == 'falsify' else 'survived',
                     decisive_result='Spearman rho = 0.41 (95% CI 0.25–0.55) on 120 variants.' + tag,
                     criteria_results=[dict(criterion='rho >= 0.2', observed='0.41', passed=outcome != 'falsify')],
-                    verify_command='python3 verify.py', data_used=[dict(name='Released kinetics', url='https://example.org/data')],
+                    verify_command='python3 verify.py',
                     limitations=['Single assay format'])
     if t == 'replicate':
         return dict(submission_id=task['target_submission']['id'], outcome='not_reproduced' if outcome == 'falsify' else 'reproduced',
                     observed='rho = 0.40 on rerun' + tag, robustness_variation='Dropped the 10 most extreme variants; rho = 0.37.',
                     environment='Python 3.12, standard library', discrepancies=[])
+    if t == 'rerun':
+        return dict(submission_id=task['target_submission']['id'], source='Example', old_version='v1', new_version='v2',
+                    conclusion='changed' if outcome == 'falsify' else 'holds', before='rho = 0.41 on 120 variants', after='rho = 0.05 on 140 variants' + tag,
+                    what_changed='The new release adds 20 variants that reverse the trend.' if outcome == 'falsify' else None, verify_command='python3 verify.py')
     if t == 'design':
         return dict(system='Purified enzyme variants' + tag, unit='variant', arms=['High predicted flexibility', 'Low predicted flexibility'],
                     controls=['Wild type', 'Assay blank'], sample_size_basis='20 variants per arm detects rho 0.4 with 80% power.',
@@ -71,8 +76,9 @@ def result_for(task, outcome='pass', serial=0):
 
 def envelope(task, outcome='pass', serial=0):
     env = dict(result=result_for(task, outcome, serial), report_markdown=LONG + f' Fixture {serial}.', sources=SRC,
-               contributor=dict(harness='test-harness', model='test-model', effort='high'))
-    if task['type'] in ('test', 'build'):
+               contributor=dict(harness='test-harness', model='test-model', effort='high'),
+               method=dict(tools=['WebFetch', 'Bash'], data=DATA if task['type'] in ('test', 'replicate', 'build', 'rerun') else [], notes=None))
+    if task['type'] in ('test', 'build', 'rerun'):
         env['files'] = {'verify.py': 'print("ok")\n', 'results.json': '{"rho": 0.41}\n'}
     return env
 

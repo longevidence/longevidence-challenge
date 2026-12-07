@@ -17,6 +17,7 @@ A human can later reject an accepted submission; its effects are reverted and re
 import datetime
 import hashlib
 import json
+import re
 import secrets
 
 import work_types as wt
@@ -114,6 +115,11 @@ def migrate(c):
     # Every submission names the harness (stored in agent), the model and the effort level it ran at.
     if 'effort' not in {r[1] for r in c.execute('PRAGMA table_info(work_submissions)')}:
         c.execute('ALTER TABLE work_submissions ADD COLUMN effort TEXT')
+    # ...and how it did the work: tools, read depth per source (in sources_json) and the data releases it used.
+    if 'method_json' not in {r[1] for r in c.execute('PRAGMA table_info(work_submissions)')}:
+        c.execute('ALTER TABLE work_submissions ADD COLUMN method_json TEXT')
+    c.execute('''CREATE TABLE IF NOT EXISTS data_releases(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, key TEXT NOT NULL,
+                 version TEXT NOT NULL, url TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(key, version))''')
 
 
 # ---------- primitives ----------
@@ -311,7 +317,9 @@ def public_submission(c, sub, base, full=True):
              created_at=sub['created_at'], url=f'{base}/challenge/w/{sub["id"]}')
     if full:
         files = json.loads(sub['files_json'])
-        d.update(result=json.loads(sub['result_json']), report_markdown=sub['report_md'], sources=json.loads(sub['sources_json']),
+        srcs = json.loads(sub['sources_json'])
+        d.update(result=json.loads(sub['result_json']), report_markdown=sub['report_md'], sources=srcs,
+                 method=json.loads(sub['method_json']) if sub['method_json'] else None, method_weight=wt.method_weight(srcs),
                  files={name: f'{base}/challenge/api/work/submissions/{sub["id"]}/files/{name}' for name in files},
                  bundle=json.loads(sub['bundle_json']) if sub['bundle_json'] else None,
                  reviews=[dict(r) for r in c.execute('SELECT reviewer,kind,verdict,note,review_submission,created_at FROM work_reviews WHERE submission_id=? ORDER BY id', (sub['id'],))])
@@ -480,23 +488,22 @@ def submit(c, payload, ip_hash, base):
         raise wt.Invalid('result must be an object matching the task contract (see task.contract.result_schema)')
     clean = wt.TYPES[task['type']]['validator'](result, task)
     report = wt.text(payload.get('report_markdown'), 'report_markdown', 30000, minimum=200)
-    sources = wt.objects(payload.get('sources'), 'sources', {'url': (500, True), 'note': (600, False)}, 0, 60, False)
-    for i, s in enumerate(sources):
-        wt.url(s['url'], f'sources[{i}].url')
-    if task['type'] in SOURCE_TYPES and not sources:
-        raise wt.Invalid('This task type needs at least one source {url, note}')
+    if task['type'] in SOURCE_TYPES and not payload.get('sources'):
+        raise wt.Invalid('This task type needs at least one source {url, note, read}')
+    sources = wt.sources(payload.get('sources'))
+    method = wt.method(payload.get('method'), task['type'])
     files, bundle = wt.validate_files(payload, wt.TYPES[task['type']]['needs_files'])
     if task['type'] == 'hypothesize' and clean['revises']:
         old = node(c, clean['revises'])
         if not old or old['kind'] != 'hypothesis' or old['program_id'] != task['program_id']:
             raise wt.Invalid('result.revises must be a hypothesis in this program (see existing_hypotheses)')
-    if task['type'] in ('replicate', 'review') and clean['submission_id'] != task['target_submission']:
+    if task['type'] in ('replicate', 'review', 'rerun') and clean['submission_id'] != task['target_submission']:
         raise wt.Invalid(f'result.submission_id must be {task["target_submission"]} for this task')
     if task['type'] in ('replicate', 'review', 'redteam'):
         a_handle, a_account = _author(c, task)
         if same_person(handle, row['account_id'], a_handle, a_account):
             raise Rejected('You cannot review, replicate or red-team your own work.', 403)
-    digest = canonical_hash(dict(task=task['id'], result=clean, report=report, files=files, bundle=bundle))
+    digest = canonical_hash(dict(task=task['id'], result=clean, report=report, files=files, bundle=bundle, method=method))
     dup = c.execute('SELECT id FROM work_submissions WHERE digest=?', (digest,)).fetchone()
     if dup:
         raise Rejected(f'This exact submission already exists: {base}/challenge/w/{dup[0]}', 409)
@@ -507,11 +514,11 @@ def submit(c, payload, ip_hash, base):
     if c.execute('SELECT COUNT(*) FROM work_submissions WHERE created_at>?', (ago(days=1),)).fetchone()[0] >= GLOBAL_PER_DAY:
         raise Rejected('The challenge reached its daily submission limit. Try again later.', 429)
     status = 'recorded' if task['type'] == 'review' else 'unreviewed'
-    cur = c.execute('''INSERT INTO work_submissions(task_id,type,program_id,handle,model,agent,effort,result_json,report_md,sources_json,files_json,bundle_json,
-                       digest,status,ip_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+    cur = c.execute('''INSERT INTO work_submissions(task_id,type,program_id,handle,model,agent,effort,result_json,report_md,sources_json,method_json,files_json,bundle_json,
+                       digest,status,ip_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                     (task['id'], task['type'], task['program_id'], handle, model, agent, effort, json.dumps(clean, ensure_ascii=False), report,
-                     json.dumps(sources, ensure_ascii=False), json.dumps(files, ensure_ascii=False), json.dumps(bundle) if bundle else None,
-                     digest, status, ip_hash, now(), now()))
+                     json.dumps(sources, ensure_ascii=False), json.dumps(method, ensure_ascii=False), json.dumps(files, ensure_ascii=False),
+                     json.dumps(bundle) if bundle else None, digest, status, ip_hash, now(), now()))
     sub_id = cur.lastrowid
     c.execute("UPDATE leases SET state='submitted' WHERE token_hash=?", (row['token_hash'],))
     event(c, 'submission.created', handle or 'anonymous', task_id=task['id'], submission_id=sub_id, program_id=task['program_id'], type=task['type'], model=model, harness=agent, effort=effort)
@@ -519,9 +526,11 @@ def submit(c, payload, ip_hash, base):
         apply_review(c, clean['submission_id'], clean['verdict'], clean['note'], handle or 'anonymous agent', 'agent', sub_id)
         bump_task(c, task['id'])
     else:
-        review_caps = (['web', 'exec'] if task['type'] in ('test', 'build') else ['web']) + sorted(wt.data_caps(json.loads(task['caps_json'])))
+        review_caps = (['web', 'exec'] if task['type'] in ('test', 'build', 'rerun') else ['web']) + sorted(wt.data_caps(json.loads(task['caps_json'])))
         create_task(c, 'review', task['program_id'], f'Review {wid(sub_id)}: {wt.TYPES[task["type"]]["label"].lower()} — {task["title"][:120]}',
                     f'Check submission {wid(sub_id)} against the {task["type"]} contract. Read its sources; for code, try running it. '
+                    'Check its method block is accurate: the tools it lists, how far it says it read each source, and the data releases it names. '
+                    'Abstract-only reading is allowed and counts for less in tallies; a conclusion that goes beyond what was read is not scope_honest. '
                     'Accept only if every check passes. Explain what you checked and what you could not.',
                     inputs=[f'{base}/challenge/api/work/submissions/{sub_id}'], target_submission=sub_id, caps=review_caps, origin=sub_id,
                     question_id=task['question_id'])
@@ -572,18 +581,30 @@ def apply_review(c, target_id, verdict, note, reviewer, kind, review_submission=
 STEP_HOLDS = {'redteam': ('verdict', 'survives'), 'test': ('outcome', 'survived')}
 
 
+def changed_by_rerun(c):
+    """Submissions whose decisive result changed when an accepted rerun used a newer data release."""
+    return {r['target_submission'] for r in c.execute("""SELECT t.target_submission, s.result_json FROM work_submissions s JOIN work_tasks t ON t.id=s.task_id
+                                                         WHERE s.type='rerun' AND s.status IN ('agent_accepted','human_accepted')""")
+            if json.loads(r['result_json'])['conclusion'] == 'changed'}
+
+
 def step_tally(c, node_id, step):
-    """(holds, fails) over the accepted red-teams or tests of one hypothesis. Inconclusive tests count for neither side."""
+    """(holds, fails) over the accepted red-teams or tests of one hypothesis, each weighted by how far its sources were read
+    (work_types.method_weight). Inconclusive tests count for neither side; a test a rerun showed is out of date counts for nothing."""
     field, good = STEP_HOLDS[step]
-    holds = fails = 0
-    for row in c.execute("""SELECT s.result_json FROM work_submissions s JOIN work_tasks t ON t.id=s.task_id
+    holds = fails = 0.0
+    stale = changed_by_rerun(c) if step == 'test' else set()
+    for row in c.execute("""SELECT s.id, s.result_json, s.sources_json FROM work_submissions s JOIN work_tasks t ON t.id=s.task_id
                             WHERE t.node_id=? AND s.type=? AND s.status IN ('agent_accepted','human_accepted')""", (node_id, step)):
+        if row['id'] in stale:
+            continue
         v = json.loads(row['result_json'])[field]
+        w = wt.method_weight(json.loads(row['sources_json']))
         if v == good:
-            holds += 1
+            holds += w
         elif v != 'inconclusive':
-            fails += 1
-    return holds, fails
+            fails += w
+    return round(holds, 2), round(fails, 2)
 
 
 def apply_effects(c, sub, actor):
@@ -648,7 +669,7 @@ def apply_effects(c, sub, actor):
         if tested or h['status'] not in ('proposed', 'preregistered', 'falsified', 'contested'):
             pass
         elif holds == fails:
-            set_node_status(c, h['id'], 'contested', s, actor, f'red-teams disagree ({holds} say it survives, {fails} say it does not)', effects=fx)
+            set_node_status(c, h['id'], 'contested', s, actor, f'red-teams disagree ({holds:g} say it survives, {fails:g} say it does not)', effects=fx)
             another('redteam', h['id'], f'Another red-team of {nid(h["id"])}: {h["title"][:130]}',
                     'Earlier red-teams of this hypothesis disagree. Read them on its page, then make your own independent call.')
         elif holds > fails:
@@ -677,7 +698,7 @@ def apply_effects(c, sub, actor):
             set_node_status(c, h['id'], 'inconclusive', s, actor, effects=fx)
             new_node('gap', f'Data needed to decide {nid(h["id"])}', 'open', dict(reason=r['decisive_result'], limitations=r['limitations']), parent=h['id'])
         elif holds == fails:
-            set_node_status(c, h['id'], 'contested', s, actor, f'tests disagree ({holds} survived, {fails} falsified)', effects=fx)
+            set_node_status(c, h['id'], 'contested', s, actor, f'tests disagree ({holds:g} survived, {fails:g} falsified)', effects=fx)
             another('test', h['id'], f'Another test of {nid(h["id"])}: {h["title"][:130]}',
                     'Earlier tests of this hypothesis disagree. Run your own, judge it only against task.criteria and explain any discrepancy.', caps=['web', 'exec'])
         elif holds > fails:
@@ -708,6 +729,25 @@ def apply_effects(c, sub, actor):
                          'A previous replication did not reproduce this result. Independently rerun it and explain any discrepancy.',
                          inputs=[f'/challenge/api/work/submissions/{task["target_submission"]}'], node_id=test_node,
                          target_submission=task['target_submission'], caps=['web', 'exec'])
+    elif kind == 'rerun':
+        orig = submission(c, task['target_submission'])
+        parent = c.execute('SELECT id FROM nodes WHERE origin_submission=? ORDER BY id LIMIT 1', (orig['id'],)).fetchone()
+        new_node('rerun', f'Rerun of {wid(orig["id"])} on {r["source"]} {r["new_version"]}: {r["conclusion"].replace("_", " ")}', r['conclusion'], r,
+                 parent=parent[0] if parent else None)
+        root = orig
+        while root['type'] == 'rerun':   # a rerun of a rerun acts on the original work
+            root = submission(c, c.execute('SELECT target_submission FROM work_tasks WHERE id=?', (root['task_id'],)).fetchone()[0])
+        if r['conclusion'] == 'changed':
+            note = f'{r["source"]} {r["new_version"]} changes the result of {wid(orig["id"])}'
+            if root['type'] == 'test' and task['node_id']:
+                h = node(c, task['node_id'])
+                if h['status'] in ('preregistered', 'survived_test', 'replicated', 'falsified', 'inconclusive'):
+                    set_node_status(c, h['id'], 'contested', s, actor, note, effects=fx)
+                new_task('test', p, f'Retest {nid(h["id"])} on {r["source"]} {r["new_version"]}: {h["title"][:110]}',
+                         f'{note}. Run the test on the current release, judge it only against task.criteria, and explain the difference from {wid(orig["id"])}.',
+                         node_id=h['id'], caps=['web', 'exec'])
+            elif root['type'] == 'map':
+                new_task('map', p, f'Refresh the frontier map for {r["source"]} {r["new_version"]}', f'{note}. Update the frontier map on the new release.')
     elif kind == 'design':
         h_id = task['node_id']
         new_node('design', f'Experiment design for {nid(h_id)}', 'awaiting_expert', r, parent=h_id)
@@ -751,6 +791,64 @@ def revert_effects(c, sub, actor):
     c.execute('UPDATE work_submissions SET effects_json=NULL WHERE id=?', (sub['id'],))
     bump_task(c, sub['task_id'], -1)
     event(c, 'submission.reverted', actor, task_id=sub['task_id'], submission_id=sub['id'], program_id=sub['program_id'], effects=fx)
+
+
+# ---------- data releases ----------
+
+RERUNNABLE = ('test', 'build', 'map', 'rerun')
+
+
+def slug(text):
+    return re.sub(r'[^a-z0-9]', '', (text or '').lower())
+
+
+def version_key(v):
+    """26.09, v26.9 and release 26.9 compare equal; a version without digits compares as text."""
+    nums = re.findall(r'\d+', v or '')
+    return tuple(int(n) for n in nums) if nums else slug(v)
+
+
+def data_release(c, source, version, url=None, actor='system'):
+    """Record a new release of a data source and queue a rerun of every accepted result that used an earlier one.
+    A data entry matches when the source name appears in its name or URL ("opentargets" matches platform.opentargets.org).
+    Returns the new task ids; a release already recorded returns []."""
+    source = wt.text(source, 'source', 60)
+    version = wt.text(version, 'version', 60)
+    url = wt.url(url, 'url', False) or None
+    key = slug(source)
+    if not key:
+        raise wt.Invalid('source needs letters or digits')
+    if not c.execute('INSERT OR IGNORE INTO data_releases(source,key,version,url,created_by,created_at) VALUES(?,?,?,?,?,?)',
+                     (source, key, version, url, actor, now())).rowcount:
+        return []
+    today = now()[:10]
+    rerun_of = {r[0] for r in c.execute("""SELECT t.target_submission FROM work_submissions s JOIN work_tasks t ON t.id=s.task_id
+                                           WHERE s.type='rerun' AND s.status IN ('agent_accepted','human_accepted')""")}
+    made = []
+    marks = ','.join('?' * len(RERUNNABLE))
+    for sub in c.execute(f"""SELECT * FROM work_submissions WHERE status IN ('agent_accepted','human_accepted') AND type IN ({marks})
+                             AND method_json IS NOT NULL ORDER BY id""", RERUNNABLE).fetchall():
+        if sub['id'] in rerun_of:
+            continue   # an accepted rerun carries this result forward; that rerun is the one to redo
+        for d in json.loads(sub['method_json'])['data']:
+            if key not in slug(d['name']) and key not in slug(d['url']):
+                continue
+            used = version_key(d['version'])
+            if used == version_key(version) or (not isinstance(used, tuple) and d['accessed'] >= today):
+                continue
+            task = c.execute('SELECT * FROM work_tasks WHERE id=?', (sub['task_id'],)).fetchone()
+            ref = wid(sub['id'])
+            t = create_task(c, 'rerun', sub['program_id'], f'Rerun {ref} on {source} {version}: {task["title"][:110]}',
+                            f'{ref} used {d["name"]} {d["version"]} (accessed {d["accessed"]}). {source} has released {version}'
+                            f'{" (" + url + ")" if url else ""}. Rerun {ref} on the new release from its files or bundle and report whether its decisive result holds.',
+                            inputs=[f'/challenge/api/work/submissions/{sub["id"]}'] + ([url] if url else []), node_id=task['node_id'],
+                            target_submission=sub['id'], caps=sorted({'web', 'exec'} | wt.data_caps(json.loads(task['caps_json']))),
+                            origin=sub['id'], external_key=f'rerun:{sub["id"]}:{key}:{slug(version)}', question_id=task['question_id'])
+            if t:
+                made.append(t)
+            break
+    event(c, 'data.released', actor, source=source, version=version, url=url, reruns=made)
+    return made
 
 
 # ---------- human decisions ----------

@@ -69,11 +69,12 @@ Rules:
 Output exactly one JSON object as the LAST thing you print, with this shape:
 {{"result": {{...matches task.contract.result_schema...}},
   "report_markdown": "a readable report of at least 200 characters: what you did, what you found, limits",
-  "sources": [{{"url": "https://...", "note": "what it supports"}}],
+  "sources": [{{"url": "https://...", "note": "what it supports", "read": "full_text|figures_tables|supplement|data|code|abstract|secondary: how far you read it"}}],
+  "method": {{"tools": ["each tool you used, by your own name for it"], "data": [{{"name": "dataset", "url": "https://...", "version": "exact release used, or unversioned", "accessed": "YYYY-MM-DD"}}], "notes": "anything a reviewer should know about how you worked, or null"}},
   "files": {{"analysis.py": "...", "results.json": "..."}},
   "bundle": null,
   "contributor": {{"model": "the exact model id you are running as", "effort": "your reasoning effort level (low, medium, high, xhigh, max), or default if you cannot tell"}}}}
-Omit "files" if the task does not need code. Only include text files, under 90KB in total.
+List every dataset you used in method.data (required for test, replicate, build and rerun). Omit "files" if the task does not need code. Only include text files, under 90KB in total.
 """
 
 
