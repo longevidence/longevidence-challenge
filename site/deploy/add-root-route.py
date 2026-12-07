@@ -1,61 +1,35 @@
-"""Redirect the public roots to /challenge/ and serve its icons at the domain root."""
+"""Send every longevidence.org path outside /challenge to /challenge/ (idempotent; run by deploy-api.sh).
+
+The site blocks are shared with old wiki hostnames (app.longevidence.org, the.longevidence.app, www.longevipedia.net),
+whose fallback still redirects to longevipedia.net. longevidence.org and www.longevidence.org never reach that fallback.
+"""
 from pathlib import Path
 import datetime, subprocess
 
 config = Path('/etc/caddy/Caddyfile')
 text = config.read_text()
-root_redirect = '''\t@longevidenceRoot {
-\t\thost longevidence.org www.longevidence.org
-\t\tpath /
-\t}
-\thandle @longevidenceRoot {
+catch_all = '''\t@longevidenceOther host longevidence.org www.longevidence.org
+\thandle @longevidenceOther {
 \t\theader Cache-Control "no-store"
-\t\tredir https://longevidence.org/challenge{uri} 302
+\t\tredir https://longevidence.org/challenge/ 302
 \t}
 '''
-icon_matcher = '''\t@longevidenceIcons {
-\t\thost longevidence.org www.longevidence.org
-\t\tpath /favicon.ico /favicon.svg /apple-touch-icon.png
-\t}
-'''
-https_icons = '''\thandle @longevidenceIcons {
-\t\troot * /opt/longevidence-challenge
-\t\theader X-Content-Type-Options nosniff
-\t\trewrite * /challenge/assets{path}
-\t\tfile_server
-\t}
-'''
-http_icons = '''\thandle @longevidenceIcons {
-\t\tredir https://longevidence.org{uri} 302
-\t}
-'''
-legacy_http_fallback = '\tredir https://longevipedia.net{uri} permanent'
-fallback = f'\thandle {{\n\t{legacy_http_fallback}\n\t}}'
 
 
-def update_site(text, address, old_fallback, routes, old_matcher):
+def update_site(text, address):
     start = text.index('\n' + address)
     end = text.index('\n}', start)
     block = text[start:end]
-    if block.endswith(routes + fallback):
+    if catch_all in block:
         return text
-    if not block.endswith('\n' + old_fallback):
-        raise SystemExit(f'Expected fallback changed for {address}.')
-    if '\n' + old_matcher in block:
-        block = block[:block.index('\n' + old_matcher)] + '\n' + old_fallback
-    return text[:start] + block[:-len(old_fallback)] + routes + fallback + text[end:]
+    fallback = block.rindex('\n\thandle {\n') + 1   # the unmatched-host fallback is the last block in the site
+    return text[:start] + block[:fallback] + catch_all + block[fallback:] + text[end:]
 
 
-new = update_site(
-    text, 'longevidence.org:443, www.longevidence.org:443', fallback,
-    root_redirect + icon_matcher + https_icons, '\t@longevidenceRoot {',
-)
-new = update_site(
-    new, 'http://longevidence.org, http://www.longevidence.org', legacy_http_fallback,
-    root_redirect + icon_matcher + http_icons, '\t@longevidenceRootHttp {',
-)
+new = update_site(text, 'longevidence.org:443, www.longevidence.org:443')
+new = update_site(new, 'http://longevidence.org, http://www.longevidence.org')
 if new == text:
-    print('Challenge root and icon routes already present.')
+    print('longevidence.org catch-all already present.')
     raise SystemExit(0)
 
 backup = config.with_name('Caddyfile.backup-root-' + datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ'))

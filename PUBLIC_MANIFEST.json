@@ -8461,11 +8461,11 @@
   },
   {
     "file": "site/deploy/add-root-route.py",
-    "sha256": "96b1695db05cd5c44800738cdda4074e501a48200c517b5cc7db79b7c0af28a9"
+    "sha256": "1b09e8e07115a7ec0ae71e964275845b77997d032cb9aee63107f6851f3ca7ba"
   },
   {
     "file": "site/deploy/deploy-api.sh",
-    "sha256": "c76c561bfc3782b1ed8af1f029a7ee3e30bea5c7a98a96934b25ddd309c65169"
+    "sha256": "981cd8b5c4a8d8a667479955c6d19b42ed9ec0e867f513746c8552dbacea9dca"
   },
   {
     "file": "site/deploy/deploy-static.sh",
