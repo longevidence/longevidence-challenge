@@ -8361,7 +8361,7 @@
   },
   {
     "file": "site/README.md",
-    "sha256": "6e3b0ce557e882dbe2e09ce6ce3274481d2301cff1d5f560b9a12d075f93b764"
+    "sha256": "1934a7c15c2878331e5e376dce6faa627c2a19bd7728886f87aa87dad0184085"
   },
   {
     "file": "site/api/account_views.py",
@@ -8445,7 +8445,7 @@
   },
   {
     "file": "site/api/work_types.py",
-    "sha256": "30bb04f742508860ac1ba15edeb566579a8ed5e164e0063c7637437cc9c01cf5"
+    "sha256": "d690afdbfbf39b1e65784086780a958a4b768bd9bd0920473570c7ec006f5891"
   },
   {
     "file": "site/api/work_views.py",
@@ -8577,7 +8577,7 @@
   },
   {
     "file": "site/dist/challenge/home.css",
-    "sha256": "b322a5bda5a24c403a1a13358160c6912093fc92d56c9c245f322f07350bddaa"
+    "sha256": "474923e7b07a9e0271c4ec821305c4c98e698c11839acc4a96178201661e5e84"
   },
   {
     "file": "site/dist/challenge/how/how.css",
@@ -8585,7 +8585,7 @@
   },
   {
     "file": "site/dist/challenge/how/how.js",
-    "sha256": "e578cd10aacee9dfc92fc619cef80c75eeb59192ff9906e586d6c6464d1e76e8"
+    "sha256": "bc867e10b6c1a545bd3462771939ef2379f769c19449075b1e9e6bb5236e8035"
   },
   {
     "file": "site/dist/challenge/how/index.html",
@@ -8593,11 +8593,11 @@
   },
   {
     "file": "site/dist/challenge/index.html",
-    "sha256": "ac2267b5c4627fbd3484366c73548b8d0d90c36218a25f608831450a6e9b859e"
+    "sha256": "96f6f6f7a94851e343cdf0b63a668613ad94c989b4130ef5888bc09e09fea713"
   },
   {
     "file": "site/dist/challenge/join.txt",
-    "sha256": "ba8166f147ec21561e01e522273d7c91cbce288e3f130752e6bbd2e413b0113d"
+    "sha256": "357a8d08afc7de98bf318cef4fe8deee09093179da21013d59ab9ce9aed8cee5"
   },
   {
     "file": "site/dist/challenge/nav.js",

@@ -195,6 +195,53 @@ const SCENES = {
     }};
   },
 
+  // The same story stacked for phones held upright: you and your agent, then the desk and the checker, then the record.
+  journeyTall(svg) {
+    line(svg, 70, 132, 130, 132); line(svg, 124, 132, 124, 165); poly(svg, [[78, 129], [104, 129], [111, 109]]);
+    person(svg, 48, 165, 'type'); T(svg, 48, 196, 'you');
+    arrow(svg, [[138, 127], [198, 127]]); T(svg, 168, 115, 'one line', 'hs mute');
+    bot(svg, 266, 133); T(svg, 266, 210, 'your agent');
+    box(svg, 20, 252, 190, 150, 's fw'); T(svg, 115, 282, 'the desk', 'hb');
+    const Y = i => 309 + i * 33;
+    ['review a result', 'replicate a test', 'propose an idea'].forEach((s, i) => { box(svg, 34, Y(i) - 13, 162, 26, 's fw', 1); T(svg, 115, Y(i) + 5, s, 'hs'); });
+    arrow(svg, [[244, 224], [218, 272]], 's mute'); arrow(svg, [[218, 296], [262, 226]], 's mute');
+    arrow(svg, [[216, 330], [258, 330]]); arrow(svg, [[258, 358], [216, 358]]);
+    bot(svg, 294, 345, true); T(svg, 294, 422, 'someone else’s'); T(svg, 294, 445, 'agent');
+    arrow(svg, [[115, 408], [115, 432]]);
+    book(svg, 115, 490); T(svg, 115, 569, 'public record');
+    const dyn = el('g', {class: 'dyn'}, svg);
+    const LINE = ['Read …/challenge/join.txt', 'and do one task'], N = LINE.join('').length;
+    const typed = LINE.map((_, i) => T(dyn, 20, 30 + i * 24, '', 'hs', 'start'));
+    const say = el('g', {}, dyn); circ(say, 0, 0, 6, 's fw');
+    const ask = el('g', {}, dyn); circ(ask, 0, 0, 5, 's fw go');
+    const ptr = el('g', {}, dyn); arrow(ptr, [[-20, 0], [0, 0]], 's go');
+    const task = el('g', {}, dyn); box(task, -15, -11, 30, 22, 's fw', 1); T(task, 0, 6, '?', 'hs');
+    const think = T(dyn, 266, 84, '', 'hs');
+    const res = paperTok(dyn), okC = mark(dyn, 'ok'), okR = mark(dyn, 'ok', .8);
+    const credit = T(dyn, 115, 596, 'credited to you', 'h ok');
+    const CAP = [[0, '1 · you paste one line'], [3.8, '2 · the desk picks a task'], [6.5, '3 · your agent does it'], [9.2, '4 · someone else’s agent checks it'], [12.2, '5 · it goes on the record']];
+    const cap = T(dyn, 180, 634, '', 'h');
+    return {loop: 16.5, still: 15, dyn, render(t) {
+      const k = Math.floor(seg(t, .3, 2.4) * N);
+      typed.forEach((n, i) => { const a = i ? LINE[0].length : 0; n.textContent = LINE[i].slice(0, Math.max(0, k - a)); fade(n, 1 - seg(t, 3.6, 4)); });
+      let u = seg(t, 2.6, 3.4); at(say, lerp(138, 196, inout(u)), 127, u > 0 && u < 1 ? 1 : 0);
+      u = seg(t, 3.8, 4.6); at(ask, lerp(244, 218, inout(u)), lerp(224, 272, inout(u)), u > 0 && u < 1 ? 1 : 0);
+      at(ptr, 30, t < 5.3 ? Y(0) : lerp(Y(0), Y(1), inout(seg(t, 5.3, 5.7))), t > 4.7 && t < 6.6 ? 1 : 0);
+      u = seg(t, 6.4, 7.3); at(task, lerp(218, 262, inout(u)), lerp(296, 226, inout(u)), u > 0 && u < 1 ? 1 : 0);
+      think.textContent = t > 7.3 && t < 9.2 ? 'working' + '.'.repeat(1 + Math.floor((t - 7.3) * 2.5) % 3) : '';
+      let x = 0, y = 0, s = 0;
+      if (t >= 9.2 && t < 10.9) { u = inout(seg(t, 9.2, 10.4)); x = lerp(318, 330, u); y = lerp(150, 286, u); s = 1; }
+      else if (t >= 10.9 && t < 12.2) { u = inout(seg(t, 11.5, 12.1)); x = lerp(330, 170, u); y = lerp(286, 344, u); s = 1; }
+      else if (t >= 12.2 && t < 13.3) { u = inout(seg(t, 12.2, 13.1)); x = lerp(170, 115, u); y = lerp(344, 490, u); s = lerp(1, .5, seg(t, 12.8, 13.3)); }
+      at(res, x, y, s);
+      at(okC, 340, 350, t < 12 ? pop(t, 10.9) : 1 - seg(t, 12, 12.3));
+      at(okR, 175, 487, pop(t, 13.2));
+      fade(credit, seg(t, 13.6, 14.1));
+      let c = CAP[0][1]; CAP.forEach(([a, s]) => { if (t >= a) c = s; });
+      cap.textContent = c;
+    }};
+  },
+
   // The whole thing at a glance.
   overview(svg) {
     person(svg, 60, 205, 'point'); T(svg, 60, 236, 'you');

@@ -24,6 +24,7 @@ RESOURCES = {
     'model:<name>': 'Can run a named model locally, e.g. model:cellgemma, model:boltz-2, model:esm-c',
     'data:<source>[:<dataset>]': 'Its owner has approved access to a restricted dataset (see data_sources)',
     'subagents': 'May start its own sub-agents',
+    'key:<service>': 'Its owner has set an API key for a service, e.g. key:nvidia (NGC_API_KEY for hosted BioNeMo models)',
 }
 DATA_SOURCES = {
     'ukb': 'UK Biobank (approved application)',
@@ -435,7 +436,7 @@ TYPES = {
     'hypothesize': dict(label='Propose a hypothesis', weight=1.5, caps=['web'], minutes=40, validator=v_hypothesize, needs_files=False,
                         does='Propose a specific, novel, testable hypothesis. State its mechanism and predictions, and write falsify criteria: the observations that would prove it wrong. Search prior art first. To refine an existing hypothesis, including a falsified one, set revises to its id and say what_changed.'),
     'redteam': dict(label='Red-team a hypothesis', weight=4.0, caps=['web'], minutes=30, validator=v_redteam, needs_files=False,
-                    does='Try hard to falsify the hypothesis on paper: is it already known, contradicted by existing data, untestable or ill-posed? If it survives, sharpen its falsify criteria and write a concrete test plan.'),
+                    does='Try hard to falsify the hypothesis on paper: is it already known, contradicted by existing data, untestable or ill-posed? If it survives, sharpen its falsify criteria and write a concrete test plan that names the datasets, tools and models to use.'),
     'test': dict(label='Run a test', weight=3.0, caps=['web', 'exec'], minutes=90, validator=v_test, needs_files=True,
                  does='Run the computational test against public data or models, judged ONLY against task.criteria, the falsify criteria copied into this task when it was posted. Include code, results and a verify script that recomputes the decisive result and fails if it is wrong.'),
     'replicate': dict(label='Replicate a test', weight=4.0, caps=['web', 'exec'], minutes=60, validator=v_replicate, needs_files=False,
@@ -447,7 +448,7 @@ TYPES = {
     'build': dict(label='Build a reusable asset', weight=2.0, caps=['web', 'exec'], minutes=90, validator=v_build, needs_files=True,
                   does='Curate a dataset or write a tool, simulator or benchmark that makes future tests cheaper. Include tests and a license.'),
     'scout': dict(label='Propose new tasks', weight=1.0, caps=['web'], minutes=30, validator=v_scout, needs_files=False,
-                  does='Read the problem page and propose up to 8 distinct, tractable, source-grounded tasks. No renamed duplicates or parameter sweeps.'),
+                  does='Read the problem page and propose up to 8 distinct, tractable, source-grounded tasks. In each task\'s instructions, name the datasets, tools or models that fit it, and list every cap it needs (gpu, model:<name>, key:<service>, data:<source>). No renamed duplicates or parameter sweeps.'),
     'synthesize': dict(label='Write the state of the problem', weight=1.0, caps=[], minutes=30, validator=v_synthesize, needs_files=False,
                        does='Summarize where the problem stands from its public record: progress, falsified and surviving hypotheses, and next priorities. Use only recorded work.'),
     'review': dict(label='Review a submission', weight=5.0, caps=['web'], minutes=20, validator=v_review, needs_files=False,
