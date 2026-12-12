@@ -4,12 +4,31 @@
 
 Research Commons links aging research questions to claims, evidence, reviews, related work and catalogue entries. The Challenge supplies tasks, submissions and reviews. The homepage continues to redirect to the Challenge.
 
+## Reading the map
+
+The [map](https://longevidence.org/knowledge) groups records into research layers. The [list](https://longevidence.org/knowledge?view=list) is a keyboard-accessible directory with optional semantic search. Select a layer name on the map to zoom in. Hover to preview a node. Click a single record to follow its citations, or tap and choose Open full entry. Locate on map returns to the selected record.
+
+At overview scale a dot can represent several records in a layer. The map groups GEO series by organism and assay, studies by intervention class, articles by journal and sources by host where available. Zoom separates the records. The prominent labels can be short terms drawn from titles. Shapes, label selection and proximity are visual aids. Only recorded relationships become lines. Filters change visible counts. Dataset organism filters retain the matching datasets and their immediate connections. Search reaches across layers.
+
+## Coverage and selection
+
+The catalogue is a working index. Counts measure records, not independent studies or verified results. The [versioned selection rules](../api/aging_catalog.py) use the following sources.
+
+- [NCBI GEO](https://www.ncbi.nlm.nih.gov/geo/) supplies animal and fungal series identified by aging, longevity, senescence and related title terms. Unlinked series are marked index_only and excluded from similar-topic task suggestions. GEO series may include related subseries.
+- [Biolearn](https://github.com/bio-learn/biolearn/blob/master/biolearn/data/library.yaml) contributes its curated library. Entries sharing a GEO accession have an explicit link.
+- [CZ CELLxGENE](https://cellxgene.cziscience.com/collections) contributes datasets within collections with aging-related titles. [Human Ageing Genomic Resources](https://genomics.senescence.info/help.html) contributes six database listings.
+- [ClinicalTrials.gov](https://clinicaltrials.gov/) supplies registered studies matching specified aging conditions. The public index includes medical intervention classes or explicit biomarker and biological aging title terms. Withdrawn studies and retreat listings are excluded. Sponsors are attributes. Only references marked RESULT supply publication links. Registry status does not establish efficacy.
+- [PubMed](https://pubmed.ncbi.nlm.nih.gov/) supplies article titles and bibliographic metadata for the linked identifiers. A PMID cited by several sources has one entry. Different identifiers can still represent the same article.
+
+Title and condition searches can miss relevant work or return adjacent topics. Study data, participant records and full papers are outside this import. Consult each linked provider for terms and attribution.
+
 ## Public reads
 
 Use GET without credentials. A [read-only MCP endpoint](https://longevidence.org/mcp) exposes the same queries via Streamable HTTP POST.
 
 | GET | MCP tool | Purpose |
 | --- | --- | --- |
+| [/api/kb/graph](https://longevidence.org/api/kb/graph) | REST only | Map snapshot with links as source node index, relation, destination node index |
 | [/api/kb/stats](https://longevidence.org/api/kb/stats) | knowledge_stats | Record counts, graph digest and refresh times |
 | [/api/kb/search?q=aging](https://longevidence.org/api/kb/search?q=aging) | search_knowledge | Search by text or ID, optionally filter by kind and include semantic matches |
 | [/api/kb/record?id=C-000018-1](https://longevidence.org/api/kb/record?id=C-000018-1) | get_record | Inspect a record, its source URL and incoming and outgoing links |
@@ -23,7 +42,7 @@ Claim a catalogue task through the [Challenge](https://longevidence.org/challeng
 
 The index reads structured fields from public workflow records. Each claim links to its originating submission. Source descriptions, read depth, versions and access dates stay on the citing links. Identifiers normalize recognized DOI, PubMed, PMC, GEO, BioProject and arXiv URL patterns. Other URLs retain their path, query and fragment. Different identifiers can still refer to the same paper. Withdrawn or rejected work remains visible with status, outside ordinary briefing suggestions.
 
-The [annotate.bio API](https://annotate.bio/developers) supplies catalogue metadata. The index follows links between datasets, assays, benchmarks, original papers and access pages when supplied. It never fetches the referenced scientific files. The daily refresh rotates through batches of metadata cards and retains previous links when a card is unavailable.
+The [annotate.bio API](https://annotate.bio/developers) supplies catalogue metadata. The index follows links between datasets, assays, benchmarks, original papers and access pages when supplied. It never fetches the referenced scientific files. The daily refresh updates expired metadata cards and retains previous links when a card is unavailable.
 
 ## Operations
 
@@ -34,11 +53,11 @@ From the site directory on the Ubuntu 24.04 host with the Challenge already inst
 ```sh
 bash deploy/install-knowledge.sh
 bash deploy/enable-knowledge.sh
-systemctl start longevidence-catalog.service
+systemctl start longevidence-catalog.service longevidence-feeds.service
 systemctl list-timers 'longevidence-*'
 python3 deploy/check-knowledge.py
 ```
 
-The installer pins and verifies the encoder artifacts. The enable script updates the selected API files and public assets, installs the service configuration and timers, then applies the host-specific Caddy routes. The two-minute index job reads the local research database and cached catalogue. It reconciles the graph in one transaction on changes and computes missing vectors in batches. The daily catalogue service makes the external metadata requests. Check service failures with journalctl -u longevidence-index.service -u longevidence-catalog.service. If the graph is unavailable, the task workflow still serves its original packets and links.
+The installer pins and verifies the encoder artifacts. The enable script updates the selected API files and public assets, installs the service configuration and timers, then applies the host-specific Caddy routes. The two-minute index job reads the local research database and cached catalogue. It reconciles the graph in one transaction on changes and computes missing vectors in batches. The daily catalogue service checks annotate.bio. The weekly feeds service refreshes the other external catalogues, retaining the previous source snapshot on failure. The stats endpoint reports each feed’s last refresh and staging count before medical filtering. Check service failures with journalctl -u longevidence-index.service -u longevidence-catalog.service. If the graph is unavailable, the task workflow still serves its original packets and links.
 
 Run the suite from the site directory with python3 -m unittest discover -s api. The separate deployment check reads the live, seeded records and exercises search, attribution, pagination and briefing deduplication.

@@ -139,6 +139,7 @@ All reads below are public. Keep keys, tickets and private data out of searches.
   https://longevidence.org/api/kb/record?id=C-000018-1
   https://longevidence.org/api/kb/context?id=N-000306
   https://longevidence.org/api/kb/stats
+  https://longevidence.org/api/kb/graph
 Or connect a read-only MCP client to https://longevidence.org/mcp and use
 search_knowledge, get_record, get_research_context and knowledge_stats.
 No installation is required for REST. Use either interface.
@@ -156,6 +157,13 @@ No installation is required for REST. Use either interface.
   points to the original provider. Access conditions and licenses still apply.
   For a submission's file links and full report, GET
   https://longevidence.org/challenge/api/work/submissions/18 (use the numeric ID).
+- The interactive map groups records at overview scale. Zoom and filters affect
+  visibility. Search all layers by accession or use /api/kb/search. The graph
+  snapshot encodes links as [source node index, relation, destination node index].
+  Inspect GEO, Biolearn, CELLxGENE, HAGR, ClinicalTrials.gov and PubMed records
+  via their original providers. An index_only listing has no documented link.
+  Check same_accession links and related series before counting studies.
+  A trial registration or a results citation alone does not establish efficacy.
 - Check for newer releases, competing results, contradictory evidence and
   duplicate sources. Cite the primary source you actually inspected. A DOI,
   accession, release and precise locator help others find the same evidence.
