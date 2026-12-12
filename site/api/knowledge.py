@@ -114,14 +114,27 @@ class Graph:
             key = ref(internal[1].upper(),int(internal[2]))
             self.link(src,relation,key,item)
             return key
+        targets = catalog_links.lookup_targets(url)
+        if targets is not None:
+            evidence = dict(item, lookup_id=catalog_links.resource_id(url))
+            for target in targets:
+                self.source(src, relation, target, evidence)
+            return
+        return self.source(src, relation, url, item)
+
+    def source(self, src, relation, url, item):
         key = catalog_links.resource_id(url)
         identifier = catalog_links.identifier(url)
         # User descriptions and version information belong to the citation, never the canonical source.
         if key not in self.records:
-            title = identifier or urllib.parse.unquote(url.split('://', 1)[1])
+            title = identifier or catalog_links.source_title(url)
             self.add(key, 'source', title[:300], '', url, 'referenced', identifier=identifier)
         self.link(src, relation, key, item)
         return key
+
+    def cited_pmids(self):
+        return {r[5]['identifier'][5:] for r in self.records.values()
+                if (r[5].get('identifier') or '').startswith('pmid:')}
 
     def claims(self, s, r, work, base):
         for i, a in enumerate(knowledge_claims.assertions(s['type'], r), 1):
@@ -139,13 +152,16 @@ class Graph:
                 self.citation(claim, 'cites', dict(url=src,locator=a.get('locator')))
             if a.get('kind'):
                 u = url_key(a['url'])
-                if u:
+                if u and catalog_links.lookup_targets(u) is not None:
+                    self.citation(claim, 'describes', dict(url=u, name=a['name']))
+                elif u:
                     key = 'E-'+a['kind']+'-'+catalog_links.resource_id(u)[2:]
                     # A contributor's name, access and version are attributed to this claim.
-                    self.add(key, a['kind'], u.split('://',1)[1][:240], '', u, 'referenced')
+                    self.add(key, a['kind'], catalog_links.source_title(u)[:240], '', u, 'referenced')
                     self.link(claim,'describes',key,{k:a.get(k) for k in ('name','organization','version','access')})
-                    self.link(claim,a.get('stance'),a.get('target'))
                     self.citation(key,'located_at',dict(url=u))
+                if u:
+                    self.link(claim,a.get('stance'),a.get('target'))
                     self.records[claim][5].update(resource=a['name'], organization=a.get('organization'),
                                                  version=a.get('version'), access=a.get('access'))
 
@@ -278,11 +294,26 @@ def sync(c, graph):
     return True
 
 
+def challenge_graph():
+    graph = Graph()
+    path = Path(os.environ['LC_DB']).resolve().as_uri()+'?mode=ro'
+    db = sqlite3.connect(path, uri=True)
+    try:
+        db.row_factory = sqlite3.Row
+        db.execute('BEGIN')
+        graph.challenge(db, os.environ.get('LC_BASE','https://longevidence.org')+'/challenge')
+    finally:
+        db.close()
+    return graph
+
+
 def refresh():
     import sys
     from psycopg.types.json import Jsonb
     catalog = {}
-    failed = aging_catalog.update(connect) if '--feeds' in sys.argv else []
+    failed = []
+    if '--feeds' in sys.argv or '--papers' in sys.argv:
+        failed = aging_catalog.update(connect, challenge_graph().cited_pmids(), papers_only='--feeds' not in sys.argv)
     if '--catalog' in sys.argv:
         with connect(write=True) as c:
             c.execute(SCHEMA)
@@ -295,15 +326,7 @@ def refresh():
             for kind, items in catalog.items():
                 c.execute("""INSERT INTO kb_catalog(kind,items) VALUES(%s,%s) ON CONFLICT(kind)
                     DO UPDATE SET items=excluded.items,fetched=now()""", (kind, Jsonb(items)))
-        graph = Graph()
-        path = Path(os.environ['LC_DB']).resolve().as_uri()+'?mode=ro'
-        db = sqlite3.connect(path, uri=True)
-        try:
-            db.row_factory = sqlite3.Row
-            db.execute('BEGIN')
-            graph.challenge(db, os.environ.get('LC_BASE','https://longevidence.org')+'/challenge')
-        finally:
-            db.close()
+        graph = challenge_graph()
         graph.annotate({x['kind']:x['items'] for x in c.execute('SELECT * FROM kb_catalog ORDER BY kind')})
         feeds = c.execute("SELECT name,items,fetched::text FROM kb_feeds ORDER BY name").fetchall()
         aging_catalog.attach(graph,{r['name']:r['items'] for r in feeds},{r['name']:r['fetched'] for r in feeds})

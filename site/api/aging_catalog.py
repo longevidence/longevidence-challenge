@@ -126,11 +126,12 @@ def biolearn(_):
 FEEDS = {'GEO':geo,'ClinicalTrials.gov':clinical,'CELLxGENE':cell,'Biolearn':biolearn}
 
 
-def update(connect):
+def update(connect, cited=(), papers_only=False):
     """Replace each feed independently, only after all pages validate."""
     from psycopg.types.json import Jsonb
     errors = []
-    for name, load in {**FEEDS,'PubMed':papers}.items():
+    sources = {} if papers_only else FEEDS
+    for name, load in {**sources,'PubMed':papers}.items():
         try:
             with connect(write=True) as c:
                 c.execute('CREATE TABLE IF NOT EXISTS kb_feeds (name text PRIMARY KEY, items jsonb, fetched timestamptz)')
@@ -138,7 +139,7 @@ def update(connect):
                 if name=='PubMed':
                     feeds = {r['name']:r['items'] for r in c.execute("SELECT name,items FROM kb_feeds WHERE name IN ('GEO','ClinicalTrials.gov')")}
             prior = prev['items'] if prev else []
-            rows = load(prior, feeds) if name=='PubMed' else load(prior)
+            rows = load(prior, feeds, cited) if name=='PubMed' else load(prior)
             if len(rows) > 25000 or (prior and len(rows) < .75*len(prior)):
                 raise ValueError('Feed size outside refresh limits, inspect upstream changes')
             if not rows or any(not r['id'] or not r['title'] for r in rows):
@@ -162,9 +163,10 @@ def medical(r):
                      r['title'],re.I))
 
 
-def papers(previous, feeds):
+def papers(previous, feeds, cited=()):
     wanted = {str(p) for name in ('GEO','ClinicalTrials.gov') for r in feeds.get(name,[])
               if name=='GEO' or medical(r) for p in r['pmids'] if str(p).isdigit()}
+    wanted.update(i for i in cited if re.fullmatch(r'[1-9][0-9]{0,8}', i))
     now = int(time.time())
     cache = {r['id']:r for r in previous if r['checked'] > now-90*86400}
     missing = sorted(wanted - cache.keys())

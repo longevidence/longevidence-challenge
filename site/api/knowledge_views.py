@@ -1,5 +1,7 @@
 """Server-rendered, bookmarkable research graph."""
 from html import escape as esc
+import json
+import re
 from urllib.parse import urlencode
 
 from knowledge import PAGE, API
@@ -44,7 +46,23 @@ def listing(data,params):
 
 def browser(c,args,base):
     if args.get('id'):
-        data = api.query(c,'record',args)
+        try:
+            data = api.query(c,'record',args)
+        except LookupError:
+            # Bookmarked batch lookups still lead to the publications on their citation edges.
+            if not re.fullmatch(r'R-[a-f0-9]{24}', args['id']):
+                raise
+            offset = int(args.get('offset',0))
+            rows = c.execute(f"""SELECT {api.FIELDS} FROM kb_record r
+                WHERE r.id IN (SELECT dst FROM kb_edge WHERE evidence @> %s::jsonb)
+                ORDER BY r.title,r.id LIMIT %s OFFSET %s""",
+                (json.dumps([{'lookup_id':args['id']}]), api.PAGE_SIZE+1, offset)).fetchall()
+            if not rows:
+                raise
+            return f'''<section class="kb">
+                <a class="text-link" href="{PAGE}">← Research Commons</a>
+                <h1>Publications in this lookup</h1>
+                {listing(api.page(rows,offset),{'id':args['id']})}</section>'''
         r = data['record']
         meta = r['metadata']
         source = esc(r['url'])

@@ -7,6 +7,69 @@ import json
 import time
 
 
+def lookup_targets(url):
+    """Return canonical targets for a lookup, [] for a search, None for a resource."""
+    u = urllib.parse.urlsplit(url)
+    host, path = u.hostname, u.path.rstrip('/').lower()
+    query = urllib.parse.parse_qs(u.query, keep_blank_values=True)
+
+    def single(field):
+        values = query.get(field, [])
+        return values[0].strip() if len(values) == 1 else ''
+
+    def pubmed(ids):
+        return ['https://pubmed.ncbi.nlm.nih.gov/'+i+'/' for i in dict.fromkeys(ids)]
+
+    if host in ('www.ebi.ac.uk','ebi.ac.uk') and path == '/europepmc/webservices/rest/search':
+        # Match the entire expression. IDs in exclusions or keyword searches are not citations.
+        expr = single('query').upper()
+        if re.fullmatch(r'PMCID:PMC[0-9]+', expr):
+            return ['https://pmc.ncbi.nlm.nih.gov/articles/'+expr[6:]+'/']
+        expr = re.sub(r'\s+AND\s+SRC:MED$', '', expr)
+        if expr.startswith('(') and expr.endswith(')'):
+            expr = expr[1:-1].strip()
+        terms = re.split(r'\s+OR\s+', expr)
+        if all(re.fullmatch(r'EXT_ID:[1-9][0-9]{0,8}', term) for term in terms):
+            return pubmed(term[7:] for term in terms)
+        return []
+    if host == 'eutils.ncbi.nlm.nih.gov' and path in (
+            '/entrez/eutils/esummary.fcgi','/entrez/eutils/efetch.fcgi'):
+        ids = single('id').split(',')
+        if single('db') == 'pubmed' and all(re.fullmatch(r'[1-9][0-9]{0,8}', i) for i in ids):
+            return pubmed(ids)
+        return []
+    if query and (path.endswith(('/search','/search.json','/esearch.fcgi')) or
+                  (host in ('clinicaltrials.gov','www.clinicaltrials.gov') and path == '/api/v2/studies') or
+                  (host == 'pubmed.ncbi.nlm.nih.gov' and not path and 'term' in query) or
+                  (host == 'api.fda.gov' and 'search' in query) or
+                  (host == 'dailymed.nlm.nih.gov' and path == '/dailymed/services/v2/spls.json') or
+                  (host == 'www.ebi.ac.uk' and re.fullmatch(r'/chembl/api/data/\w+\.json', path)) or
+                  (host == 'longevidence.org' and path == '/challenge/api/work/tasks')):
+        return []
+    return None
+
+
+def source_title(url):
+    """Keep resource identifiers visible without printing request options."""
+    u = urllib.parse.urlsplit(url)
+    query = urllib.parse.parse_qs(u.query)
+    path = urllib.parse.unquote(u.netloc + u.path)
+    if not u.query:
+        return urllib.parse.unquote(url.split('://', 1)[1])
+    if u.hostname == 'www.ncbi.nlm.nih.gov' and u.path == '/geo/query/acc.cgi' and 'acc' in query:
+        target = 'samples' if query.get('targ') == ['gsm'] else 'record'
+        return 'GEO '+query['acc'][0]+' · '+target
+    if u.hostname == 'www.ncbi.nlm.nih.gov' and u.path == '/sra' and 'term' in query:
+        return 'SRA '+query['term'][0]
+    for field in ('file','acc','accession','study_id','setid','ID','id','term','prefix'):
+        value = query.get(field, [''])[0]
+        if value and len(value) <= 90:
+            return u.hostname+' · '+value
+    if len(u.query) <= 24 and '&' not in u.query:
+        return urllib.parse.unquote(url.split('://', 1)[1])
+    return path
+
+
 def identifier(url):
     u = urllib.parse.urlsplit(url)
     host = u.hostname or ''

@@ -8381,11 +8381,11 @@
   },
   {
     "file": "site/api/aging_catalog.py",
-    "sha256": "24585f0e2c287fb5c4f34a8f129c63b1b8a3a94c7428a1c5c2a1f329ecfbdda6"
+    "sha256": "0cd289bcfecf8fbfe4b6b96754a41dfbc895d7b944f52ba9d25a135777357ebd"
   },
   {
     "file": "site/api/catalog_links.py",
-    "sha256": "b9c32fbce964a143548af5cfd656498500d4bfa9ba5dca13dac2e7952e6402d6"
+    "sha256": "e842ef344efdd1f1f3e592183bc90497d291420a7337a0d99005886d8382eb61"
   },
   {
     "file": "site/api/doodles.py",
@@ -8401,7 +8401,7 @@
   },
   {
     "file": "site/api/knowledge.py",
-    "sha256": "ff5e904d2732d6279fdae765690107aa4404558029277b02ccff0d5ddb28495b"
+    "sha256": "cc44ff4d7c5ced719d5044fba8ee4be53194d6c40ee0405f6006dce03d62afba"
   },
   {
     "file": "site/api/knowledge_api.py",
@@ -8417,7 +8417,7 @@
   },
   {
     "file": "site/api/knowledge_views.py",
-    "sha256": "b093cb916146afa2d36805e66903f2ee0d74fa33650598a1fd6dac9462547d91"
+    "sha256": "86d2724e9aa6287fe2eced2bd3dbd843ec362bf2792ff19cc18871535138b11d"
   },
   {
     "file": "site/api/landing.py",
@@ -8465,7 +8465,7 @@
   },
   {
     "file": "site/api/test_citation_queries.py",
-    "sha256": "bb2309c40f2c4b04aea960f6ac057529633931aec5697d860f3452b7f0df0c3f"
+    "sha256": "fd20cc716de46a30326363756ec73f227174c1487f35e505100f124b6d62d448"
   },
   {
     "file": "site/api/test_engine.py",
@@ -8525,7 +8525,7 @@
   },
   {
     "file": "site/deploy/deploy-api.sh",
-    "sha256": "59a299f7c92b5eda355d6e6030caad04e2a22d33e196e475f1e17701a1f865f6"
+    "sha256": "ae663227f05d2f549ecf3a0b3472ada8f9eb3a680d07f6257a4a70a1f6a00c01"
   },
   {
     "file": "site/deploy/deploy-static.sh",
@@ -8773,7 +8773,7 @@
   },
   {
     "file": "site/docs/research-commons.md",
-    "sha256": "4dde31d0fade24158fccd250628e14e2e688ddc6f0b891e2169d73da63efc8d2"
+    "sha256": "66d658453ecad136e306c44c3e5b3e436d3487804a443bb8b5fba0af0c36911e"
   },
   {
     "file": "site/seeds/seed-sources.py",

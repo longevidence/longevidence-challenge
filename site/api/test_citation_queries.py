@@ -67,3 +67,35 @@ class CitationQueries(unittest.TestCase):
             graph.citation('W-1','used',dict(url=url))
             self.assertEqual(graph.records[resource_id(url)][3], url)
         self.assertEqual(len(graph.records), 8)
+
+    def test_bookmark_shows_resolved_publications(self):
+        import knowledge_views
+        from unittest.mock import Mock
+        db = Mock()
+        db.execute.return_value.fetchone.return_value = None
+        db.execute.return_value.fetchall.return_value = [
+            dict(id='R-1', title='A paper', kind='paper', status='referenced', summary='Journal')]
+        html = knowledge_views.browser(db, {'id':resource_id(LOOKUP)}, '')
+        self.assertIn('A paper', html)
+        self.assertIn('/knowledge?id=R-1', html)
+        db.execute.return_value.fetchall.return_value = []
+        with self.assertRaises(LookupError):
+            knowledge_views.browser(db, {'id':resource_id(LOOKUP)}, '')
+
+    def test_catalogue_search_does_not_create_a_resource(self):
+        graph = kb.Graph()
+        url = SEARCH+'aging'
+        graph.claims(dict(type='catalogue',id=1,program_id='age',status='submitted',question_id=1),
+                     dict(resources=[dict(kind='paper',name='Study',url=url,source=url,finding='Finding')]),
+                     'W-000001','https://longevidence.org/challenge')
+        self.assertEqual(list(graph.records), ['C-000001-1'])
+        self.assertEqual(graph.records['C-000001-1'][5]['resource'], 'Study')
+
+    def test_geo_views_stay_distinct_without_raw_parameters(self):
+        graph = kb.Graph()
+        base = 'https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE123&targ='
+        for options in ('self&form=text&view=full', 'gsm&form=text&view=brief'):
+            graph.citation('W-1','used',dict(url=base+options))
+        titles = {r[1] for r in graph.records.values()}
+        self.assertEqual(len(titles), 2)
+        self.assertTrue(all('GSE123' in title and '?' not in title for title in titles))
