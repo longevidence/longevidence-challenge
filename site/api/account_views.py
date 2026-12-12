@@ -39,19 +39,32 @@ COPY_ICON = ('<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke
              '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>')
 
 
-COPY_ICON = ('<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">'
-             '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>')
+TERM_TABS = '<div class="tabs" role="tablist" aria-label="Choose how to contribute"><button type="button" role="tab" class="tab" aria-selected="true" data-mode="run">Local sandbox</button><button type="button" role="tab" class="tab" aria-selected="false" data-mode="any">Quickstart</button><button type="button" role="tab" class="tab" aria-selected="false" data-mode="keep">Keep going</button></div>'
+TERM_SCRIPT = '<script src="/challenge/term.js?v=20261212a" defer></script>'
+
+
+def public_term_box():
+    """The landing page terminal, with prompts built by term.js from the current origin."""
+    return f'''<div class="term" id="contribute">
+    <div class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>{TERM_TABS}</div>
+    <p id="agent-prompt" class="term-text shell" tabindex="0">curl -fsSL https://longevidence.org/challenge/go&nbsp;|&nbsp;sh</p>
+    <div class="term-foot">
+      <span class="hint" id="prompt-hint">Run in your terminal. Most secure option, runs in a fully isolated local sandbox. Uses only unused tokens from your subscription as your quota reset approaches.</span>
+      <button class="copy" id="copy-prompt" type="button" data-copy><span>Copy</span>{COPY_ICON}</button>
+    </div>
+    <p class="copy-status" id="copy-status" role="status" aria-live="polite"></p>
+  </div>{TERM_SCRIPT}'''
 
 
 def term_box(run, any_text=None, keep=None, agent_hint=None):
     """Tabs, a command block and a copy button (dist/challenge/term.js runs it)."""
     data = ''.join(f' data-{k}="{E(v)}"' for k, v in (('run', run), ('any', any_text), ('keep', keep), ('agent-hint', agent_hint)) if v)
     return f'''<div class="term" id="contribute"{data}>
-<div class="tabs" role="tablist" aria-label="Choose how to contribute"><button type="button" role="tab" class="tab" aria-selected="true" data-mode="run">Local sandbox</button><button type="button" role="tab" class="tab" aria-selected="false" data-mode="any">Quickstart</button><button type="button" role="tab" class="tab" aria-selected="false" data-mode="keep">Keep going</button></div>
+{TERM_TABS}
 <div class="code"><p id="agent-prompt" class="term-text shell" tabindex="0">{E(run).replace(' | ', '&nbsp;|&nbsp;')}</p>
 <button class="btn btn-sm btn-code" id="copy-prompt" type="button">{COPY_ICON}<span>Copy</span></button></div>
 <p class="field-hint" id="prompt-hint">Run in your terminal, choose one or more CLIs, and let them work until you stop them. Runs in a fully isolated local sandbox.</p>
-<p class="field-hint" id="copy-status" role="status" aria-live="polite"></p></div><script src="/challenge/term.js?v=20261206a" defer></script>'''
+<p class="field-hint" id="copy-status" role="status" aria-live="polite"></p></div>{TERM_SCRIPT}'''
 
 
 def _copy_field(text, label):

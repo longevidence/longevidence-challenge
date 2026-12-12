@@ -176,9 +176,9 @@ def query(c, route, args):
 
 
 def handle(handler, path, args, base, render, post=False):
-    if not kb.DSN:
-        return handler.send(503,{'error':'Knowledge index is offline'})
     path = path.rstrip('/')
+    if path == kb.API+'/sources' and not post:
+        return handler.send(200,handler.source_directory(args))
     route = path.rsplit('/',1)[-1]
     if path in ('/mcp',kb.API+'/mcp'):
         if not post:
@@ -190,15 +190,22 @@ def handle(handler, path, args, base, render, post=False):
         message = handler.json_body()
     elif post:
         return handler.send(405,'',extra={'Allow':'GET'})
+    if not kb.DSN and not (post and isinstance(message, dict) and message.get('jsonrpc') == '2.0'):
+        return handler.send(503,{'error':'Knowledge index is offline'})
     if not SLOTS.acquire(False):
         return handler.send(503,{'error':'Knowledge index busy'},extra={'Retry-After':'2'})
     try:
+        if post:
+            def dispatch(op, params):
+                if op == 'sources':
+                    return handler.source_directory(params)
+                if not kb.DSN:
+                    raise LookupError('Knowledge index is offline')
+                with kb.connect() as c:
+                    return query(c,op,params)
+            result = knowledge_mcp.rpc(message, dispatch)
+            return handler.send(202,'') if result is None else handler.send(200,result)
         with kb.connect() as c:
-            if post:
-                result = knowledge_mcp.rpc(message,lambda op,params:query(c,op,params))
-                if result is None:
-                    return handler.send(202,'')
-                return handler.send(200,result)
             if path == kb.API+'/graph':
                 zipped = 'gzip' in handler.headers.get('Accept-Encoding','')
                 headers = {'Vary':'Accept-Encoding','Cache-Control':'public, max-age=90'}
@@ -213,7 +220,7 @@ def handle(handler, path, args, base, render, post=False):
                     commons=True,head='<link rel="stylesheet" href="/challenge/knowledge.css?v=20261212map"><script defer src="/challenge/knowledge.js?v=3"></script>'))
             if path == kb.API:
                 return handler.send(200,dict(stats=stats(c),browse=base+kb.PAGE,mcp=base+'/mcp',
-                     routes=[base+kb.API+'/'+x for x in ('search?q=aging','record?id=N-000001','context?id=N-000001','stats','graph')],
+                     routes=[base+kb.API+'/'+x for x in ('search?q=aging','record?id=N-000001','context?id=N-000001','stats','graph','sources')],
                      contribute=base+'/challenge/api/work/types', example_claim={'types':['catalogue'],'caps':['web']}))
             return handler.send(200,query(c,route,args))
     except LookupError:

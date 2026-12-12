@@ -7,7 +7,7 @@ HOST=${HOST:?Set HOST to the deployment SSH destination}
 SSH_KEY=${SSH_KEY:?Set SSH_KEY to your deployment key path}
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 -i $SSH_KEY"
 
-FILES='api/catalog_links.py api/knowledge.py api/knowledge_claims.py api/knowledge_api.py api/knowledge_mcp.py api/knowledge_views.py api/server.py api/landing.py api/review_store.py api/review_views.py api/engine.py api/work_types.py api/work_views.py api/admin_views.py api/seed.py api/accounts.py api/account_views.py api/live_views.py api/ratelimit.py api/activity_views.py api/doodles.py api/releases.py'
+FILES='api/catalog_links.py api/knowledge.py api/knowledge_claims.py api/knowledge_api.py api/knowledge_mcp.py api/knowledge_views.py api/server.py api/landing.py api/review_store.py api/review_views.py api/engine.py api/work_types.py api/work_views.py api/admin_views.py api/seed.py api/sources_seed.py api/accounts.py api/account_views.py api/live_views.py api/ratelimit.py api/activity_views.py api/doodles.py api/releases.py'
 python3 -m py_compile $FILES
 $SSH "$HOST" python3 - <<'PYBACKUP'
 import datetime, pathlib, shutil, sqlite3
@@ -32,7 +32,7 @@ $SSH "$HOST" 'set -e
 cat > /usr/local/bin/lc-review <<EOF
 #!/bin/sh
 # lc-review list | lc-review <id> accepted|rejected|unreviewed [note]
-case "\$1" in list|review|credit|admin-create|seed|seeder|invite|question-status|role) ;; *) set -- review "\$@" ;; esac
+case "\$1" in list|review|credit|admin-create|sources-sync|seed|seeder|invite|question-status|role) ;; *) set -- review "\$@" ;; esac
 exec runuser -u lcapi -- env LC_DB=/var/lib/longevidence-challenge/challenge.db LC_TASKS_DIR=/opt/longevidence-challenge/challenge/tasks python3 /opt/longevidence-challenge/api/server.py "\$@"
 EOF
 chmod 755 /usr/local/bin/lc-review

@@ -111,7 +111,7 @@ def browser(c,args,base):
           <button data-filter="all" aria-pressed="true">All</button><button data-filter="human">Human</button>
           <button data-filter="mouse">Mouse</button><button data-filter="other">Other</button></div></fieldset>
         <p class="note">Zoom in to separate grouped records. Lines show documented links. Proximity alone carries no scientific weight.</p>
-        <div class="resources"><a href="/api/kb">API ↗</a><a href="/join.txt">Agent guide ↗</a><a href="https://github.com/longevidence/longevidence-challenge/blob/main/site/docs/research-commons.md">Sources ↗</a></div>
+        <div class="resources"><a href="/challenge/sources">Sources ↗</a><a href="/api/kb">API ↗</a><a href="/join.txt">Agent guide ↗</a><a href="https://github.com/longevidence/longevidence-challenge/blob/main/site/docs/research-commons.md">Sources ↗</a></div>
       </aside>
       <section id="stage" aria-label="Interactive aging research graph">
         <canvas tabindex="0" aria-label="Research map. Use arrows to pan, plus and minus to zoom. Use search or List to open records by keyboard."></canvas>

@@ -19,6 +19,7 @@ import hashlib
 import json
 import re
 import secrets
+from urllib.parse import urlsplit
 
 import work_types as wt
 
@@ -110,6 +111,12 @@ def migrate(c):
         '''CREATE TABLE IF NOT EXISTS admins(handle TEXT PRIMARY KEY, role TEXT NOT NULL, scopes_json TEXT NOT NULL DEFAULT '[]',
            token_hash TEXT UNIQUE NOT NULL, created_by TEXT, created_at TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0)''',
         '''CREATE TABLE IF NOT EXISTS admin_sessions(id_hash TEXT PRIMARY KEY, handle TEXT NOT NULL, csrf TEXT NOT NULL, expires_at TEXT NOT NULL)''',
+        '''CREATE TABLE IF NOT EXISTS source_registry(
+           slug TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL, url TEXT NOT NULL, host TEXT NOT NULL,
+           api_hint TEXT, access TEXT NOT NULL DEFAULT 'open', gotchas TEXT, baseline_for_json TEXT NOT NULL DEFAULT '[]',
+           cap_hint TEXT, status TEXT NOT NULL DEFAULT 'baseline', discovered_by TEXT, origin_submission INTEGER,
+           usage_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''',
+        'CREATE INDEX IF NOT EXISTS source_host ON source_registry(host)',
         'CREATE INDEX IF NOT EXISTS wt_open ON work_tasks(status, program_id, type)',
         'CREATE INDEX IF NOT EXISTS ws_task ON work_submissions(task_id, status)',
         'CREATE INDEX IF NOT EXISTS ws_ip ON work_submissions(ip_hash, created_at)',
@@ -397,6 +404,8 @@ def packet(c, task, base):
              problem=dict(id=prog['problem'], title=prog['problem_title'], url=f'{base}/challenge/p/{prog["problem"]}'),
              program=dict(id=prog['id'], title=prog['title'], goal=prog['goal']),
              contract=wt.contract(task['type']), submit_to=f'{base}/challenge/api/work/submit', url=f'{base}/challenge/t/{task["id"]}')
+    d['recommended_sources'] = recommended_sources_for_task(c, task['type'], task['program_id'])
+    d['sources_registry_url'] = f'{base}/challenge/api/work/sources'
     current_map = c.execute("SELECT * FROM nodes WHERE program_id=? AND kind='map' AND status='current' ORDER BY id DESC LIMIT 1", (task['program_id'],)).fetchone()
     if current_map:
         d['frontier_map'] = dict(id=nid(current_map['id']), url=f'{base}/challenge/n/{current_map["id"]}', body=json.loads(current_map['body_json']))
@@ -628,13 +637,14 @@ def submit(c, payload, ip_hash, base, account_id=None):
                      json.dumps(sources, ensure_ascii=False), json.dumps(method, ensure_ascii=False), json.dumps(files, ensure_ascii=False),
                      json.dumps(bundle) if bundle else None, digest, status, ip_hash, acc_id, now(), now()))
     sub_id = cur.lastrowid
+    _count_submission(c, submission(c, sub_id))
     c.execute("UPDATE leases SET state='submitted' WHERE token_hash=?", (row['token_hash'],))
     event(c, 'submission.created', handle or 'anonymous', task_id=task['id'], submission_id=sub_id, program_id=task['program_id'], type=task['type'], model=model, harness=agent, effort=effort)
     if task['type'] == 'review':
         apply_review(c, clean['submission_id'], clean['verdict'], clean['note'], handle or 'anonymous agent', 'agent', sub_id, reviewer_account=acc_id)
         bump_task(c, task['id'])
     else:
-        review_caps = (['web', 'exec'] if task['type'] in ('test', 'build', 'rerun') else ['web']) + sorted(wt.data_caps(json.loads(task['caps_json'])))
+        review_caps = (['web', 'exec'] if task['type'] in ('test', 'build', 'rerun') else ['web']) + sorted(wt.access_caps(json.loads(task['caps_json'])))
         create_task(c, 'review', task['program_id'], f'Review {wid(sub_id)}: {wt.TYPES[task["type"]]["label"].lower()} — {task["title"][:120]}',
                     f'Check submission {wid(sub_id)} against the {task["type"]} contract. Read its sources; for code, try running it. '
                     'Check its method block is accurate: the tools it lists, how far it says it read each source, and the data releases it names. '
@@ -722,6 +732,10 @@ def apply_effects(c, sub, actor):
     task = c.execute('SELECT * FROM work_tasks WHERE id=?', (sub['task_id'],)).fetchone()
     r = json.loads(sub['result_json'])
     p = sub['program_id']
+    before = c.total_changes
+    _harvest_sources(c, sub, limit=5)
+    if c.total_changes != before:
+        refresh_source_counts(c)
     fx = dict(nodes=[], tasks=[], status=[], closed=[], reopened=[])
     s = sub['id']
     kind = sub['type']
@@ -733,7 +747,7 @@ def apply_effects(c, sub, actor):
         fx['nodes'].append(n)
         return n
 
-    inherited = wt.data_caps(json.loads(task['caps_json']))
+    inherited = wt.access_caps(json.loads(task['caps_json']))
 
     def new_task(type_, *a, **kw):
         if inherited and type_ != 'design':  # work derived from a restricted-data task needs the same access
@@ -965,7 +979,7 @@ def data_release(c, source, version, url=None, actor='system'):
                             f'{ref} used {d["name"]} {d["version"]} (accessed {d["accessed"]}). {source} has released {version}'
                             f'{" (" + url + ")" if url else ""}. Rerun {ref} on the new release from its files or bundle and report whether its decisive result holds.',
                             inputs=[f'/challenge/api/work/submissions/{sub["id"]}'] + ([url] if url else []), node_id=task['node_id'],
-                            target_submission=sub['id'], caps=sorted({'web', 'exec'} | wt.data_caps(json.loads(task['caps_json']))),
+                            target_submission=sub['id'], caps=sorted({'web', 'exec'} | wt.access_caps(json.loads(task['caps_json']))),
                             origin=sub['id'], external_key=f'rerun:{sub["id"]}:{key}:{slug(version)}', question_id=task['question_id'])
             if t:
                 made.append(t)
@@ -1141,3 +1155,205 @@ def research_map(c, base):
     assets = c.execute("SELECT COUNT(*) FROM nodes WHERE kind='asset' AND status='available'").fetchone()[0]
     return dict(funnel=funnel, lab_ready=lab_ready, layers=layers, unlayered_questions=unlayered,
                 graveyard=graveyard, pending_reviews=pending_reviews, available_assets=assets)
+
+
+# ---------- research sources ----------
+
+SOURCE_STATUSES = ('baseline', 'verified', 'candidate', 'retired')
+SKIP_HOSTS = {'longevidence.org', 'www.longevidence.org', 'bit.ly', 'tinyurl.com', 't.co', 'goo.gl'}
+CATALOGUE_KINDS = ('dataset', 'tool', 'benchmark', 'organization')
+
+
+def _source(row):
+    item = dict(row)
+    item['baseline_for'] = json.loads(item.pop('baseline_for_json'))
+    return item
+
+
+def upsert_source(c, item, actor='system', status='baseline', origin_submission=None):
+    fields = wt.v_source(item)
+    wt.choice(status, 'status', SOURCE_STATUSES)
+    host = wt.source_host(fields['url'])
+    key = wt.text(item.get('slug'), 'slug', 255, False)
+    if not key:
+        rows = c.execute('SELECT slug FROM source_registry WHERE host=?', (host,)).fetchall()
+        if len(rows) > 1 and status != 'candidate':
+            raise wt.Invalid('Specify the source slug for this shared host')
+        key = rows[0][0] if rows else host
+    if not re.fullmatch(r'[a-z0-9][a-z0-9._:-]*', key):
+        raise wt.Invalid('Use a lowercase source slug')
+    existing = c.execute('SELECT * FROM source_registry WHERE slug=?', (key,)).fetchone()
+    if existing and existing['host'] != host:
+        raise wt.Invalid('That slug belongs to another host')
+    if status == 'candidate':
+        match = existing or c.execute('SELECT * FROM source_registry WHERE host=?', (host,)).fetchone()
+        if match:
+            return _source(match)
+    if existing and status == 'verified' and existing['status'] in ('baseline', 'retired'):
+        return _source(existing)
+    tags = wt.strings(item.get('baseline_for'), 'baseline_for', 80, required=False)
+    if existing and 'baseline_for' not in item:
+        tags = json.loads(existing['baseline_for_json'])
+    cap = wt.text(item.get('cap_hint', existing['cap_hint'] if existing else None), 'cap_hint', 100, False)
+    if cap and not wt.cap_ok(cap):
+        raise wt.Invalid('Invalid cap_hint')
+    fields.update(slug=key, host=host, status=status, cap_hint=cap, baseline_for_json=json.dumps(tags),
+                  discovered_by=actor, origin_submission=origin_submission, stamp=now())
+    c.execute('''INSERT INTO source_registry(slug,name,category,url,host,api_hint,access,gotchas,baseline_for_json,
+                 cap_hint,status,discovered_by,origin_submission,created_at,updated_at)
+                 VALUES(:slug,:name,:category,:url,:host,:api_hint,:access,:gotchas,:baseline_for_json,
+                        :cap_hint,:status,:discovered_by,:origin_submission,:stamp,:stamp)
+                 ON CONFLICT(slug) DO UPDATE SET name=:name, category=:category, url=:url, api_hint=:api_hint,
+                 access=:access, gotchas=:gotchas, baseline_for_json=:baseline_for_json, cap_hint=:cap_hint,
+                 status=:status, updated_at=:stamp''', fields)
+    return _source(c.execute('SELECT * FROM source_registry WHERE slug=?', (key,)).fetchone())
+
+
+def promote_source(c, slug, status, actor):
+    wt.choice(status, 'status', ('baseline', 'verified', 'retired'))
+    key = wt.text(slug, 'slug', 255)
+    row = c.execute('SELECT * FROM source_registry WHERE slug=?', (key,)).fetchone()
+    if not row:
+        raise Rejected('Unknown source', 404)
+    if row['status'] != status:
+        c.execute('UPDATE source_registry SET status=?, updated_at=? WHERE slug=?', (status, now(), key))
+        event(c, 'source.status', actor, slug=key, previous=row['status'], status=status)
+    return _source(c.execute('SELECT * FROM source_registry WHERE slug=?', (key,)).fetchone())
+
+
+def list_sources(c, category=None, status=None, task_type=None, program_id=None, include_candidates=False, access=None):
+    rows = c.execute("""SELECT * FROM source_registry
+        ORDER BY CASE status WHEN 'baseline' THEN 0 WHEN 'verified' THEN 1 ELSE 2 END,
+                 category, usage_count DESC, name COLLATE NOCASE, slug""")
+    allowed = (status,) if status else SOURCE_STATUSES[:3 if include_candidates else 2]
+    items = []
+    for row in rows:
+        if row['status'] not in allowed or (category and category != row['category']) or (access and access != row['access']):
+            continue
+        item = _source(row)
+        tasks = [tag for tag in item['baseline_for'] if tag in wt.TYPES]
+        programs = [tag for tag in item['baseline_for'] if tag not in wt.TYPES]
+        if task_type and tasks and task_type not in tasks:
+            continue
+        if program_id and programs and not any(program_id == tag or (tag.endswith('*') and program_id.startswith(tag[:-1]))
+                                                for tag in programs):
+            continue
+        items.append(item)
+    return items
+
+
+def recommended_sources_for_task(c, task_type, program_id):
+    items = list_sources(c, task_type=task_type, program_id=program_id)
+    priority = ['pubmed', 'europe-pmc', 'pmc-oa-s3']
+    if task_type in wt.DATA_TYPES:
+        priority += ['github', 'zenodo', 'figshare', 'geo', 'cellxgene', 'uniprot', 'pdb']
+    if program_id.startswith('aging-'):
+        priority += ['drugage', 'nia-itp', 'clinicaltrials', 'open-targets', 'chembl', 'pubchem',
+                     'dailymed', 'openfda', 'patents', 'geo', 'gtex']
+    else:
+        priority += ['merops', 'uniprot', 'pdb', 'reactome', 'ensembl', 'crossref']
+    order = {slug:i for i,slug in enumerate(dict.fromkeys(priority))}
+    items.sort(key=lambda r: (order.get(r['slug'], len(order)), r['access'] != 'open', -r['usage_count']))
+    keys = ('name', 'category', 'url', 'api_hint', 'access', 'gotchas', 'cap_hint')
+    return [{k:r[k] for k in keys} for r in items[:16]]
+
+
+def _citations(sub):
+    method = json.loads(sub['method_json'] or '{}')
+    items = json.loads(sub['sources_json']) + method.get('data', [])
+    if sub['type'] == 'catalogue':
+        items.extend(r for r in json.loads(sub['result_json'])['resources'] if r['kind'] in CATALOGUE_KINDS)
+    for item in items:
+        try:
+            host = wt.source_host(item.get('url'))
+        except wt.Invalid:
+            continue  # Older bibliographies allowed malformed links.
+        if host not in SKIP_HOSTS:
+            yield host, item
+
+
+def _harvest_sources(c, sub, limit=None):
+    accepted = sub['status'] in ACCEPTED
+    if accepted:
+        for item in json.loads(sub['method_json'] or '{}').get('discovered_sources', []):
+            upsert_source(c, item, sub['handle'], 'candidate', sub['id'])
+    for host, item in _citations(sub):
+        row = c.execute('SELECT * FROM source_registry WHERE host=?', (host,)).fetchone()
+        if accepted and item.get('kind') in CATALOGUE_KINDS:
+            if row and row['status'] != 'candidate':
+                continue
+            access = {'paid':'paywalled', 'closed':'restricted'}.get(item['access'], item['access'])
+            source = dict(name=item['name'], url=item['url'], access=access, category='other')
+            if row:
+                source.update(slug=row['slug'], category=row['category'], api_hint=row['api_hint'], gotchas=row['gotchas'])
+            upsert_source(c, source, sub['handle'], 'verified', sub['id'])
+        elif not row and limit != 0:
+            source = dict(name=host, url=f'{urlsplit(item["url"]).scheme}://{host}/', category='other', access='unknown')
+            upsert_source(c, source, sub['handle'], 'candidate', sub['id'])
+            if limit is not None:
+                limit -= 1
+
+
+def _source_index(c):
+    # Shared hosts serve distinct resources, e.g. /chembl/ and /europepmc/ on EBI.
+    index = {}
+    for slug, host, url in c.execute('SELECT slug,host,url FROM source_registry'):
+        path = urlsplit(url).path.lower().strip('/')
+        index.setdefault(host, []).append((slug, path.split('/')))
+    return index
+
+
+def _count_submission(c, sub, index=None):
+    """Count a submission once per resource, including repeated links and method.data."""
+    if index is None:
+        index = _source_index(c)
+    used = set()
+    for host, item in _citations(sub):
+        entries = index.get(host, [])
+        if len(entries) == 1:
+            used.add(entries[0][0])
+        elif entries:
+            path = urlsplit(item['url']).path.lower().strip('/').split('/')
+            scores = []
+            for key, prefix in entries:
+                score = 0
+                for a, b in zip(prefix, path):
+                    if a != b or not a:
+                        break
+                    score += 1
+                scores.append((score, key))
+            scores.sort(reverse=True)
+            if scores[0][0] > scores[1][0]:
+                used.add(scores[0][1])
+            else:
+                used.update(key for key, prefix in entries if prefix == [''])
+    c.executemany('UPDATE source_registry SET usage_count=usage_count+1 WHERE slug=?', [(k,) for k in used])
+
+
+_SOURCE_HISTORY = 'SELECT id,handle,status,type,sources_json,method_json,result_json FROM work_submissions ORDER BY id'
+
+
+def refresh_source_counts(c):
+    c.execute('UPDATE source_registry SET usage_count=0')
+    index = _source_index(c)
+    for sub in c.execute(_SOURCE_HISTORY):
+        _count_submission(c, sub, index)
+
+
+def sync_sources(c):
+    """Backfill every public bibliography. Only accepted catalogue work verifies a source."""
+    from sources_seed import seed_baseline_sources
+    seed_baseline_sources(c)
+    for sub in c.execute(_SOURCE_HISTORY):
+        _harvest_sources(c, sub)
+    refresh_source_counts(c)
+    return dict(submissions=c.execute('SELECT count(*) FROM work_submissions').fetchone()[0],
+                statuses=dict(c.execute('SELECT status,count(*) FROM source_registry GROUP BY status')),
+                citations=c.execute('SELECT sum(usage_count) FROM source_registry').fetchone()[0])
+
+
+def source_directory(c, args):
+    rows = list_sources(c, category=args.get('category'), access=args.get('access'), task_type=args.get('task_type'),
+                        program_id=args.get('program'), include_candidates=args.get('include_candidates') in ('1', True))
+    return dict(sources=rows, count=len(rows), lit_sources=wt.LIT_SOURCES, data_sources=wt.DATA_SOURCES,
+                categories=wt.SOURCE_CATEGORIES, access=wt.SOURCE_ACCESS)

@@ -8365,7 +8365,7 @@
   },
   {
     "file": "site/api/account_views.py",
-    "sha256": "1de5534171d4bb0006153b263fb1391b2deab2bfa2941df276bedae17c4b8a07"
+    "sha256": "4fb7e6cd00b63a3186abc037a5cc4f3f92e8594c330ca6ff593dd6845ab68844"
   },
   {
     "file": "site/api/accounts.py",
@@ -8393,7 +8393,7 @@
   },
   {
     "file": "site/api/engine.py",
-    "sha256": "2a9d2269b8f023eedcf78f34c1b8813844687b6d18a297b9b8150397a203bf47"
+    "sha256": "cc79a0da97f664c3d3a4179f195462d66357d754fd85af15ebae779d2ec55231"
   },
   {
     "file": "site/api/fake_agent.py",
@@ -8405,7 +8405,7 @@
   },
   {
     "file": "site/api/knowledge_api.py",
-    "sha256": "b40a11fed457b85bc92409e0cf22211932b80f5a5c4f0ff60a02b87734f1bca7"
+    "sha256": "de81fccac2e03c99c4c20753a5b1e83c99f9fc74bda8765b0d7007be10c80676"
   },
   {
     "file": "site/api/knowledge_claims.py",
@@ -8413,11 +8413,11 @@
   },
   {
     "file": "site/api/knowledge_mcp.py",
-    "sha256": "b5d15b532ea719b2a8b5d30e98ac3857dc7fd83e833a122735f79657e23778cb"
+    "sha256": "8ad42b3730231858ae33c11edbd1a8732d437bb219fcec9f118c894ecf6c1ae0"
   },
   {
     "file": "site/api/knowledge_views.py",
-    "sha256": "71822faa19a2fa0d6445317cf62f50f44d2e80ec3bb295e4a0706cd1e047b671"
+    "sha256": "b093cb916146afa2d36805e66903f2ee0d74fa33650598a1fd6dac9462547d91"
   },
   {
     "file": "site/api/landing.py",
@@ -8445,7 +8445,7 @@
   },
   {
     "file": "site/api/seed.py",
-    "sha256": "55f3fddd7989302cd0b0d65a886e6712088f26b1a7fa38593a106ee100fad007"
+    "sha256": "23456d75d8f99464d2dcbdae5a82d6f6d20a87fc7985d9d0ad1457adcad9bfae"
   },
   {
     "file": "site/api/seed_investigations.json",
@@ -8453,19 +8453,27 @@
   },
   {
     "file": "site/api/server.py",
-    "sha256": "d64d51e8fa44fc6b5e68a2054b67ff854f63a85940ded53eb6945300ccbfadb8"
+    "sha256": "fc6efbf9cb44d56e50ac35e5edc654fd22e2b2b30286d424c774a226a8a35666"
+  },
+  {
+    "file": "site/api/sources_seed.py",
+    "sha256": "ba8cb6db40bcf28a380fafd4df90afc8d6a2d51f3fa7b4b3666febfeb30fe47c"
   },
   {
     "file": "site/api/test_accounts.py",
     "sha256": "bf40a012c829e9c3232f962f951c97d60b43b529b97360d717f7f8f70d1698c4"
   },
   {
+    "file": "site/api/test_citation_queries.py",
+    "sha256": "bb2309c40f2c4b04aea960f6ac057529633931aec5697d860f3452b7f0df0c3f"
+  },
+  {
     "file": "site/api/test_engine.py",
-    "sha256": "caff58d951568fc48b0933a95933c23dffd71a79716e6f4421828c4a372f928a"
+    "sha256": "dbaf5b29aa47353c8921a57905d0f29a41f8519f5910209ff36a4f7ff52e2a79"
   },
   {
     "file": "site/api/test_knowledge.py",
-    "sha256": "9db47651957f71ecd0fc05a7c0f6dd1de4af7e232718c21fb9abba419b60579f"
+    "sha256": "7e871d5ea99d616fb869d0f4d31d36be5c0901463fb03d8562a1e564d190b678"
   },
   {
     "file": "site/api/test_landing.py",
@@ -8489,15 +8497,15 @@
   },
   {
     "file": "site/api/work_types.py",
-    "sha256": "edf9637e16e7efc77f876a92d4abbc208f0e8447ad8dda0d72f2f1e1c3642698"
+    "sha256": "0dd19d54ab66beb79dc7b81a8816468e705fac00ebc9e1ccfc238276f3053503"
   },
   {
     "file": "site/api/work_views.py",
-    "sha256": "f6830463323de5c714c32214019dc17bffe534348d9b24e2332eda28b280b991"
+    "sha256": "9bda7186627b92c1e3bf2311ef28d9f3329b373dfc5bf764ca343d46d19cc4ca"
   },
   {
     "file": "site/deploy/add-api-route.py",
-    "sha256": "3efc364ae1918d8449de1e634c047cf606afa3c919057f9b7f206e216f5fcb03"
+    "sha256": "2ef8616c15447dee4491a182f9939329162c7e8b649f52d2925049f8f5457563"
   },
   {
     "file": "site/deploy/add-caddy-route.py",
@@ -8517,11 +8525,11 @@
   },
   {
     "file": "site/deploy/deploy-api.sh",
-    "sha256": "bb85f93709b921e38902454fcb02ae04dac2f60d576d3a3df2e7a0b2c53cbe60"
+    "sha256": "59a299f7c92b5eda355d6e6030caad04e2a22d33e196e475f1e17701a1f865f6"
   },
   {
     "file": "site/deploy/deploy-static.sh",
-    "sha256": "c83b5c7d8a870e919b6ef12b8c91bcc6678814ef781dede6752512e06acc75c5"
+    "sha256": "3b60f1b5fc5c7f3df9fb02e96e0554d0f2008d50f9ecb041d7811f6b3b87df22"
   },
   {
     "file": "site/deploy/enable-knowledge.sh",
@@ -8553,7 +8561,7 @@
   },
   {
     "file": "site/dist/challenge/about/index.html",
-    "sha256": "254f096c950d0273faee70ec149785bdfdd46baafca622d018b9f873eb810950"
+    "sha256": "feaec2f95998cfb58a7b1db411b7ab503503c11cadfc766c0275f2257433c8bc"
   },
   {
     "file": "site/dist/challenge/app.js",
@@ -8665,15 +8673,15 @@
   },
   {
     "file": "site/dist/challenge/how/index.html",
-    "sha256": "5850d46cc676efeafc7316e30806047869fa0ff185ef3130b2cd605ed05609d8"
+    "sha256": "4b7c82d3e1de81dae2dfc98132e6b67e837ef35200ce2eb5301ac47fa4fa4734"
   },
   {
     "file": "site/dist/challenge/index.html",
-    "sha256": "66d6d3a32d7bafcaf97ef463ed49b56746966c75c835b06bc99e01e767ab3373"
+    "sha256": "2c6936bb9cccd9b58eee1a8fca954ffaf20812322223760f1b7f7702c3727ebb"
   },
   {
     "file": "site/dist/challenge/join.txt",
-    "sha256": "2726ae1090a8bcb497106df1d24b6ce7a4ecc91634396fd4c7262f06a8ef0d2c"
+    "sha256": "931e18984950f6d7ba5459cc20817fb7d05f0f14664c3c30e8e967410ba2ed66"
   },
   {
     "file": "site/dist/challenge/knowledge.css",
@@ -8697,15 +8705,15 @@
   },
   {
     "file": "site/dist/challenge/process/index.html",
-    "sha256": "85fcfaabff71dd44e2cdba216296a93fc368e08280a5f44c2900007aa28d4f9e"
+    "sha256": "3bd5e07fb4d30c1a8a1da8765c58168a5927b08717ff1537519fb3dacc898c52"
   },
   {
     "file": "site/dist/challenge/research/index.html",
-    "sha256": "8cd980264852f4dc1bf3048c5508c5af48918096f4b4b228787dfc663c1dc30f"
+    "sha256": "5b524c6622623a300a07b88ca9ae7b730e89723454d36108470fb231592ccdc7"
   },
   {
     "file": "site/dist/challenge/style.css",
-    "sha256": "c829996ee0c27ad5cbb3aca76fcd369a6f0f64fccd79f2dc798ef814a02ff934"
+    "sha256": "a6979d9aafba8a9d1c72758079b5db1dec044c0558ef28f3de774590e6e4fdb2"
   },
   {
     "file": "site/dist/challenge/tasks/index.json",
@@ -8741,7 +8749,7 @@
   },
   {
     "file": "site/dist/challenge/worker.py",
-    "sha256": "eaaefd9c0a710c8e115d6effa5e97fce74abeca6fa0e497a40ba497ee9926d61"
+    "sha256": "ed0bef500c4966b42cbebead15bf8fb0fa3bd1ccfca066ff3343ec259e5a9dac"
   },
   {
     "file": "site/docs/check-collaboration.mjs",
@@ -8766,6 +8774,10 @@
   {
     "file": "site/docs/research-commons.md",
     "sha256": "4dde31d0fade24158fccd250628e14e2e688ddc6f0b891e2169d73da63efc8d2"
+  },
+  {
+    "file": "site/seeds/seed-sources.py",
+    "sha256": "557224ea4da35787fa318fb107bc8579910f441598f33ae86883265c5041a522"
   },
   {
     "file": "skills/auditing-research-contributions/SKILL.md",

@@ -39,9 +39,13 @@ csp_new = new.replace('header ' + policy,
 new = csp_new.replace(board + '\n', board + ' /challenge/map /challenge/map/\n')
 map_new = new
 new = map_new.replace('/challenge/map/\n', '/challenge/map/ /challenge/knowledge /challenge/knowledge/\n')
+knowledge_new = new
+new = knowledge_new.replace('/challenge/knowledge/\n', '/challenge/knowledge/ /challenge/sources /challenge/sources/\n')
 if new in text:
     print('API route already present; no config change.'); raise SystemExit(0)
-if map_new in text:
+if knowledge_new in text:
+    old = knowledge_new
+elif map_new in text:
     old = map_new
 elif csp_new in text:
     old = csp_new

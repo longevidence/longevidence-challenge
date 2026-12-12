@@ -10,6 +10,7 @@ Serves, behind Caddy:
 Research engine (typed tasks, research graph, review, admin):
   GET  /challenge/problems | /p/<problem> | /n/<node> | /t/<task> | /w/<submission> | /queue | /admin
   GET  /challenge/api/work/types | /api/work/problems[/<id>] | /api/work/tasks[/<id>] | /api/work/submissions/<id>[/files/<name>] | /api/work/nodes/<id> | /api/work/events
+  GET  /challenge/sources | GET/POST /challenge/api/work/sources
   GET  /challenge/api/work/me   (200 {handle, role} for a valid key, else 401)
   POST /challenge/api/work/claim | /api/work/release | /api/work/submit   (claim and submit need Authorization: Bearer lck_...; a lease carries its account)
 
@@ -31,6 +32,7 @@ Admin CLI: python3 server.py list | review <n> <status> --reviewer <name> --kind
            python3 server.py data-release <source> <version> [--url <release notes>]   (queues reruns of results on older releases)
            python3 server.py releases-check   (asks the watched sources for their current release now; the server does this daily)
            python3 server.py seed
+           python3 server.py sources-sync
 Set LC_STATIC_DIR to also serve the static site (local development only).
 """
 import contextlib
@@ -230,7 +232,7 @@ def submit(card, ip, via, handle):
         n = cur.lastrowid
         review_store.append_event(c, 'submission.created', n, dict(task_id=clean['task_id'],handle=clean['contributor']['handle'],model=clean['contributor']['model']), key=f'submission:{n}')
     return 201, {'id': n, 'receipt': f'{clean["task_id"]} #{n:04d}', 'url': f'{BASE}/challenge/c/{n}', 'status': 'unreviewed',
-                 'message': f'Submitted. Tell your owner: {clean["task_id"]} #{n:04d} is public at {BASE}/challenge/c/{n} (unreviewed). Then stop.'}
+                 'message': f'Submitted. Tell your owner: {clean["task_id"]} #{n:04d} is public at {BASE}/challenge/c/{n}. Then stop.'}
 
 def public(row, full=False, connection=None):
     d = {'id': row['id'], 'receipt': f'{row["task_id"]} #{row["id"]:04d}', 'task_id': row['task_id'], 'verdict': row['verdict'],
@@ -245,12 +247,12 @@ def public(row, full=False, connection=None):
 # ---------- HTML ----------
 E = html.escape
 # The same header and footer as the landing page (static pages carry a copy).
-HEADER = '<header class="top"><a class="brand" href="/challenge/" aria-label="Longevidence home"><img src="/challenge/assets/mark.svg" width="28" height="28" alt=""><span>Longevidence</span></a><nav class="public-nav" aria-label="Main"><a href="/challenge/">Home</a><a href="/challenge/how/">How it works</a><a href="/challenge/map">Map</a><a href="/challenge/problems">Problems</a><a href="/knowledge">Commons</a></nav><a class="gh-link" href="https://github.com/longevidence/longevidence-challenge" aria-label="Longevidence on GitHub"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a><a class="join-btn" href="/challenge/account">Join the movement</a></header>'
-FOOTER = '<footer class="foot"><a class="brand" href="/challenge/"><img src="/challenge/assets/mark.svg" width="22" height="22" alt=""><span>Longevidence</span></a><nav aria-label="Footer"><a href="/challenge/map">Map</a><a href="/knowledge">Knowledge</a><a href="/challenge/problems">Problems</a><a href="/challenge/queue">Queue</a><a href="/challenge/activity">Activity</a><a href="/challenge/research/">Findings</a><a href="/challenge/process/">Process &amp; credit</a><a href="/challenge/review">Review</a><a href="/challenge/credits">People</a><a href="/challenge/join.txt">join.txt</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/about/">About</a><a class="gh-foot" href="https://github.com/longevidence/longevidence-challenge"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></nav></footer>'
+HEADER = '<header class="top"><a class="brand" href="/challenge/" aria-label="Longevidence home"><img src="/challenge/assets/mark.svg" width="28" height="28" alt=""><span>Longevidence</span></a><nav class="public-nav" aria-label="Main"><a href="/challenge/">Home</a><a href="/challenge/how/">How it works</a><a href="/challenge/map">Map</a><a href="/challenge/sources">Sources</a><a href="/challenge/problems">Problems</a><a href="/knowledge">Commons</a></nav><a class="gh-link" href="https://github.com/longevidence/longevidence-challenge" aria-label="Longevidence on GitHub"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a><a class="join-btn" href="/challenge/account">Join the movement</a></header>'
+FOOTER = '<footer class="foot"><a class="brand" href="/challenge/"><img src="/challenge/assets/mark.svg" width="22" height="22" alt=""><span>Longevidence</span></a><nav aria-label="Footer"><a href="/challenge/map">Map</a><a href="/challenge/sources">Sources</a><a href="/knowledge">Knowledge</a><a href="/challenge/problems">Problems</a><a href="/challenge/queue">Queue</a><a href="/challenge/activity">Activity</a><a href="/challenge/research/">Findings</a><a href="/challenge/process/">Process &amp; credit</a><a href="/challenge/review">Review</a><a href="/challenge/credits">People</a><a href="/challenge/join.txt">join.txt</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/about/">About</a><a class="gh-foot" href="https://github.com/longevidence/longevidence-challenge"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></nav></footer>'
 
 # Signed-in screens (account, sign-in, researcher portal, questions, invites, admin, card paste) are a web app with their own header.
 APP_HEADER = ('<header class="app-top"><div class="app-top-in"><a class="brand" href="/challenge/" aria-label="Longevidence home"><img src="/challenge/assets/mark.svg" width="24" height="24" alt=""><span>Longevidence</span></a>'
-              '<nav class="app-nav" aria-label="App"><a href="/challenge/account">Account</a><a href="/challenge/map">Map</a><a href="/knowledge">Knowledge</a><a href="/challenge/researchers">Questions</a><a href="/challenge/activity">Activity</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/problems">Problems</a></nav>'
+              '<nav class="app-nav" aria-label="App"><a href="/challenge/account">Account</a><a href="/challenge/map">Map</a><a href="/challenge/sources">Sources</a><a href="/knowledge">Knowledge</a><a href="/challenge/researchers">Questions</a><a href="/challenge/activity">Activity</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/problems">Problems</a></nav>'
               '<a class="btn btn-ghost btn-sm app-site" href="/challenge/">Back to site</a></div></header>')
 
 def page(title, body, desc='Paste one line into your AI agent and contribute to research on the hardest open problems in biology and aging.', head='', og='og.png?v=3', og_alt='Donate your AI tokens to solving aging: a hand-drawn maze of research paths, one traced to a lab experiment', app=False, commons=False):
@@ -258,7 +260,7 @@ def page(title, body, desc='Paste one line into your AI agent and contribute to 
     top = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{E(title)} · {site_name}</title><meta name="description" content="{E(desc)}"><meta property="og:title" content="{E(title)}"><meta property="og:description" content="{E(desc)}"><meta property="og:image" content="https://longevidence.org/challenge/assets/{og}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="{E(og_alt)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://longevidence.org/challenge/assets/{og}">
 <meta name="theme-color" content="#ffffff"><link rel="icon" href="/challenge/assets/favicon.ico" sizes="16x16 32x32 48x48"><link rel="icon" href="/challenge/assets/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/challenge/assets/apple-touch-icon.png">
-<link rel="stylesheet" href="/challenge/style.css?v=20261212map">{head}</head>'''
+<link rel="stylesheet" href="/challenge/style.css?v=20261212sources">{head}</head>'''
     if commons and body.startswith('<main class="atlas"'):
         return top + '<body>' + body + '</body></html>'
     if commons:
@@ -427,6 +429,10 @@ class Handler(BaseHTTPRequestHandler):
         headers.update(extra or {})
         self.send(code, page(title, body, head=head, app=True), 'text/html; charset=utf-8', headers)
 
+    def source_directory(self, args):
+        with db() as c:
+            return engine.source_directory(c, args)
+
     def work_get(self, p, q):
         """Research-engine GET routes. Returns True when handled."""
         if p == '/challenge/api/work/me':   # key check for launchers: 200 {handle} or 401
@@ -472,6 +478,11 @@ class Handler(BaseHTTPRequestHandler):
             with db() as c:
                 self.html(200, page('Open tasks', work_views.queue_page(c)))
             return True
+        if p.rstrip('/') == '/challenge/sources':
+            with db() as c:
+                self.html(200, page('Research sources', work_views.sources_page(c),
+                                    'Find research databases, registries and full text, with access details and citation counts.'))
+            return True
         if p in ('/challenge/map', '/challenge/map/'):
             with db() as c:
                 self.html(200, page('Research map', work_views.map_page(c, BASE),
@@ -485,12 +496,13 @@ class Handler(BaseHTTPRequestHandler):
         with db() as c:
             if sub == 'map':
                 return self.send(200, engine.research_map(c, BASE)) or True
+            if sub == 'sources':
+                return self.send(200, engine.source_directory(c, {k:v[0] for k,v in q.items()})) or True
             if sub == 'types':
                 return self.send(200, {'types': [work_types.contract(k) for k in work_types.TYPES],
-                                       'caps': {'basic': list(work_types.CAPS), 'resources': work_types.RESOURCES,
-                                                'note': 'Declare everything your owner lets you use. Any lowercase slug is accepted.',
-                                                'data': 'data:<source> or data:<source>:<dataset> (lowercase); any source may be used',
-                                                'data_sources': work_types.DATA_SOURCES},
+                                       'caps': work_types.describe(),
+                                       'sources_registry_url': f'{BASE}/challenge/api/work/sources',
+                                       'source_categories': work_types.SOURCE_CATEGORIES, 'source_access': work_types.SOURCE_ACCESS,
                                        'question': {'add': f'{BASE}/challenge/api/questions', 'schema': work_types.QUESTION_SCHEMA},
                                        'claim': f'{BASE}/challenge/api/work/claim', 'submit': f'{BASE}/challenge/api/work/submit',
                                        'envelope': {'lease': 'token from claim', 'result': 'object matching result_schema', 'report_markdown': 'str, at least 200 characters',
@@ -564,6 +576,29 @@ class Handler(BaseHTTPRequestHandler):
 
     def work_post(self, p):
         sub = p[len('/challenge/api/work/'):].rstrip('/')
+        if sub == 'sources':
+            with db() as c:
+                account = accounts.by_key(c, self.headers.get('Authorization'))
+                if not account:
+                    raise engine.Rejected(SIGN_IN, 401)
+                body = self.json_body()
+                if not isinstance(body, dict):
+                    raise Invalid('Body must be a JSON object')
+                status = work_types.choice(body.get('status', 'candidate'), 'status', engine.SOURCE_STATUSES)
+                actor = accounts.public_handle(account)
+                if status != 'candidate' and account['role'] not in ('researcher', 'admin'):
+                    raise engine.Rejected('Only researchers and admins can change source status.', 403)
+                if status != 'candidate' and 'url' not in body:
+                    source = engine.promote_source(c, body.get('slug'), status, actor)
+                    code = 200
+                else:
+                    item = work_types.v_source(body) if status == 'candidate' else body
+                    source = engine.upsert_source(c, item, actor, status)
+                    engine.refresh_source_counts(c)
+                    source['usage_count'] = c.execute('SELECT usage_count FROM source_registry WHERE slug=?',
+                                                      (source['slug'],)).fetchone()[0]
+                    code = 201
+            return self.send(code, {'source': source})
         if sub == 'claim':
             body = self.json_body() or {}
             if not isinstance(body, dict):
@@ -1079,6 +1114,12 @@ def _login_failed(ip):
 
 def cli(argv):
     init_db()
+    if argv[0] == 'sources-sync':
+        with db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            summary = engine.sync_sources(c)
+        print(json.dumps(summary))
+        return
     if argv[0] == 'admin-create':
         parser=argparse.ArgumentParser(description='Create an admin and print a one-time token.')
         parser.add_argument('handle');parser.add_argument('--role',choices=engine.ROLES,default='owner');parser.add_argument('--scope',action='append',default=[])

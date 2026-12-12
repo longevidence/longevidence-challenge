@@ -1,6 +1,6 @@
 #!/bin/sh
-# Publish dist/challenge to the existing Longevidence host.
-# Backs up the live directory on the server first, then mirrors local files (removing obsolete ones).
+# Publish dist/challenge to the Longevidence host (kami2).
+# Backs up the live directory on the server first, then updates files in place.
 # Usage: SSH_KEY=/path/to/key ./deploy/deploy-static.sh
 set -eu
 cd "$(dirname "$0")/.."
@@ -10,7 +10,7 @@ SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 -i $SSH_KEY"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 
 $SSH "$HOST" "cp -a /opt/longevidence-challenge/challenge /opt/longevidence-challenge/challenge.backup-$STAMP"
-rsync -rlpt --delete -e "$SSH" dist/challenge/ "$HOST:/opt/longevidence-challenge/challenge/"
+rsync -rlpt -e "$SSH" dist/challenge/ "$HOST:/opt/longevidence-challenge/challenge/"
 echo "Backup on server: /opt/longevidence-challenge/challenge.backup-$STAMP"
 
 for path in /challenge/ /challenge/style.css /challenge/app.js /challenge/join.txt /challenge/tasks/lc-001.json /challenge/assets/archivo-expanded.woff2; do

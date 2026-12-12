@@ -249,6 +249,16 @@ class Engine(unittest.TestCase):
     def test_full_hypothesis_lifecycle_with_independence_rules(self):
         self.lifecycle()
 
+    def test_leaderboard_contribute_box(self):
+        code, board, _ = self.req('/challenge/leaderboard?period=7d')
+        self.assertEqual(code, 200)
+        self.assertIn('href="#contribute"', board)
+        self.assertEqual(board.count('id="contribute"'), 1)
+        self.assertEqual(re.findall(r'data-mode="(\w+)"', board), ['run', 'any', 'keep'])
+        self.assertIn('id="copy-prompt"', board)
+        self.assertIn('src="/challenge/term.js', board)
+        self.assertNotIn('Get the line', board)
+
     def test_independence_is_per_account(self):
         # Two people behind one address are two contributors; one person with a new handle is still one.
         ip = '10.0.9.9'
@@ -640,6 +650,175 @@ class Engine(unittest.TestCase):
         # logout ends the session
         self.req('/challenge/admin/logout', form={'csrf': scsrf}, cookie=scookie)
         self.assertIn('sign-in', self.req('/challenge/admin', cookie=scookie)[1])
+
+    def test_registry_history_and_discovery(self):
+        _, claim = self.claim('alice', ['hypothesize'])
+        env = fake_agent.envelope(claim['task'])
+        source = dict(name='New data', url='https://data.example.org/set', category='omics', access='open')
+        env['method']['discovered_sources'] = [source]
+        env['method']['data'] = [dict(fake_agent.DATA[0], url='https://www.ebi.ac.uk/chembl/api/data/target')]
+        urls = ['https://www.ebi.ac.uk/chembl/', 'https://longevidence.org/', 'https://bit.ly/abc',
+                source['url']] + [f'https://paper{i}.org/abc' for i in range(7)]
+        env['sources'] = [dict(url=u, read='data') for u in urls]
+        code, result = self.j('/challenge/api/work/submit', dict(env, lease=claim['lease']))
+        self.assertEqual(code, 201, result)
+        with server.db() as c:
+            def rows():
+                return {r['host']:r for r in engine.list_sources(c, status='candidate')}
+            self.assertFalse(rows())
+            engine.human_decide(c, result['id'], 'accept', 'admin', 'Verified sources')
+            self.assertEqual(len(rows()), 6)
+            item = rows()['data.example.org']
+            self.assertEqual((item['name'], item['discovered_by'], item['origin_submission'], item['usage_count']),
+                             ('New data', 'alice', result['id'], 1))
+            engine.promote_source(c, item['slug'], 'verified', 'admin')
+            engine.sync_sources(c)
+            first = engine.list_sources(c, include_candidates=True)
+            engine.sync_sources(c)
+            self.assertEqual(first, engine.list_sources(c, include_candidates=True))
+            self.assertEqual(set(rows()), {f'paper{i}.org' for i in range(7)})
+            counts = {r['slug']:r['usage_count'] for r in first}
+            self.assertEqual((counts['chembl'], counts['europe-pmc']), (1, 0))
+            self.assertEqual(engine.list_sources(c, status='verified')[0]['name'], 'New data')
+
+    def test_catalogue_source_promotion(self):
+        with server.db() as c:
+            engine.create_task(c, 'catalogue', 'mp-04-frontier', 'Resources', 'Check the source')
+            engine.upsert_source(c, dict(name='Original', url='https://study.example.org/', access='unknown',
+                                         category='omics'), 'first', 'candidate')
+        _, claim = self.claim('alice', ['catalogue'])
+        env = fake_agent.envelope(claim['task'])
+        env['result']['resources'][0].update(kind='dataset', access='paid', url='https://study.example.org/d')
+        code, result = self.j('/challenge/api/work/submit', dict(env, lease=claim['lease']))
+        self.assertEqual(code, 201, result)
+        with server.db() as c:
+            engine.human_decide(c, result['id'], 'accept', 'admin', 'Verified resource')
+            row, = engine.list_sources(c, status='verified')
+            self.assertEqual((row['access'], row['usage_count'], row['discovered_by']), ('paywalled', 1, 'first'))
+
+    def test_source_endpoints(self):
+        path = '/challenge/api/work/sources'
+        code, directory = self.j(path)
+        self.assertEqual(code, 200)
+        self.assertGreaterEqual(len(directory['sources']), 50)
+        self.assertEqual(self.j('/api/kb/sources')[1], directory)
+        call = dict(jsonrpc='2.0', id=2, method='tools/call',
+                    params=dict(name='list_research_sources', arguments={'category':'aging'}))
+        code, result = self.j('/mcp', call)
+        self.assertEqual(code, 200)
+        self.assertIn('DrugAge', result['result']['content'][0]['text'])
+        self.assertIn('hrs', directory['data_sources'])
+        self.assertIn('scifinder', directory['lit_sources'])
+        self.assertIn('lit:<source>', self.j('/challenge/api/work/types')[1]['caps']['resources'])
+        rows = self.j(path+'?category=aging&task_type=hypothesize&program=aging-wedges')[1]['sources']
+        self.assertTrue(rows and all(r['category'] == 'aging' for r in rows))
+        self.assertFalse(self.j(path+'?category=aging&program=mp-04-frontier')[1]['sources'])
+        self.assertTrue(all(r['cap_hint'].startswith('lit:') for r in self.j(path+'?access=paywalled')[1]['sources']))
+        item = dict(name='<Study>', category='literature', url='https://study.org/db', access='open')
+        self.assertEqual(self.j(path, item)[0], 401)
+        key = self.key('finder')
+        self.assertEqual(self.j(path, dict(item, status='baseline'), key=key)[0], 403)
+        code, data = self.j(path, item, key=key)
+        self.assertEqual(code, 201)
+        slug = data['source']['slug']
+        self.assertEqual(data['source']['discovered_by'], 'finder')
+        self.assertNotIn(slug, {r['slug'] for r in self.j(path)[1]['sources']})
+        self.assertIn(slug, {r['slug'] for r in self.j(path+'?include_candidates=1')[1]['sources']})
+        for url in ('/challenge/sources','/challenge/sources/'):
+            code, page, headers = self.req(url)
+            self.assertEqual(code, 200)
+            self.assertIn('text/html', headers['Content-Type'])
+            self.assertIn('&lt;Study&gt;', page)
+            self.assertNotIn('<Study>', page)
+            self.assertIn('lit:institutional', page)
+        for role, status in [('researcher','verified'), ('admin','baseline'), ('admin','retired')]:
+            key = self.key(role)
+            with server.db() as c:
+                c.execute('UPDATE accounts SET role=? WHERE handle=?', (role,role))
+            code, data = self.j(path, dict(slug=slug, status=status), key=key)
+            self.assertEqual(code, 200)
+            self.assertEqual(data['source']['status'], status)
+            self.assertEqual(data['source']['discovered_by'], 'finder')
+        self.j(path, item, key=self.key('finder'))
+        self.assertNotIn(slug, {r['slug'] for r in self.j(path+'?include_candidates=1')[1]['sources']})
+
+    def test_source_packet(self):
+        _, claim = self.claim('alice', ['hypothesize'], problem='aging')
+        task = claim['task']
+        self.assertEqual(task['sources_registry_url'], self.base+'/challenge/api/work/sources')
+        self.assertLessEqual(len(task['recommended_sources']), 16)
+        self.assertIn('DrugAge', str(task['recommended_sources']))
+        with server.db() as c:
+            self.assertNotIn('DrugAge', str(engine.recommended_sources_for_task(c, 'build', 'mp-04-frontier')))
+            self.assertIn('GitHub', str(engine.recommended_sources_for_task(c, 'build', 'mp-04-frontier')))
+
+    def test_literature_access(self):
+        wt = engine.wt
+        library = ['web', 'lit:institutional']
+        self.assertTrue(wt.caps_satisfied(['web', 'lit:wiley', 'lit:elsevier'], library))
+        for tool in ('scifinder', 'cortellis', 'reaxys', 'scopus', 'other'):
+            cap = 'lit:' + tool
+            self.assertFalse(wt.caps_satisfied([cap], library))
+            self.assertTrue(wt.caps_satisfied([cap], [cap]))
+        self.assertFalse(wt.caps_satisfied(['lit:institutional'], ['lit:nature']))
+        self.assertFalse(wt.caps_satisfied(['data:hrs'], library))
+        self.assertIn('lit:wiley', wt.access_caps(['web', 'lit:wiley']))
+
+    def test_publisher_task_routing_and_review(self):
+        with server.db() as c:
+            c.execute("UPDATE work_tasks SET status='closed' WHERE type='hypothesize' AND program_id='aging-wedges'")
+            task_id = engine.create_task(c, 'hypothesize', 'aging-wedges', 'Read full text',
+                                         'Check the supplement', caps=['web', 'lit:wiley'])
+        path = '/challenge/api/work/tasks?caps=web,lit:'
+        self.assertNotIn(task_id, [t['id'] for t in self.j(path+'nature')[1]['tasks']])
+        self.assertIn(task_id, [t['id'] for t in self.j(path+'institutional')[1]['tasks']])
+        code, claim = self.j('/challenge/api/work/claim', dict(types=['hypothesize'], program='aging-wedges',
+                            caps=['web', 'lit:institutional'], model='test-model'), key=self.key('reader'))
+        self.assertEqual(code, 201)
+        self.assertEqual(claim['task']['id'], task_id)
+        env = fake_agent.envelope(claim['task'])
+        code, submission = self.j('/challenge/api/work/submit', dict(env, lease=claim['lease']))
+        self.assertEqual(code, 201)
+        with server.db() as c:
+            caps = c.execute("SELECT caps_json FROM work_tasks WHERE type='review' AND target_submission=?",
+                             (submission['id'],)).fetchone()[0]
+            self.assertIn('lit:wiley', json.loads(caps))
+
+    def test_history_includes_pending_and_preserves_curated_sources(self):
+        _, claim = self.claim('reader', ['hypothesize'])
+        env = fake_agent.envelope(claim['task'])
+        env['sources'] = [dict(url=u, read='full_text') for u in
+                          ('https://other.example.org/article', 'https://other.example.org/table',
+                           'https://www.ebi.ac.uk/europepmc/webservices/rest/search',
+                           'https://www.ebi.ac.uk/chembl/api/data/status.json')]
+        code, result = self.j('/challenge/api/work/submit', dict(env, lease=claim['lease']))
+        self.assertEqual(code, 201, result)
+        with server.db() as c:
+            engine.sync_sources(c)
+            rows = {r['slug']: r for r in engine.list_sources(c, include_candidates=True)}
+            for key in ('europe-pmc', 'chembl', 'other.example.org'):
+                self.assertEqual(rows[key]['usage_count'], 1)
+            self.assertEqual(rows['other.example.org']['origin_submission'], result['id'])
+            duplicate = dict(name='Overwrite', url='https://www.ebi.ac.uk/chembl/', access='unknown', category='other')
+            engine.upsert_source(c, duplicate, 'reader', 'candidate')
+            self.assertEqual(rows['chembl'], next(r for r in engine.list_sources(c) if r['slug']=='chembl'))
+            engine.promote_source(c, 'chembl', 'retired', 'editor')
+            engine.sync_sources(c)
+            self.assertNotIn('chembl', {r['slug'] for r in engine.list_sources(c, include_candidates=True)})
+
+    def test_source_discovery_contract(self):
+        wt = engine.wt
+        source = dict(name='Study', url='https://Study.org/a', category='literature', access='open')
+        def check(items):
+            return wt.method(dict(tools=['Browser'], discovered_sources=items), 'map')
+        self.assertEqual(check([source])['discovered_sources'][0]['name'], 'Study')
+        for bad in ([source] * 11, {}, [5], [dict(source, category='miscellaneous')],
+                    [dict(source, access='invalid')], [dict(source, gotchas='a'*1001)],
+                    *([dict(source, url=u)] for u in ('file:///x', 'https:///abc', 'https://u:p@host.org',
+                                                       'http://example.org:bad', 'https://[bad'))):
+            with self.assertRaises(wt.Invalid):
+                check(bad)
+        self.assertNotIn('discovered_sources', wt.method({'tools':['Browser']}, 'map'))
 
     def test_data_access_caps_route_and_propagate(self):
         import work_types as wt

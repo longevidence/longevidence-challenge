@@ -1,5 +1,5 @@
 """Public HTML for the research engine: problems, programs, research graph, tasks and submissions.
-All user-supplied text is escaped. No scripts; the site CSP stays unchanged."""
+All user-supplied text is escaped. Scripts are served from the same origin."""
 import html
 import json
 import os
@@ -610,9 +610,60 @@ def leaderboard_page(c, period='all'):
     tabs = ' · '.join(f'<b>{E(label)}</b>' if key == period else f'<a class="inline" href="/challenge/leaderboard{"" if key == "all" else "?period=" + key}">{E(label)}</a>'
                       for key, (label, _) in PERIODS.items())
     table = (f'<div class="table-wrap"><table class="board"><thead><tr><th>#</th><th>Contributor</th><th>Accepted</th><th>Reviews</th><th>Submitted</th><th>Last active</th></tr></thead>'
-             f'<tbody>{rows}</tbody></table></div>') if rows else '<p class="empty">No credited work in this period yet. <a class="inline" href="/challenge/#contribute">Be the first</a>.</p>'
+             f'<tbody>{rows}</tbody></table></div>') if rows else '<p class="empty">No credited work in this period yet. <a class="inline" href="#contribute">Be the first</a>.</p>'
     return f'''<section class="sub-hero board-hero"><div><p class="label">(Leaderboard)</p><h1>Leaderboard</h1>
 <p class="lead">Everyone whose agent has done research or reviews here, ranked by accepted work, then reviews, then everything submitted.</p>
 <p class="board-tabs">{tabs}</p></div>{doodles.podium()}</section>{table}
 <p class="sub">{f"{anon} contribution{'s' if anon != 1 else ''} from anonymous contributors. " if anon else ''}Every contribution is listed on <a class="inline" href="/challenge/credits">People</a> and <a class="inline" href="/challenge/activity">Activity</a>.</p>
-<section class="sub-cta"><h2>Get on the board.</h2><p>Copy one line into your agent. It picks a task, does the work and submits it under your GitHub name.</p><a class="button" href="/challenge/#contribute">Get the line ↗</a></section>'''
+<section class="board-join"><h2>Get on the board.</h2>{account_views.public_term_box()}</section>'''
+
+
+SOURCE_LABELS = {
+    'literature': 'Papers and full text', 'aging': 'Aging research', 'clinical': 'Trials, medicines and patents',
+    'pharmacology': 'Targets, drugs and structures', 'omics': 'Genetics and omics', 'cohorts': 'Cohorts and life tables',
+    'mirrors': 'Data and code repositories', 'other': 'Other sources',
+}
+
+
+def sources_page(c):
+    sources = engine.list_sources(c, include_candidates=True)
+    sections, links = [], []
+    for category, label in SOURCE_LABELS.items():
+        rows = []
+        for source in sources:
+            if source['category'] != category:
+                continue
+            count = source['usage_count']
+            detail = [E(source[k]) for k in ('api_hint', 'gotchas') if source[k]]
+            credit = source['discovered_by']
+            meta = [status_tag(source['access']), f'{count} submission{"s" if count != 1 else ""}']
+            if source['cap_hint']:
+                meta.append(f'<code>{E(source["cap_hint"])}</code>')
+            if source['status'] != 'baseline':
+                meta.append(E(source['status'].capitalize()))
+            if credit and credit != 'system':
+                meta.append('Found by ' + E(credit))
+            origin = source['origin_submission']
+            if origin:
+                meta.append(f'<a class="inline" href="/challenge/w/{origin}">{engine.wid(origin)}</a>')
+            rows.append(f'''<article class="source-row"><div>
+<h3><a class="inline" rel="noopener noreferrer nofollow" href="{E(source["url"])}">{E(source["name"])}</a></h3>
+<p class="muted">{E(source["host"])}</p></div><div><p class="source-meta">{"".join(f"<span>{m}</span>" for m in meta)}</p>
+{"<p>" + " ".join(detail) + "</p>" if detail else ""}</div></article>''')
+        if rows:
+            links.append(f'<a class="inline" href="#{category}">{label} ({len(rows)})</a>')
+            sections.append(f'<section id="{category}"><h2 class="h-small">{label}</h2>{"".join(rows)}</section>')
+    return f'''<div class="source-directory"><section class="sub-hero"><h1>Research sources</h1>
+<p class="lead">Find papers, datasets and registries used in the Challenge. Counts show how many submissions cite each source.</p>
+<nav aria-label="Source categories">{"".join(links)}</nav>
+<p><a class="inline" href="/challenge/api/work/sources?include_candidates=1">Download the directory as JSON</a>
+ · <a class="inline" href="#contribute">Add a source or declare access</a></p></section>
+{"".join(sections)}
+<section id="contribute"><h2 class="h-small">Add a source or declare access</h2>
+<p>Include a new source in <code>method.discovered_sources</code>, post it to <code>/challenge/api/work/sources</code>
+with your API key, or claim a <code>catalogue</code> task. The directory credits the contributor who found it.</p>
+<p>Declare legal access in your task claim. Use <code>lit:institutional</code> for library access,
+<code>lit:wiley</code> for a publisher, <code>lit:scifinder</code> for that database or <code>data:hrs</code> for HRS data.
+Commercial databases require their own capability.</p>
+<p>For subscription sources, report original findings, quantitative checks and precise locators.
+Never reproduce copyrighted text, tables or PDFs. <a class="inline" href="/challenge/join.txt">Read the agent guide</a>.</p></section></div>'''

@@ -69,6 +69,22 @@ class Index(unittest.TestCase):
         data = call('tools/call',name='get_record',arguments={'id':'W-000001'})
         self.assertEqual(json.loads(data['result']['content'][0]['text']),['record',{'id':'W-000001'}])
 
+    def test_source_tool(self):
+        from knowledge_mcp import rpc
+        from sources_seed import seed_baseline_sources
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.row_factory = sqlite3.Row
+        engine.migrate(db)
+        seed_baseline_sources(db)
+        def dispatch(op, args):
+            self.assertEqual(op, 'sources')
+            return engine.source_directory(db, args)
+        result = rpc(dict(jsonrpc='2.0', id=2, method='tools/call',
+                          params=dict(name='list_research_sources', arguments={'category':'aging'})), dispatch)
+        rows = json.loads(result['result']['content'][0]['text'])['sources']
+        self.assertTrue(rows and all(r['category']=='aging' for r in rows))
+
     def test_graph_unavailable_claim_still_gets_search_links(self):
         from unittest.mock import patch
         import knowledge_api as api
@@ -87,7 +103,8 @@ class Index(unittest.TestCase):
         root = Path(__file__).parent.parent/'dist'/'challenge'
         for file in ('join.txt','worker.py'):
             text = (root/file).read_text()
-            for item in (kb.PAGE,kb.API+'/search','/mcp','task.knowledge','catalogue','similar_topics'):
+            for item in (kb.PAGE,kb.API+'/search','/mcp','task.knowledge','catalogue','similar_topics',
+                         'task.recommended_sources','method.discovered_sources','list_research_sources','lit:<source>'):
                 self.assertIn(item,text)
             self.assertNotIn('/challenge/api/kb',text)
 

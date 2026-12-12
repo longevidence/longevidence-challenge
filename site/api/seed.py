@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 import engine
+from sources_seed import seed_baseline_sources
 
 OFFICIAL = 'https://millenniumproblems.bio/'
 # Summaries are our paraphrases of the official problem statements. Weight = the 2026-11-26 ranking score / 5
@@ -33,6 +34,7 @@ AGING_PROGRAMS = [
 
 def seed(c, tasks_dir=None, investigations=None):
     c.execute('BEGIN IMMEDIATE')
+    seed_baseline_sources(c)
     for pid, number, title, summary, score in PROBLEMS + [AGING]:
         c.execute('INSERT OR IGNORE INTO problems(id,number,title,summary,source_url,weight,created_at) VALUES(?,?,?,?,?,?,?)',
                   (pid, number, title, summary, OFFICIAL if number else None, round(score / 5, 3), engine.now()))

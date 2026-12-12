@@ -605,7 +605,7 @@ details[open] .lg-more{display:none}
   .lg-day th{padding:16px 12px 6px}
 }
 
-/* ---------- the landing's three-tab contribute box, for the account page (same rules as home.css; term.js) ---------- */
+/* ---------- the landing's three-tab contribute box, for subpages (same rules as home.css; term.js) ---------- */
 .term{position:relative;max-width:760px;margin:8px 0 28px;text-align:left;background:var(--ink);color:#e9e8e1;border-radius:16px;box-shadow:0 30px 60px -30px rgba(20,20,20,.55)}
 .term .term-bar{display:flex;align-items:center;gap:12px;padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.09)}
 .term .dots{display:flex;gap:6px}.term .dots i{width:9px;height:9px;border-radius:50%;background:#3a3a37}
@@ -656,6 +656,9 @@ table.evidence{display:block;max-width:100%;overflow-x:auto}
 .r-steps{list-style:decimal}
 .board-hero{display:grid;grid-template-columns:1fr auto;gap:32px;align-items:center}
 .board-hero .dood{width:240px;height:auto}
+.board-join{display:grid;align-items:center;gap:20px 32px;margin-top:clamp(40px,6vw,80px)}
+.board-join .term{margin:0;min-width:0}
+@media(min-width:900px){.board-join{grid-template-columns:1fr 2fr}}
 .board{width:100%;border-collapse:collapse;font-size:15px}
 .board th,.board td{padding:12px 16px;text-align:left;border-bottom:1px solid var(--hair)}
 .board thead th{font:500 12px/1.2 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
@@ -809,3 +812,14 @@ table.evidence{display:block;max-width:100%;overflow-x:auto}
   .top .public-nav+.gh-link{margin-left:0}
 }
 @media(max-width:470px){.top:has(.public-nav) .brand span{display:none}}
+
+.source-directory{overflow-wrap:anywhere}
+.source-directory nav,.source-meta{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px}
+.source-directory nav{margin:22px 0}
+.source-directory section{scroll-margin-top:94px}
+.source-directory h2{margin-bottom:16px}
+.source-row{display:grid;grid-template-columns:32% 1fr;gap:24px;border-top:1px solid var(--hair);padding:20px 0;font-size:15px}
+.source-row h3{font:600 17px/1.35 var(--sans)}
+.source-row .muted,.source-meta{font-size:13px;color:var(--muted)}
+.source-directory p+p,.source-row .muted{margin-top:8px}
+@media(max-width:700px){.source-row{grid-template-columns:1fr;gap:10px}}

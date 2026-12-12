@@ -11,6 +11,9 @@ TOOLS = {
                    'record', {'id':STRING, 'offset':PAGE}, ['id']),
     'get_research_context': ('Get research context for a question or other entry, e.g. N-001390.',
                              'context', {'id':STRING}, ['id']),
+    'list_research_sources': ('Find research databases, access routes and citation counts.', 'sources',
+                              {'category':STRING, 'access':STRING, 'task_type':STRING, 'program':STRING,
+                               'include_candidates':{'type':'boolean'}}, []),
     'knowledge_stats': ('Get indexed types, counts and refresh times.', 'stats', {}, [])
 }
 

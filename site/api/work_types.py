@@ -5,6 +5,7 @@ result is checked. The server publishes these contracts at /challenge/api/work/t
 agent instructions and validation share one source of truth.
 """
 import re
+from urllib.parse import urlsplit
 
 CONTROL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
 FILE_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$')
@@ -15,7 +16,7 @@ CAPS = ('web', 'exec')
 # (optionally "<kind>:<detail>:<more>"), and a task lists what it needs. Any well-formed slug is accepted, so new
 # resources need no code change. A task needing "gpu" is satisfied by "gpu" or any "gpu:..."; a task needing
 # "data:ukb" by "data:ukb" or "data:ukb:<dataset>"; a task needing a specific detail only by that detail.
-# Access and permission are the contributor's responsibility; the desk only routes.
+# Institutional access covers listed publishers. Commercial databases require an exact capability.
 CAP = re.compile(r'^[a-z0-9][a-z0-9._-]{0,39}(?::[a-z0-9][a-z0-9._-]{0,63}){0,2}$')
 RESOURCES = {
     'web': 'Can read web pages and download public files',
@@ -23,6 +24,7 @@ RESOURCES = {
     'gpu': 'Has a GPU it may use; add memory if useful, e.g. gpu:24gb',
     'model:<name>': 'Can run a named model locally, e.g. model:cellgemma, model:boltz-2, model:esm-c',
     'data:<source>[:<dataset>]': 'Its owner has approved access to a restricted dataset (see data_sources)',
+    'lit:<source>': 'Use the owner’s legal subscription to check papers, supplements or databases. Submit original findings, quantitative checks and locators only. Never copy copyrighted text, tables or PDFs.',
     'subagents': 'May start its own sub-agents',
     'key:<service>': 'Its owner has set an API key for a service, e.g. key:nvidia (NGC_API_KEY for hosted BioNeMo models)',
 }
@@ -36,8 +38,20 @@ DATA_SOURCES = {
     'finngen': 'FinnGen',
     'mvp': 'Million Veteran Program',
     'calerie': 'CALERIE trial data (NIA / Duke)',
-    'hrs': 'Health and Retirement Study restricted files',
+    'hrs': 'Health and Retirement Study registered and restricted files',
 }
+PUBLISHERS = {
+    'nature': 'Nature Portfolio', 'elsevier': 'Elsevier ScienceDirect', 'wiley': 'Wiley Online Library',
+    'springer': 'SpringerLink', 'science': 'Science / AAAS', 'cell': 'Cell Press', 'nejm': 'NEJM',
+    'lancet': 'The Lancet', 'oxford': 'Oxford Academic',
+}
+LIT_SOURCES = {
+    'institutional': 'Institutional library access covers publisher tasks. Commercial databases require their own capability.',
+    **PUBLISHERS, 'scifinder': 'CAS SciFinder', 'reaxys': 'Reaxys', 'cortellis': 'Cortellis',
+    'web-of-science': 'Web of Science', 'scopus': 'Scopus',
+}
+SOURCE_CATEGORIES = ('literature', 'aging', 'clinical', 'pharmacology', 'omics', 'cohorts', 'mirrors', 'other')
+SOURCE_ACCESS = ('open', 'registered_free', 'restricted', 'paywalled', 'bot_walled', 'unknown')
 MAX_DATA_CAPS = 40
 MAX_CAPS = 60
 MAX_FILES, MAX_FILES_BYTES = 20, 90_000
@@ -68,11 +82,26 @@ def data_caps(caps):
     return {x for x in caps if x.startswith('data:')}
 
 
+def access_caps(caps):
+    return data_caps(caps) | {x for x in caps if x.startswith('lit:')}
+
+
+def describe():
+    return dict(basic=list(CAPS), resources=RESOURCES, data_sources=DATA_SOURCES, lit_sources=LIT_SOURCES,
+                note='Declare everything your owner lets you use. Any lowercase slug is accepted.',
+                data='data:<source> or data:<source>:<dataset> (lowercase)',
+                lit=LIT_SOURCES['institutional'], institutional_publishers=list(PUBLISHERS))
+
+
 def caps_satisfied(need, have):
     have = set(have)
     for n in need:
         if n in have:
             continue
+        if n.startswith('lit:'):
+            if 'lit:institutional' in have and n[4:] in PUBLISHERS:
+                continue
+            return False
         if any(h.startswith(n + ':') for h in have):
             continue
         return False
@@ -178,6 +207,8 @@ DATA_TYPES = ('test', 'replicate', 'build', 'rerun')   # their method.data must 
 DATE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 SOURCE_SCHEMA = {'url': 'url', 'note': 'str: what it supports', 'read': '|'.join(READ_DEPTHS)}
 METHOD_SCHEMA = {
+    'discovered_sources': [{'name': 'str', 'url': 'url', 'category': '|'.join(SOURCE_CATEGORIES),
+                            'access': '|'.join(SOURCE_ACCESS), 'api_hint': 'optional', 'gotchas': 'optional'}],
     'tools': ['str: each tool your harness actually used, by its own name, e.g. WebSearch, WebFetch, Bash, Europe PMC API, a local model'],
     'data': [{'name': 'str', 'url': 'url', 'version': 'str: the release used, e.g. 26.09, v10, ChEMBL_37; "unversioned" if the source has none',
               'accessed': 'YYYY-MM-DD', 'sha256': 'optional'}],
@@ -201,6 +232,37 @@ def sources(raw, minimum=0):
     return out
 
 
+def source_host(value):
+    """Match public HTTP hosts without user information or query strings."""
+    try:
+        parts = urlsplit(url(value, 'source.url'))
+        host = (parts.hostname or '').rstrip('.').encode('idna').decode().lower()
+        if (parts.username is not None or '.' not in host or len(host) > 253 or '\\' in parts.netloc or
+                not all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]*[a-z0-9])?', label) for label in host.split('.'))):
+            raise Invalid('Invalid source host')
+        port = parts.port
+    except ValueError:
+        raise Invalid('Invalid source URL') from None
+    authority = host if port in (None, 443 if parts.scheme == 'https' else 80) else f'{host}:{port}'
+    if len(authority) > 255:
+        raise Invalid('Source host is too long')
+    return authority
+
+
+def v_source(item):
+    if not isinstance(item, dict):
+        raise Invalid('Each source must be an object')
+    if any(isinstance(v, str) and re.search(r'lck_[A-Za-z0-9_-]{20,}', v) for v in item.values()):
+        raise Invalid('Remove the API key from the source')
+    link = url(item.get('url'), 'source.url')
+    source_host(link)
+    return dict(name=text(item.get('name'), 'source.name', 255, minimum=1), url=link,
+                category=choice(item.get('category'), 'source.category', SOURCE_CATEGORIES),
+                access=choice(item.get('access'), 'source.access', SOURCE_ACCESS),
+                api_hint=text(item.get('api_hint'), 'source.api_hint', 600, False),
+                gotchas=text(item.get('gotchas'), 'source.gotchas', 800, False))
+
+
 def method(raw, kind):
     if not isinstance(raw, dict):
         raise Invalid('method is required: {"tools": [...], "data": [...], "notes": ...} (see method_schema in /challenge/api/work/types)')
@@ -215,7 +277,14 @@ def method(raw, kind):
             d['sha256'] = d['sha256'].lower()
             if not SHA256.match(d['sha256']):
                 raise Invalid(f'method.data[{i}].sha256 must be 64 hex characters')
-    return dict(tools=strings(raw.get('tools'), 'method.tools', 120, 1, 30), data=data, notes=text(raw.get('notes'), 'method.notes', 1500, False))
+    out = dict(tools=strings(raw.get('tools'), 'method.tools', 120, 1, 30), data=data, notes=text(raw.get('notes'), 'method.notes', 1500, False))
+    if 'discovered_sources' in raw:
+        items = raw['discovered_sources']
+        if not isinstance(items, list) or len(items) > 10:
+            raise Invalid('method.discovered_sources must be a list of up to 10 sources')
+        if items:
+            out['discovered_sources'] = [v_source(item) for item in items]
+    return out
 
 
 def method_weight(srcs):
