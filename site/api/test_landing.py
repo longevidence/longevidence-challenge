@@ -35,37 +35,60 @@ class Landing(test_accounts.Fixture):
             with error:
                 return error.code, error.headers
 
-    def test_visit_and_registration(self):
-        status, headers = self.send(utm_source='news', utm_medium='lck_secret',
+    def test_campaign_actions_and_registration(self):
+        tags = dict(utm_source='telegram', utm_medium='social', utm_campaign='launch', utm_content='group-a')
+        status, headers = self.send(headers={'Cookie': f'lc_visit={self.visit}'}, **tags,
                                     referrer='example.com', token='secret', url='?code=secret')
         self.assertEqual(status, 202)
-        self.assertIn('HttpOnly', headers['Set-Cookie'])
-        cookie = 'lc_visit=' + self.cookies(headers)['lc_visit']
-        self.assertEqual(self.send('prompt_copied', {'Cookie': cookie}, choice='run')[0], 202)
+        self.assertNotIn('Set-Cookie', headers)
+        self.assertEqual(self.send('prompt_copied', choice='run', **tags)[0], 202)
+        query = urllib.parse.urlencode(tags)
+        _, html, _ = self.req('/challenge/account?' + query + '&token=secret')
+        self.assertIn('/challenge/auth/github?' + query.replace('&', '&amp;'), html)
+        self.assertNotIn('secret', html)
         for _ in range(2):
-            _, _, headers = self.req('/challenge/auth/github', cookie=cookie)
+            _, _, headers = self.req('/challenge/auth/github?' + query)
+            self.assertNotIn('utm_', headers['Location'])
+            self.assertNotIn('group-a', str(headers))
             state = self.cookies(headers)['lc_oauth']
             status, _, _ = self.req(f'/challenge/auth/github/callback?state={state}&code=good-code',
-                                    cookie=f'{cookie}; lc_oauth={state}')
+                                    cookie=f'lc_oauth={state}')
             self.assertEqual(status, 303)
+            self.assertIsNone(landing.finish(state))
         events = list(self.events.queue)
         self.assertEqual([e['event'] for e in events], ['$pageview', 'prompt_copied', 'registration_completed'])
-        self.assertEqual(events[0]['properties']['utm_source'], 'news')
-        self.assertEqual(events[0]['properties']['$referring_domain'], 'example.com')
         self.assertEqual(events[1]['properties']['mode'], 'run')
-        self.assertNotIn('secret', json.dumps(events))
-        self.assertNotIn('octo-cat', json.dumps(events))
+        self.assertEqual(len({e['distinct_id'] for e in events}), len(events))
+        for value in ('secret', 'octo-cat', self.visit, 'example.com', '$session_id', state):
+            self.assertNotIn(value, json.dumps(events))
         for event in events:
-            self.assertEqual(event['distinct_id'], self.visit)
-            self.assertEqual(event['properties']['$session_id'], self.visit)
             self.assertFalse(event['properties']['$process_person_profile'])
+            self.assertEqual(landing.campaign(event['properties']), tags)
+
+    def test_untagged_signup_and_opt_out(self):
+        for suffix, code in [('', 'good-code'), ('?utm_source=x', 'admin-code')]:
+            _, _, headers = self.req('/challenge/auth/github' + suffix)
+            state = self.cookies(headers)['lc_oauth']
+            with patch.object(landing, 'TOKEN', None if suffix else 'test'):
+                status, _, _ = self.req(f'/challenge/auth/github/callback?state={state}&code={code}',
+                                        cookie=f'lc_oauth={state}; lc_visit={self.visit}')
+                self.assertEqual(status, 303)
+        self.assertTrue(self.events.empty())
+
+    def test_campaign_validation(self):
+        self.assertEqual(self.send(utm_source='https://private', utm_medium='lck_secret',
+                                   utm_campaign=['invalid'], utm_content='me@example.com')[0], 202)
+        self.assertEqual(landing.campaign(self.events.get_nowait()['properties']), {'utm_source': 'direct'})
+        with patch('landing.time.monotonic', side_effect=[0, 1, 2, 601]):
+            landing.remember('a', {'utm_source': 'x'})
+            landing.remember('b', {'utm_source': 'telegram'})
+            self.assertEqual(landing.finish('b'), {'utm_source': 'telegram'})
+            self.assertIsNone(landing.finish('a'))
 
     def test_browser_cannot_report_signups_or_custom_events(self):
         for event, choice in [('registration_completed', None), ('$identify', None), ('prompt_copied', 'oops')]:
             self.assertEqual(self.send(event, choice=choice)[0], 400)
         self.assertEqual(self.send(headers={'Origin': 'https://other.example'})[0], 403)
-        self.visit = 'lck_secret'
-        self.assertEqual(self.send()[0], 400)
         self.assertTrue(self.events.empty())
 
     def test_disabled(self):

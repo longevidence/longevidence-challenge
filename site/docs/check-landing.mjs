@@ -7,8 +7,9 @@ const origin = 'https://longevidence.org';
 const events = [], errors = [];
 try {
   const page = await browser.newPage({permissions: ['clipboard-read', 'clipboard-write'], reducedMotion: 'reduce'});
+  await page.context().addCookies([{name: 'lc_user', value: 'secret', url: origin}]);
   page.on('pageerror', e => errors.push(e.message));
-  await page.route('**/*', route => {
+  await page.route('**/*', async route => {
     const request = route.request();
     const url = new URL(request.url());
     if (![origin, 'http://localhost:8767'].includes(url.origin)) {
@@ -16,6 +17,7 @@ try {
       return route.abort();
     }
     if (url.pathname === '/challenge/api/visit') {
+      if (await request.headerValue('cookie')) errors.push('Cookie sent to campaign endpoint');
       events.push(request.postDataJSON());
       if (request.headers().origin !== origin) errors.push('Unexpected request origin');
       return route.fulfill({status: 202});
@@ -24,7 +26,9 @@ try {
     const path = fileURLToPath(new URL('../dist' + url.pathname.replace(/\/$/, '/index.html'), import.meta.url));
     return route.fulfill({path, headers: {'Content-Security-Policy': "default-src 'self'; connect-src 'self'; img-src 'self' data:"}});
   });
-  await page.goto(origin + '/challenge/?utm_source=demo&code=secret#secret', {referer: 'https://example.com/private'});
+  const tags = 'utm_source=telegram&utm_medium=social&utm_campaign=launch&utm_content=group-a';
+  await page.goto(origin + '/challenge/?' + tags + '&code=secret&fbclid=secret#secret', {referer: 'https://t.co/private'});
+  assert.equal(await page.locator('nav a[href^="/challenge/account"]').first().getAttribute('href'), '/challenge/account?' + tags);
   await page.locator('.hero .cta').click();
   for (const mode of ['run', 'any', 'keep']) {
     await page.locator('[data-mode=' + mode + ']').click();
@@ -35,7 +39,16 @@ try {
   await page.locator('#copy-prompt').click();
   assert.match(await page.locator('#copy-status').textContent(), /manually/);
   await page.locator('.gh-btn').click();
-  await page.waitForURL('**/challenge/auth/github');
+  await page.waitForURL(origin + '/challenge/auth/github?' + tags);
+  for (const [referrer, source] of [
+    ['https://t.co/private', 'x'], ['https://l.instagram.com/private', 'instagram'],
+    ['https://web.telegram.org/private', 'telegram'], ['https://notx.com/private', 'other'], [undefined, 'direct'],
+  ]) {
+    const sent = page.waitForResponse(origin + '/challenge/api/visit');
+    await page.goto(origin + '/challenge/', {referer: referrer});
+    await sent;
+    assert.deepEqual(events.pop(), {event: '$pageview', utm_source: source});
+  }
   await page.goto('http://localhost:8767/challenge/');
   await page.addInitScript(() => Object.defineProperty(navigator, 'globalPrivacyControl', {value: true}));
   await page.goto(origin + '/challenge/');
@@ -43,12 +56,13 @@ try {
   assert.deepEqual(events.map(e => e.event), [
     '$pageview', 'join_clicked', 'prompt_copied', 'prompt_copied', 'prompt_copied', 'github_signup_clicked',
   ]);
-  assert.equal(new Set(events.map(e => e.visit)).size, 1);
-  assert.equal(events[0].utm_source, 'demo');
-  assert.equal(events[0].referrer, 'example.com');
+  for (const {event, choice, ...props} of events) {
+    assert.deepEqual(props, Object.fromEntries(new URLSearchParams(tags)));
+  }
   assert.deepEqual(events.slice(1, 5).map(e => e.choice), ['hero', 'run', 'any', 'keep']);
   assert.doesNotMatch(JSON.stringify(events), /secret|private|curl|join\.txt/);
-  console.log('Landing visit, attribution, clicks, clipboard success/failure, local preview and GPC passed.');
+  assert.equal(await page.locator('.gh-btn').getAttribute('href'), '/challenge/auth/github');
+  console.log('Campaign links, cookie omission, referrers, clicks, copy success/failure, local preview and GPC passed.');
 } finally {
   await browser.close();
 }

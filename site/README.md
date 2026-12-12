@@ -43,9 +43,33 @@
 
 Set `LC_POSTHOG_PROJECT_TOKEN` in the service environment file and restart the API to enable US PostHog capture. Without it, or outside the production origins, capture is off. Only the landing page loads the event code in `app.js`. It posts to `/challenge/api/visit` on this site. The Python service sends allowlisted events to PostHog in the background. The queue is in memory and delivery is best effort. No browser SDK, session replay or autocapture is installed.
 
-- Use a PostHog funnel from `$pageview` to `registration_completed` for the overall signup rate. Add `join_clicked` (placement) and `github_signup_clicked` as intermediate steps to measure the direct signup path. The server records completion only after a new GitHub account is committed.
-- Use `$pageview` to `prompt_copied` for successful clipboard writes. Break down by mode (`run` for Local sandbox, `any` for Quickstart, `keep` for Keep going). Manual selection and failed clipboard writes are excluded.
-- Visits use a random 30-minute HttpOnly cookie renewed on landing events. Unique IDs count visits, so returning visitors can count again. Pageviews include device class, referring domain and available UTM source, medium and campaign. Do Not Track and Global Privacy Control disable capture.
+### Compare outreach links
+
+Use a separate public link for each post or group. For example, share `https://longevidence.org/?utm_source=telegram&utm_campaign=launch&utm_content=group-a` and change the last label for the next group. Use short labels starting with a letter, up to 40 letters, digits, hyphens or underscores. Keep names, private invite links and personal identifiers out of tags.
+
+- The landing page uses `utm_source`, `utm_campaign`, `utm_content` and optional `utm_medium`. Without a source it recognizes X, Instagram and Telegram from common referral hosts. Other external referrals count as `other`. Missing or internal referrals count as `direct`.
+- Compare **total events** in PostHog, grouped by the link labels. Count `$pageview`, `join_clicked`, `github_signup_clicked`, `prompt_copied` and `registration_completed`. Copy modes are `run` (Local sandbox), `any` (Quickstart) and `keep` (Keep going). Reloads count again. A forwarded link credits its original label.
+- Signup links carry these labels into GitHub sign-in directly or through Account. The server associates them with the existing OAuth state in memory for up to 10 minutes and credits only newly created accounts. A restart during sign-in can lose attribution. A later untagged return gets no credit for an earlier link.
+- No analytics cookie or browser storage. Analytics requests omit credentials. PostHog receives a fresh ID for every event, so unique-user metrics and person funnels do not measure conversions here. Do Not Track and Global Privacy Control disable capture.
+
+Compare signups per 100 landing page views in the PostHog SQL editor.
+
+```sql
+SELECT properties.utm_source AS channel,
+       properties.utm_campaign AS campaign,
+       properties.utm_content AS placement,
+       countIf(event='$pageview') AS views,
+       countIf(event='prompt_copied') AS copies,
+       countIf(event='registration_completed') AS signups,
+       round(100.0*signups/nullIf(views,0),2) AS signup_pct
+FROM events
+WHERE timestamp >= now() - INTERVAL 30 DAY
+  AND properties.utm_source IS NOT NULL
+  AND properties.utm_source != 'deployment_check'
+GROUP BY channel,campaign,placement
+ORDER BY signups DESC,
+       views DESC
+```
 
 Run `node docs/check-landing.mjs` with Playwright for isolated browser checks and `cd api && python3 -m unittest test_landing` for HTTP and OAuth coverage.
 

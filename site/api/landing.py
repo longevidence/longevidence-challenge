@@ -1,4 +1,5 @@
-"""Anonymous landing funnel. Only the server talks to PostHog."""
+"""Campaign totals without visitor or account identifiers."""
+import collections
 import datetime
 import json
 import os
@@ -6,12 +7,15 @@ import queue
 import re
 import sys
 import threading
+import time
 import urllib.request
+import uuid
 
 ORIGINS = ('https://longevidence.org', 'https://www.longevidence.org')
 TOKEN = os.environ.get('LC_POSTHOG_PROJECT_TOKEN')
 ENDPOINT = 'https://us.i.posthog.com/i/v0/e/'
-VISIT = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}')
+TAGS = ('utm_source', 'utm_medium', 'utm_campaign', 'utm_content')
+LABEL = re.compile(r'[a-z][a-z0-9_-]{0,39}')
 EVENTS = {
     '$pageview': (None,),
     'join_clicked': ('header', 'hero', 'steps'),
@@ -26,6 +30,42 @@ def enabled(base, headers):
             and headers.get('Sec-GPC') != '1')
 
 
+def campaign(data):
+    """Only public link labels. Ignore click IDs, raw URLs and arbitrary properties."""
+    tags = {}
+    for key in TAGS:
+        value = data.get(key)
+        if isinstance(value, str) and LABEL.fullmatch(value) and not value.startswith(('lck_', 'phx_', 'ghp_', 'phc_')):
+            tags[key] = value
+    return tags
+
+
+def from_query(query):
+    return campaign({key: values[0] for key, values in query.items() if values})
+
+
+# The OAuth state already exists for CSRF protection. Keep labels on the server
+# for this one redirect only. They never enter the cookie, GitHub or the account.
+_signins = collections.OrderedDict()
+_lock = threading.Lock()
+
+
+def remember(state, tags):
+    if not tags:
+        return
+    with _lock:
+        now = time.monotonic()
+        while _signins and (len(_signins) >= 4096 or next(iter(_signins.values()))[0] <= now):
+            _signins.popitem(last=False)
+        _signins[state] = (now + 600, tags)
+
+
+def finish(state):
+    with _lock:
+        expires, tags = _signins.pop(state, (0, None))
+        return tags if expires > time.monotonic() else None
+
+
 def properties(data):
     """Build fresh properties from a small allowlist, never forward a browser payload."""
     if not isinstance(data, dict):
@@ -33,33 +73,23 @@ def properties(data):
     event, choice = data.get('event'), data.get('choice')
     if not isinstance(event, str) or event not in EVENTS or choice not in EVENTS[event]:
         return None
+    props = campaign(data)
+    props.setdefault('utm_source', 'direct')
     if event == 'join_clicked':
-        return {'placement': choice}
+        props['placement'] = choice
     if event == 'prompt_copied':
-        return {'mode': choice}
-    props = {}
-    if event == '$pageview':
-        for name in ('utm_source', 'utm_medium', 'utm_campaign'):
-            value = data.get(name)
-            if isinstance(value, str) and re.fullmatch(r'[\w .-]{1,80}', value) and not re.search(r'(?:lck|phx|ghp)_', value):
-                props[name] = value
-        domain = data.get('referrer')
-        if isinstance(domain, str) and re.fullmatch(r'[a-z0-9.-]{1,253}', domain):
-            props['$referring_domain'] = domain
-            props['$referrer'] = 'https://' + domain + '/'
-        if data.get('device') in ('Mobile', 'Tablet', 'Desktop'):
-            props['$device_type'] = data['device']
+        props['mode'] = choice
     return props
 
 
-def capture(visit, event, props):
-    if not VISIT.fullmatch(visit or ''):
-        return
+def capture(event, props):
+    # PostHog requires a distinct_id. A fresh value for each event cannot
+    # connect two actions by the same person. Reports use total event counts.
     payload = {
-        'api_key': TOKEN, 'event': event, 'distinct_id': visit,
+        'api_key': TOKEN, 'event': event, 'distinct_id': str(uuid.uuid4()),
         'timestamp': datetime.datetime.now(datetime.timezone.utc).isoformat(),
         'properties': {
-            '$session_id': visit, '$process_person_profile': False, '$geoip_disable': True,
+            '$process_person_profile': False, '$geoip_disable': True,
             '$current_url': 'https://longevidence.org/challenge/', '$host': 'longevidence.org',
             '$pathname': '/challenge/', **props,
         },

@@ -12,8 +12,8 @@ GITHUB_ICON = ('<svg viewBox="0 0 16 16" width="16" height="16" fill="currentCol
 CHEVRON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>'
 
 
-def signin_page(github, error=None):
-    gh = (f'<a class="btn btn-block" href="/challenge/auth/github">{GITHUB_ICON}Continue with GitHub</a>' if github
+def signin_page(github, error=None, campaign_query=''):
+    gh = (f'<a class="btn btn-block" href="/challenge/auth/github{E(campaign_query)}">{GITHUB_ICON}Continue with GitHub</a>' if github
           else '<p class="muted">GitHub sign-in isn’t switched on yet.</p>')
     return f'''<div class="auth"><div class="ui-card"><div class="ui-card-head"><h1 class="ui-card-title">Sign in</h1>
 <p class="ui-card-desc">Get your API key and connect your agents. Your work shows your GitHub username, or anonymous if you prefer.</p></div>

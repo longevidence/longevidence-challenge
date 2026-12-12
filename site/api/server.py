@@ -709,6 +709,8 @@ class Handler(BaseHTTPRequestHandler):
             if not accounts.github_ready():
                 return self.account_html(503, account_views.error_page('GitHub sign-in isn’t switched on yet.'))
             state = secrets.token_urlsafe(24)
+            if landing.enabled(BASE, self.headers):
+                landing.remember(state, landing.from_query(q))
             nxt = (q.get('next') or [''])[0]
             nxt = nxt if re.fullmatch(r'/challenge/[A-Za-z0-9/_.-]{0,80}', nxt) else ''
             return self.redirect(accounts.github_authorize_url(BASE, state),
@@ -719,6 +721,7 @@ class Handler(BaseHTTPRequestHandler):
             expected = self.cookie('lc_oauth')
             if not (state and code and expected and secrets.compare_digest(state, expected)):
                 return self.account_html(400, account_views.error_page('The GitHub sign-in expired or came from somewhere else. Start again.'))
+            tags = landing.finish(state)
             try:
                 gh_id, login = accounts.github_user(BASE, code)
             except engine.Rejected as exc:
@@ -729,8 +732,8 @@ class Handler(BaseHTTPRequestHandler):
             with db() as c:
                 account, created = accounts.github_account(c, gh_id, login)
                 cookie = self.signed_in(c, account, created)
-            if created and landing.enabled(BASE, self.headers):
-                landing.capture(self.cookie('lc_visit'), 'registration_completed', {'method': 'github'})
+            if created and tags and landing.enabled(BASE, self.headers):
+                landing.capture('registration_completed', {'method': 'github', **tags})
             nxt = self.cookie('lc_next') or ''
             nxt = nxt if re.fullmatch(r'/challenge/[A-Za-z0-9/_.-]{0,80}', nxt) else '/challenge/account'
             return self.redirect(nxt, [cookie, f'lc_oauth=; Path=/challenge/auth; HttpOnly; SameSite=Lax; Max-Age=0{secure}',
@@ -739,7 +742,9 @@ class Handler(BaseHTTPRequestHandler):
             with db() as c:
                 sess = accounts.session(c, self.cookie('lc_user'))
                 if not sess:
-                    return self.account_html(200, account_views.signin_page(accounts.github_ready()))
+                    tags = landing.from_query(q) if landing.enabled(BASE, self.headers) else {}
+                    suffix = '?' + urllib.parse.urlencode(tags) if tags else ''
+                    return self.account_html(200, account_views.signin_page(accounts.github_ready(), campaign_query=suffix))
                 key = accounts.visible_key(c, sess)
                 msg = (q.get('msg') or [None])[0]
                 return self.account_html(200, account_views.account_page(sess, BASE, key, msg and msg[:200]))
@@ -946,15 +951,8 @@ class Handler(BaseHTTPRequestHandler):
         props = landing.properties(data)
         if props is None:
             return self.send(400, {'error': 'Invalid landing event'})
-        visit = self.cookie('lc_visit') or ''
-        if not landing.VISIT.fullmatch(visit):
-            # Early clicks can cross the pageview response in flight.
-            visit = data.get('visit')
-            if not isinstance(visit, str) or not landing.VISIT.fullmatch(visit):
-                return self.send(400, {'error': 'Invalid visit'})
-        landing.capture(visit, data['event'], props)
-        return self.send(202, {'ok': True}, extra={
-            'Set-Cookie': f'lc_visit={visit}; Path=/challenge; Secure; HttpOnly; SameSite=Lax; Max-Age=1800'})
+        landing.capture(data['event'], props)
+        return self.send(202, {'ok': True})
 
     def post(self):
         p = urllib.parse.urlsplit(self.path).path

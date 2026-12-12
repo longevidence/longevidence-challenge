@@ -1,27 +1,40 @@
-// Only the public landing page loads app.js. The server links this visit to a
-// completed GitHub signup with a short-lived HttpOnly cookie.
+// Shared labels describe a link, never a visitor. Only the landing page loads app.js.
+function landingCampaign() {
+  const query = new URLSearchParams(location.search);
+  const tags = {};
+  for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content']) {
+    const value = (query.get(key) || '').trim().toLowerCase().replace(/ +/g, '-');
+    if (/^[a-z][a-z0-9_-]{0,39}$/.test(value) && !/^(lck|phx|ghp|phc)_/.test(value)) tags[key] = value;
+  }
+  if (!tags.utm_source && document.referrer) {
+    const host = new URL(document.referrer).hostname;
+    const matches = domain => host === domain || host.endsWith('.' + domain);
+    if (['t.co', 'twitter.com', 'x.com'].some(matches)) tags.utm_source = 'x';
+    else if (matches('instagram.com')) tags.utm_source = 'instagram';
+    else if (matches('t.me') || matches('telegram.org')) tags.utm_source = 'telegram';
+    else if (!matches('longevidence.org')) tags.utm_source = 'other';
+  }
+  tags.utm_source ||= 'direct';
+  return tags;
+}
+
 function observeLanding() {
   if (!['https://longevidence.org', 'https://www.longevidence.org'].includes(location.origin)
-      || navigator.doNotTrack === '1' || navigator.globalPrivacyControl || !crypto.randomUUID) return;
+      || navigator.doNotTrack === '1' || navigator.globalPrivacyControl) return;
 
-  const visit = crypto.randomUUID();
+  const tags = landingCampaign();
   const send = (event, details = {}) => {
     fetch('/challenge/api/visit', {
-      method: 'POST', keepalive: true, referrerPolicy: 'origin',
+      method: 'POST', credentials: 'omit', keepalive: true, referrerPolicy: 'origin',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({event, visit, ...details}),
+      body: JSON.stringify({event, ...tags, ...details}),
     }).catch(() => {});
   };
-  const pageview = () => {
-    const query = new URLSearchParams(location.search);
-    const props = {device: innerWidth < 600 ? 'Mobile' : innerWidth < 1024 ? 'Tablet' : 'Desktop'};
-    for (const key of ['utm_source', 'utm_medium', 'utm_campaign']) {
-      const value = query.get(key);
-      if (value && value.length <= 80) props[key] = value;
-    }
-    if (document.referrer) props.referrer = new URL(document.referrer).hostname;
-    send('$pageview', props);
-  };
+  // Only pass the public labels into a signup started from this page.
+  document.querySelectorAll('a[href="/challenge/auth/github"], a[href="/challenge/account"]').forEach(link => {
+    link.setAttribute('href', link.pathname + '?' + new URLSearchParams(tags));
+  });
+  const pageview = () => send('$pageview');
   if (document.prerendering) document.addEventListener('prerenderingchange', pageview, {once: true});
   else pageview();
 
