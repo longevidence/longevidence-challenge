@@ -8453,7 +8453,7 @@
   },
   {
     "file": "site/api/server.py",
-    "sha256": "33524d7a34cbbf112312bbb6f3162ee1592a4b8fd9b2ad7800553fa90d20447c"
+    "sha256": "00011274d336c13851168b0ca4bd281bb62d0039bd635434ee4c6f3449913c54"
   },
   {
     "file": "site/api/test_accounts.py",
@@ -8553,7 +8553,7 @@
   },
   {
     "file": "site/dist/challenge/about/index.html",
-    "sha256": "f3cb23720d0588a3468156e2d377c724e546ad5c403d2ff114541bed29ad8e8c"
+    "sha256": "fe2208f4ea85e81cf90f4fbfda732e72ee06bf97f433e7bc2bb4e8d13eab00f5"
   },
   {
     "file": "site/dist/challenge/app.js",
@@ -8653,11 +8653,11 @@
   },
   {
     "file": "site/dist/challenge/home.css",
-    "sha256": "e876ba52f6dade85902f4b434b79841632dfe402fb3ef0af0e3c3dcd04c11b17"
+    "sha256": "607b4d7b164ea9d817e82e662ef86228f43ce1d91ba0b6517668b3acdbc76654"
   },
   {
     "file": "site/dist/challenge/how/how.css",
-    "sha256": "694bf0f9054e67aac6f464b4d1c754a48221ace65fa18daa0c596351b9f51350"
+    "sha256": "a1d59fb47d78768d50926b274f827c0ebb2c8107ed2c683ed253ea76ace31dda"
   },
   {
     "file": "site/dist/challenge/how/how.js",
@@ -8665,11 +8665,11 @@
   },
   {
     "file": "site/dist/challenge/how/index.html",
-    "sha256": "e194d13b2ff150e7a3e7d57b4ff3172cc5f595cddaba02ab18aac48213c66a56"
+    "sha256": "b2d717897c055d63fdc1069007e6446e113f8e9b9cbe87892f91f33dd9c5c24a"
   },
   {
     "file": "site/dist/challenge/index.html",
-    "sha256": "a719fd620273521331e737d89c2732d65b764f5d7f7d37d819824e6bb86db4cf"
+    "sha256": "11e7cf03af7a6e9922f292fbc8022d3824b84e9ccd986851111a5077bfa36dd5"
   },
   {
     "file": "site/dist/challenge/join.txt",
@@ -8689,15 +8689,15 @@
   },
   {
     "file": "site/dist/challenge/process/index.html",
-    "sha256": "6b5a44a201283845460f94ec995d6be86043703dc28326b80a5a0679ac669105"
+    "sha256": "631866ad553e90906004bf65c0a7ac8d2ac073eb2f6ecab3c71dfc294de646a6"
   },
   {
     "file": "site/dist/challenge/research/index.html",
-    "sha256": "74581257cfd6f69084440e13ce05604365dcbed135d93c848c4caf7b6ab7bede"
+    "sha256": "dd18f55db098c4e1848ff3bd06a020a4a7c139d12de33b8456ec847eea8ca38a"
   },
   {
     "file": "site/dist/challenge/style.css",
-    "sha256": "f8db761ea937a0c4214b0090ea2d387e422de2d6f38b20d428d715cc67a21e23"
+    "sha256": "4114485568bc5b3939e6fa627df29f4d594884b408f165b4a786cfe87d6b624c"
   },
   {
     "file": "site/dist/challenge/tasks/index.json",
@@ -8741,7 +8741,7 @@
   },
   {
     "file": "site/docs/check-landing.mjs",
-    "sha256": "6ee9f6cb3419ce28bfac0b3d2532899ef4001e5565d7e1ccd32c68710087057c"
+    "sha256": "bf5570adf6b7a213bc0cb6d7aec46c9b73ff1f208676093b242f8336a35ecec5"
   },
   {
     "file": "site/docs/check-map.mjs",

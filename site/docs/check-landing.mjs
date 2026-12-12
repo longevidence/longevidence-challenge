@@ -40,7 +40,15 @@ try {
   const tags = 'utm_source=telegram&utm_medium=social&utm_campaign=launch&utm_content=group-a';
   await page.goto(origin + '/challenge/?' + tags + '&code=secret&fbclid=secret#secret', {referer: 'https://t.co/private'});
   assert.equal(page.url(), origin + '/challenge/?code=secret#secret');
-  assert.equal(await page.locator('nav a[href^="/challenge/account"]').first().getAttribute('href'), '/challenge/account?' + tags);
+  const header = page.locator('.top');
+  const commons = header.getByRole('link', {name:'Commons', exact:true});
+  assert.equal(await commons.getAttribute('href'), '/knowledge');
+  assert.equal(await header.locator('nav a[href^="/challenge/account"]').count(), 0);
+  assert.equal(await header.locator('.join-btn').getAttribute('href'), '#join');
+  assert.equal(await page.locator('.skip-signup a').getAttribute('href'), '/challenge/account?' + tags);
+  assert.ok(await page.locator('.commons-preview svg').isVisible());
+  assert.equal(await page.locator('.commons-preview').getAttribute('href'), '/knowledge');
+  assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.includes('commons-map.'))), false);
   await page.locator('.hero .cta').click();
   for (const mode of ['run', 'any', 'keep']) {
     await page.locator('[data-mode=' + mode + ']').click();
@@ -61,10 +69,15 @@ try {
     await sent;
     assert.deepEqual(events.pop(), {event: '$pageview', utm_source: source});
   }
+  await page.context().addCookies([{name:'lc_in', value:'1', url:origin}]);
+  await page.setViewportSize({width:390,height:844});
   await page.goto('http://localhost:8767/challenge/');
   await page.addInitScript(() => Object.defineProperty(navigator, 'globalPrivacyControl', {value: true}));
   await page.goto(origin + '/challenge/?s=i#join');
   assert.equal(page.url(), origin + '/challenge/#join');
+  assert.ok(await commons.isVisible());
+  assert.equal(await header.locator('.join-btn').textContent(), 'Your account');
+  assert.equal(await header.locator('.join-btn').getAttribute('href'), '/challenge/account');
   assert.deepEqual(errors, []);
   assert.deepEqual(events.map(e => e.event), [
     '$pageview', 'join_clicked', 'prompt_copied', 'prompt_copied', 'prompt_copied', 'github_signup_clicked',

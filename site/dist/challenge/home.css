@@ -147,7 +147,7 @@ main>section+section:not(.closer){border-top:1px solid var(--hair)}
 .steps li:last-child b{color:var(--signal-deep)}
 
 .commons-body{display:grid;grid-template-columns:1.08fr 1fr;gap:clamp(24px,4vw,56px);align-items:center;margin-top:clamp(24px,3vw,40px)}
-.commons-preview img{display:block;width:100%;height:auto}
+.commons-preview svg{display:block;width:100%;height:auto}
 .commons-copy{color:var(--ink-2)}
 .commons-copy strong{color:var(--ink)}
 .commons-copy p+p{margin-top:16px}
@@ -316,3 +316,12 @@ main>.closer{margin-bottom:clamp(40px,6vw,72px);padding:clamp(40px,6vw,72px) cla
 @media(max-width:420px){.top{gap:8px}.top .brand{font-size:13px;gap:6px}.top .brand img{width:22px;height:22px}.top .join-btn{font-size:12.5px;padding:8px 10px}.top .gh-link{width:30px;height:30px;margin-right:0}}
 @media(max-width:350px){.top .brand span{display:none}}
 .top nav a{white-space:nowrap}
+
+/* Keep the Commons shortcut when the full public navigation collapses. */
+@media(max-width:980px){
+  .top .public-nav{display:flex;margin-left:auto}
+  .top .public-nav a:not([href="/knowledge"]){display:none}
+  .top .public-nav a{padding:7px 4px;font-size:13px;font-weight:600}
+  .top .public-nav+.gh-link{margin-left:0}
+}
+@media(max-width:470px){.top:has(.public-nav) .brand span{display:none}}

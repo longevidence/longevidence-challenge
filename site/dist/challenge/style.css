@@ -805,3 +805,12 @@ table.evidence{display:block;max-width:100%;overflow-x:auto}
 .app .code-block{margin:0;padding:14px 16px;border-radius:8px;background:#09090b;color:#fafafa;font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .ui-card-head+.ui-card-body .muted{margin:0}
 .app .admin-form label:first-of-type,.app .admin-inline.stack>label:first-of-type{margin-top:0}
+
+/* Keep the Commons shortcut when the full public navigation collapses. */
+@media(max-width:980px){
+  .top .public-nav{display:flex;margin-left:auto}
+  .top .public-nav a:not([href="/knowledge"]){display:none}
+  .top .public-nav a{padding:7px 4px;font-size:13px;font-weight:600}
+  .top .public-nav+.gh-link{margin-left:0}
+}
+@media(max-width:470px){.top:has(.public-nav) .brand span{display:none}}
