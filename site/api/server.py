@@ -47,6 +47,7 @@ import accounts
 import account_views
 import live_views
 import ratelimit
+import landing
 import releases
 import datetime, hashlib, html, json, os, re, secrets, sqlite3, sys, threading, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -728,6 +729,8 @@ class Handler(BaseHTTPRequestHandler):
             with db() as c:
                 account, created = accounts.github_account(c, gh_id, login)
                 cookie = self.signed_in(c, account, created)
+            if created and landing.enabled(BASE, self.headers):
+                landing.capture(self.cookie('lc_visit'), 'registration_completed', {'method': 'github'})
             nxt = self.cookie('lc_next') or ''
             nxt = nxt if re.fullmatch(r'/challenge/[A-Za-z0-9/_.-]{0,80}', nxt) else '/challenge/account'
             return self.redirect(nxt, [cookie, f'lc_oauth=; Path=/challenge/auth; HttpOnly; SameSite=Lax; Max-Age=0{secure}',
@@ -934,9 +937,30 @@ class Handler(BaseHTTPRequestHandler):
             sys.stderr.write(f'error {e!r}\n')
             self.send(500, {'error': 'Server error'})
 
+    def landing_event(self):
+        if not landing.enabled(BASE, self.headers):
+            return self.send(204, '')
+        if self.headers.get('Origin') not in landing.ORIGINS:
+            return self.send(403, {'error': 'Invalid origin'})
+        data = self.json_body(2048)
+        props = landing.properties(data)
+        if props is None:
+            return self.send(400, {'error': 'Invalid landing event'})
+        visit = self.cookie('lc_visit') or ''
+        if not landing.VISIT.fullmatch(visit):
+            # Early clicks can cross the pageview response in flight.
+            visit = data.get('visit')
+            if not isinstance(visit, str) or not landing.VISIT.fullmatch(visit):
+                return self.send(400, {'error': 'Invalid visit'})
+        landing.capture(visit, data['event'], props)
+        return self.send(202, {'ok': True}, extra={
+            'Set-Cookie': f'lc_visit={visit}; Path=/challenge; Secure; HttpOnly; SameSite=Lax; Max-Age=1800'})
+
     def post(self):
         p = urllib.parse.urlsplit(self.path).path
         try:
+            if p == '/challenge/api/visit':
+                return self.landing_event()
             if p.startswith('/challenge/api/work/'):
                 return self.work_post(p)
             if p.startswith('/challenge/admin/'):
@@ -1103,5 +1127,6 @@ if __name__ == '__main__':
     else:
         init_db()
         releases.start(db)
+        landing.start(BASE)
         print(f'listening on 127.0.0.1:{PORT}', flush=True)
         ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()

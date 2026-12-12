@@ -32,8 +32,10 @@ if (term) {
   const label = button.querySelector('span');
   let timer;
   button.addEventListener('click', async () => {
+    const mode = term.querySelector('[aria-selected="true"]').dataset.mode;
     try {
       await navigator.clipboard.writeText(promptText);
+      term.dispatchEvent(new CustomEvent('prompt-copied', {bubbles: true, detail: mode}));
       label.textContent = 'Copied ✓';
       button.classList.add('copied');
       clearTimeout(timer);

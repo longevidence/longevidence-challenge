@@ -7,7 +7,7 @@ HOST=${HOST:?Set HOST to the deployment SSH destination}
 SSH_KEY=${SSH_KEY:?Set SSH_KEY to your deployment key path}
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 -i $SSH_KEY"
 
-FILES='api/server.py api/review_store.py api/review_views.py api/engine.py api/work_types.py api/work_views.py api/admin_views.py api/seed.py api/accounts.py api/account_views.py api/live_views.py api/ratelimit.py api/activity_views.py api/doodles.py api/releases.py'
+FILES='api/server.py api/landing.py api/review_store.py api/review_views.py api/engine.py api/work_types.py api/work_views.py api/admin_views.py api/seed.py api/accounts.py api/account_views.py api/live_views.py api/ratelimit.py api/activity_views.py api/doodles.py api/releases.py'
 python3 -m py_compile $FILES
 $SSH "$HOST" python3 - <<'PYBACKUP'
 import datetime, pathlib, shutil, sqlite3

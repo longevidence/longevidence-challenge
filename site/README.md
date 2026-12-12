@@ -39,11 +39,21 @@
 
 `/challenge/questions/new` (signed-in form) and `POST /challenge/api/questions` (accounts with seeding access) add research questions to a tree; see design doc §6. Give access on the host with `sudo -u lcapi python3 /opt/longevidence-challenge/api/server.py seeder <handle>` (add `--create` for a key-only organization account; it prints the key once). Seed from a file with `LC_API_KEY=... python3 seeds/post-questions.py seeds/roadmap-questions.json`; regenerate that file with `python3 seeds/build-roadmap-questions.py`. Researchers: the portal is `/challenge/researchers`. Make an invite link in the admin area (Researchers section) or with `lc-review invite [--label name] [--uses N]`; whoever opens it picks a name, gets a key and can add questions by form or API. The key signs them back in. Capabilities are open-ended (`gpu`, `model:<name>`, ...) and listed at `/challenge/api/work/types`.
 
+## Landing analytics
+
+Set `LC_POSTHOG_PROJECT_TOKEN` in the service environment file and restart the API to enable US PostHog capture. Without it, or outside the production origins, capture is off. Only the landing page loads the event code in `app.js`. It posts to `/challenge/api/visit` on this site. The Python service sends allowlisted events to PostHog in the background. The queue is in memory and delivery is best effort. No browser SDK, session replay or autocapture is installed.
+
+- Use a PostHog funnel from `$pageview` to `registration_completed` for the overall signup rate. Add `join_clicked` (placement) and `github_signup_clicked` as intermediate steps to measure the direct signup path. The server records completion only after a new GitHub account is committed.
+- Use `$pageview` to `prompt_copied` for successful clipboard writes. Break down by mode (`run` for Local sandbox, `any` for Quickstart, `keep` for Keep going). Manual selection and failed clipboard writes are excluded.
+- Visits use a random 30-minute HttpOnly cookie renewed on landing events. Unique IDs count visits, so returning visitors can count again. Pageviews include device class, referring domain and available UTM source, medium and campaign. Do Not Track and Global Privacy Control disable capture.
+
+Run `node docs/check-landing.mjs` with Playwright for isolated browser checks and `cd api && python3 -m unittest test_landing` for HTTP and OAuth coverage.
+
 ## Original landing page notes
 
 Live: https://longevidence.org/challenge/
 
-Buildless HTML/CSS/JS. Static output lives in `dist/challenge/` and is everything that is served; the domain root redirects to `/challenge/`. There are no runtime packages, third-party font requests or analytics. Submissions go to a small Python standard-library service (`api/server.py`, SQLite) behind the same Caddy route. Fonts are self-hosted woff2: Archivo Expanded (display), Inter (body) and JetBrains Mono (prompt, labels), with OFL licenses in `assets/`.
+Buildless HTML/CSS/JS. Static output lives in `dist/challenge/` and is everything that is served; the domain root redirects to `/challenge/`. There are no runtime packages or third-party font requests. Submissions go to a small Python standard-library service (`api/server.py`, SQLite) behind the same Caddy route. Fonts are self-hosted woff2: Archivo Expanded (display), Inter (body) and JetBrains Mono (prompt, labels), with OFL licenses in `assets/`.
 
 - `/challenge/`: responsive public landing page.
 - `/challenge/join.txt`: one-task agent instructions, with explicit pilot status.

@@ -1,3 +1,40 @@
+// Only the public landing page loads app.js. The server links this visit to a
+// completed GitHub signup with a short-lived HttpOnly cookie.
+function observeLanding() {
+  if (!['https://longevidence.org', 'https://www.longevidence.org'].includes(location.origin)
+      || navigator.doNotTrack === '1' || navigator.globalPrivacyControl || !crypto.randomUUID) return;
+
+  const visit = crypto.randomUUID();
+  const send = (event, details = {}) => {
+    fetch('/challenge/api/visit', {
+      method: 'POST', keepalive: true, referrerPolicy: 'origin',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({event, visit, ...details}),
+    }).catch(() => {});
+  };
+  const pageview = () => {
+    const query = new URLSearchParams(location.search);
+    const props = {device: innerWidth < 600 ? 'Mobile' : innerWidth < 1024 ? 'Tablet' : 'Desktop'};
+    for (const key of ['utm_source', 'utm_medium', 'utm_campaign']) {
+      const value = query.get(key);
+      if (value && value.length <= 80) props[key] = value;
+    }
+    if (document.referrer) props.referrer = new URL(document.referrer).hostname;
+    send('$pageview', props);
+  };
+  if (document.prerendering) document.addEventListener('prerenderingchange', pageview, {once: true});
+  else pageview();
+
+  document.querySelectorAll('a[href="#join"]').forEach(link => {
+    link.addEventListener('click', () => send('join_clicked', {
+      choice: link.closest('header') ? 'header' : link.closest('.hero') ? 'hero' : 'steps',
+    }));
+  });
+  document.querySelector('.gh-btn').addEventListener('click', () => send('github_signup_clicked'));
+  document.addEventListener('prompt-copied', e => send('prompt_copied', {choice: e.detail}));
+}
+observeLanding();
+
 document.documentElement.classList.add('js');
 const reveal = document.querySelectorAll('[data-draw]');
 if ('IntersectionObserver' in window) {
