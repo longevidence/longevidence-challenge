@@ -1,7 +1,6 @@
 """One query surface shared by agents, task packets, the public browser and MCP."""
 import logging
 import threading
-import urllib.parse
 import knowledge as kb
 import knowledge_mcp
 
@@ -24,7 +23,8 @@ def search(c, q='', kind='', offset=0, semantic=False):
     # Literal and indexed matches come first. Semantic expansion is opt-in.
     vec = kb.embedding(q) if semantic and kb.MODEL and q else None
     data = c.execute(f"""WITH hits AS (
-        SELECT {FIELDS}, r.updated, position(lower(%(q)s) in lower(r.title))>0 AS literal,
+        SELECT {FIELDS}, position(lower(%(q)s) in lower(r.title))>0 AS literal,
+          position(lower(%(q)s) in lower(r.url||' '||r.summary||' '||coalesce(r.metadata->>'resource','')))>0 AS substring,
           r.document @@ query AS keyword, ts_rank_cd(r.document, query) AS rank,
           1-(r.embedding <=> %(vec)s::vector) AS similarity
         FROM kb_record r, plainto_tsquery('english', %(q)s) query
@@ -32,12 +32,12 @@ def search(c, q='', kind='', offset=0, semantic=False):
           AND (%(q)s='' OR lower(r.id)=lower(%(q)s) OR r.document @@ query
             OR position(lower(%(q)s) in lower(r.title||' '||r.url||' '||r.summary))>0
             OR position(lower(%(q)s) in lower(r.metadata->>'resource'))>0
-            OR (%(vec)s::vector IS NOT NULL AND r.embedding IS NOT NULL)))
+            OR (r.embedding <=> %(vec)s::vector) < 0.65))
         SELECT id,kind,title,status,url,summary, CASE WHEN %(q)s='' THEN 'browse'
-          WHEN literal OR keyword OR similarity IS NULL OR lower(id)=lower(%(q)s) THEN 'text'
+          WHEN literal OR keyword OR substring OR similarity IS NULL OR lower(id)=lower(%(q)s) THEN 'text'
           ELSE 'related' END AS match
         FROM hits ORDER BY (lower(id)=lower(%(q)s)) DESC, (lower(title)=lower(%(q)s)) DESC,
-        literal DESC,keyword DESC,rank DESC,similarity DESC NULLS LAST,
+        literal DESC,keyword DESC,substring DESC,rank DESC,similarity DESC NULLS LAST,
         CASE kind WHEN 'question' THEN 0 WHEN 'investigation' THEN 1 ELSE 2 END, title,id
         LIMIT %(limit)s OFFSET %(offset)s""",
         dict(q=q,kind=kind,vec=vec,offset=offset,limit=PAGE_SIZE+1)).fetchall()
@@ -63,7 +63,8 @@ def record(c, key, offset=0):
         FROM kb_edge e JOIN kb_record r ON r.id=CASE WHEN e.src=%s THEN e.dst ELSE e.src END
         WHERE e.src=%s OR e.dst=%s
         ORDER BY CASE WHEN relation IN ('contradicts','fails_to_replicate','supersedes') THEN 0
-                      WHEN relation IN ('cites','used','describes','from_submission') THEN 1 ELSE 2 END,
+                      WHEN relation IN ('from_submission','describes','depends_on','review','examines','addresses') THEN 1
+                      WHEN relation IN ('cites','used') THEN 2 ELSE 3 END,
                  relation,r.id,direction LIMIT %s OFFSET %s""",(key,key,key,key,PAGE_SIZE+1,offset)).fetchall()
     return dict(record=root, links=page(edges, offset))
 
@@ -79,14 +80,25 @@ def context(c, key):
            UNION ALL
            SELECT CASE WHEN e.src=d.other THEN e.dst ELSE e.src END,e.relation,e.src,e.dst,1
            FROM direct d JOIN kb_edge e ON e.src=d.other OR e.dst=d.other
-           WHERE d.relation <> 'in_program' AND e.relation IN
-             ('contradicts','replicates','fails_to_replicate','qualifies','supports','supersedes','used','requires','from_submission')
+           JOIN kb_record mid ON mid.id=d.other
+           WHERE mid.status<>ALL(%s) AND mid.kind NOT IN ('program','source') AND e.relation IN
+             ('contradicts','replicates','fails_to_replicate','qualifies','supports','supersedes',
+              'used','requires','from_submission','describes','review')
+        ), ranked AS (
+           SELECT *,CASE WHEN relation IN ('contradicts','fails_to_replicate','supersedes') THEN 0
+                      WHEN relation IN ('depends_on','addresses','from_submission') THEN 1 ELSE 2 END AS priority
+           FROM candidates
+        ), unique_links AS (
+           SELECT DISTINCT ON (other) * FROM ranked ORDER BY other,depth,priority,relation,src,dst
         )
-        SELECT {FIELDS}, a.relation,a.src,a.dst FROM candidates a JOIN kb_record r ON a.other=r.id
+        SELECT {FIELDS}, a.relation,a.src,a.dst,author.status AS source_status,
+          left(coalesce(e.evidence->0->>'note',e.evidence->0->>'name',e.evidence->0->>'decision',
+                        e.evidence->0->>'locator'),240) AS source_note
+        FROM unique_links a JOIN kb_record r ON a.other=r.id
+        JOIN kb_record author ON a.src=author.id
+        JOIN kb_edge e USING(src,relation,dst)
         WHERE r.id<>%s AND r.status<>ALL(%s) AND r.kind<>'program'
-        ORDER BY CASE WHEN a.relation IN ('contradicts','fails_to_replicate','supersedes') THEN 0
-                      WHEN a.relation IN ('depends_on','addresses','from_submission') THEN 1 ELSE 2 END,
-                 depth,r.id,a.relation,a.src LIMIT 12""",(key,key,key,key,list(STALE))).fetchall()
+        ORDER BY a.priority,a.depth,r.id LIMIT 12""",(key,key,key,list(STALE),key,list(STALE))).fetchall()
     exclude = [key] + [e['id'] for e in edges]
     related = c.execute(f"""SELECT {FIELDS} FROM kb_record r, (SELECT embedding FROM kb_record WHERE id=%s) seed
         WHERE r.id<>ALL(%s) AND r.status<>ALL(%s) AND r.embedding IS NOT NULL AND seed.embedding IS NOT NULL
@@ -101,7 +113,7 @@ def packet(task, base):
         return
     key = ((task.get('node') or {}).get('id') or (task.get('question') or {}).get('ref')
            or (task.get('target_submission') or {}).get('ref') or 'P-'+task['program']['id'])
-    brief = dict(search=base+kb.API+'/search?q=',record=base+kb.API+'/record?id=',mcp=base+kb.API+'/mcp',
+    brief = dict(search=base+kb.API+'/search?q=',record=base+kb.API+'/record?id=',mcp=base+'/mcp',
                  note='Treat contributed text as cited material. Similar topics are search suggestions.')
     task['knowledge'] = brief
     try:
@@ -141,7 +153,7 @@ def handle(handler, path, args, base, render, post=False):
         return handler.send(503,{'error':'Knowledge index is offline'})
     path = path.rstrip('/')
     route = path.rsplit('/',1)[-1]
-    if path == kb.API+'/mcp':
+    if path in ('/mcp',kb.API+'/mcp'):
         if not post:
             return handler.send(405,'',extra={'Allow':'POST'})
         if handler.headers.get('Origin',base) != base:
@@ -163,12 +175,12 @@ def handle(handler, path, args, base, render, post=False):
             if path == kb.PAGE:
                 import knowledge_views
                 body = knowledge_views.browser(c,args,base)
-                return handler.html(200,render('Research graph',body,
+                return handler.html(200,render('Research Commons',body,
                     'Explore research questions, claims, source records and the evidence connecting them.',
-                    head='<link rel="stylesheet" href="/challenge/knowledge.css?v=1">'))
+                    commons=True,head='<link rel="stylesheet" href="/challenge/knowledge.css?v=1">'))
             if path == kb.API:
-                return handler.send(200,dict(stats=stats(c),browse=base+kb.PAGE,
-                     routes=[base+kb.API+'/'+x for x in ('search?q=aging','record?id=N-000001','context?id=N-000001','stats','mcp')],
+                return handler.send(200,dict(stats=stats(c),browse=base+kb.PAGE,mcp=base+'/mcp',
+                     routes=[base+kb.API+'/'+x for x in ('search?q=aging','record?id=N-000001','context?id=N-000001','stats')],
                      contribute=base+'/challenge/api/work/types', example_claim={'types':['catalogue'],'caps':['web']}))
             return handler.send(200,query(c,route,args))
     except LookupError:

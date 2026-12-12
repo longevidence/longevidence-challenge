@@ -1,4 +1,4 @@
-"""Send every longevidence.org path outside /challenge to /challenge/ (idempotent; run by deploy-api.sh).
+"""Route Research Commons independently while keeping the Challenge home redirect.
 
 The site blocks are shared with old wiki hostnames (app.longevidence.org, the.longevidence.app, www.longevipedia.net),
 whose fallback still redirects to longevipedia.net. longevidence.org and www.longevidence.org never reach that fallback.
@@ -20,10 +20,18 @@ def update_site(text, address):
     start = text.index('\n' + address)
     end = text.index('\n}', start)
     block = text[start:end]
-    if catch_all in block:
-        return text
-    fallback = block.rindex('\n\thandle {\n') + 1   # the unmatched-host fallback is the last block in the site
-    return text[:start] + block[:fallback] + catch_all + block[fallback:] + text[end:]
+    if catch_all not in block:
+        fallback = block.rindex('\n\thandle {\n') + 1
+        block = block[:fallback] + catch_all + block[fallback:]
+    routes = Path(__file__).with_name('commons-routes.txt').read_text()
+    if address.startswith('http://'):
+        routes = routes.split('\thandle @researchCommons')[0] + (
+            '\thandle @researchCommons {\n\t\tredir https://longevidence.org{uri} 308\n\t}\n')
+    if routes not in block:
+        if '@researchCommons' in block or block.count('\t@longevidenceRoot {') != 1:
+            raise SystemExit('Inspect existing Commons routes before updating')
+        block = block.replace('\t@longevidenceRoot {', routes + '\t@longevidenceRoot {', 1)
+    return text[:start] + block + text[end:]
 
 
 new = update_site(text, 'longevidence.org:443, www.longevidence.org:443')

@@ -102,6 +102,20 @@ class Engine(unittest.TestCase):
             return c.execute("SELECT * FROM nodes WHERE kind='hypothesis' ORDER BY id DESC LIMIT 1").fetchone()
 
     # ---- tests ----
+    def test_commons_compatibility_and_offline(self):
+        from unittest.mock import patch
+        import knowledge
+        for path, target in [('/challenge/knowledge?id=W-000018','/knowledge?id=W-000018'),
+                             ('/challenge/api/kb/search?q=gait%20speed','/api/kb/search?q=gait%20speed'),
+                             ('/commons','/knowledge')]:
+            code,_,headers = self.req(path)
+            self.assertEqual((code,headers['Location']),(308,target))
+        with patch.object(knowledge, 'DSN',None):
+            self.assertEqual(self.req('/knowledge')[0],503)
+            self.assertEqual(self.req('/api/kb')[0],503)
+            self.assertEqual(self.req('/mcp',{})[0],503)
+            self.assertEqual(self.claim('offline',['hypothesize'])[0],201)
+
     def test_catalogue_claims(self):
         import knowledge
         with server.db() as c:

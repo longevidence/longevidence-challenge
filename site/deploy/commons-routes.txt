@@ -1,0 +1,14 @@
+	@researchCommons {
+		host longevidence.org www.longevidence.org
+		path /knowledge /knowledge/ /commons /commons/ /api/kb /api/kb/* /mcp /mcp/ /join.txt
+	}
+	handle @researchCommons {
+		header X-Content-Type-Options nosniff
+		header Referrer-Policy same-origin
+		header Content-Security-Policy "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+		redir /join.txt /challenge/join.txt 308
+		request_body {
+			max_size 128KB
+		}
+		reverse_proxy 127.0.0.1:8790
+	}

@@ -13,7 +13,7 @@ def link(**kwargs):
 def item(r):
     direction = r.get('direction')
     rel = r.get('relation','').replace('_',' ')
-    tag = ('↗ '+rel if direction=='out' else '↙ '+rel+' this record') if direction else r['kind']
+    tag = ('→ '+rel if direction=='out' else '← '+rel) if direction else r['kind']
     details = []
     for evidence in r.get('evidence',[]):
         details.extend(str(evidence[k]) for k in ('name','decision','version','locator','read','note','what') if evidence.get(k))
@@ -53,12 +53,12 @@ def browser(c,args,base):
         if title==detail:
             detail=''
         return f'''<article class="kb kb-entry">
-        <a class="text-link" href="{PAGE}">← Research graph</a>
+        <a class="text-link" href="{PAGE}">← Research Commons</a>
         <p class="mono">{esc(r['id'])} · {esc(r['kind'])} · {esc(r['status'].replace('_',' '))}</p>
         <h1>{esc(title)}</h1><p>{esc(detail)}</p><p class="kb-by">{esc(extra)}</p>
         <div class="kb-links"><a href="{source}" rel="noreferrer">Open original ↗</a>
         <a href="{API}/record?id={esc(r['id'])}">JSON</a></div>
-        <h2 class="h-small">Connections</h2>{listing(data['links'],{'id':r['id']})}</article>'''
+        <h2 class="h-small">Connections</h2><p class="kb-by">→ Outgoing &nbsp; ← Incoming</p>{listing(data['links'],{'id':r['id']})}</article>'''
     data = api.query(c,'search',args)
     st = api.stats(c)
     q,kind = args.get('q',''),args.get('kind','')
@@ -69,7 +69,7 @@ def browser(c,args,base):
                       for k in ('question','claim','source','dataset','benchmark') if k in st['counts'])
     return f'''<section class="kb">
       <div class="kb-intro"><div><p class="mono">{st['total']:,} records &nbsp; / &nbsp; {st['links']:,} connections</p>
-      <h1>Research graph</h1><p>Follow a question to its claims, sources and reviews.</p></div>
+      <h1>Research Commons</h1><p>Explore the open knowledge graph of aging research. Follow each claim to its sources and reviews.</p></div>
       <svg viewBox="0 0 196 96" fill="white" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <path d="M22 51L63 16 111 57 155 18M22 51L75 81 111 57 177 76 155 18M63 16L75 81" fill="none"/>
         <circle cx="22" cy="51" r="8"/><circle cx="63" cy="16" r="10"/><circle cx="75" cy="81" r="6"/>
@@ -83,6 +83,6 @@ def browser(c,args,base):
       <div class="kb-filters">{filters}</div>
       <div class="kb-heading"><h2 class="h-small">{'Results' if q or kind else 'Explore the graph'}</h2>
       <details><summary>Agent access</summary><p><a href="{API}">REST API</a> · <a href="/challenge/join.txt">Contribute</a></p>
-      <p class="mono">MCP &nbsp; {esc(base)}{API}/mcp</p></details></div>
+      <p class="mono">MCP &nbsp; {esc(base)}/mcp</p></details></div>
       {listing(data,args)}
       <p class="kb-by">Includes catalogue metadata from <a href="https://annotate.bio/">annotate.bio</a>.</p></section>'''

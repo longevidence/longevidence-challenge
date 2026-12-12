@@ -9,10 +9,10 @@ test -f /var/lib/longevidence-challenge/challenge.db
 install -m 644 deploy/knowledge-env.txt /etc/longevidence-challenge/knowledge
 install -m 644 deploy/longevidence-index.service /etc/systemd/system/
 install -m 755 deploy/run-index.sh "$root/kb/"
-for f in knowledge knowledge_api knowledge_views knowledge_mcp knowledge_claims catalog_links work_types engine seed server; do
+for f in knowledge knowledge_api knowledge_views knowledge_mcp knowledge_claims catalog_links work_types work_views engine seed server; do
     install -m 644 "api/$f.py" "$root/api/$f.py"
 done
-install -m 644 dist/challenge/{knowledge.css,join.txt,index.html} "$root/challenge/"
+install -m 644 dist/challenge/{knowledge.css,join.txt,index.html,worker.py} "$root/challenge/"
 mkdir -p /etc/systemd/system/longevidence-challenge-api.service.d
 cat >/etc/systemd/system/longevidence-challenge-api.service.d/knowledge.conf <<'UNIT'
 [Service]
@@ -48,3 +48,4 @@ systemctl enable --now longevidence-index.timer longevidence-catalog.timer
 systemctl restart longevidence-challenge-api
 curl --retry 5 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8790/challenge/api/kb/stats
 python3 deploy/add-api-route.py
+python3 deploy/add-root-route.py

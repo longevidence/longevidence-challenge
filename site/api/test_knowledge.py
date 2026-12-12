@@ -68,3 +68,25 @@ class Index(unittest.TestCase):
         self.assertEqual(call('tools/call',name='search_knowledge',arguments={'offset':True})['error']['code'],-32602)
         data = call('tools/call',name='get_record',arguments={'id':'W-000001'})
         self.assertEqual(json.loads(data['result']['content'][0]['text']),['record',{'id':'W-000001'}])
+
+    def test_graph_unavailable_claim_still_gets_search_links(self):
+        from unittest.mock import patch
+        import knowledge_api as api
+        packet = {'program':{'id':'aging'}}
+        with patch.object(kb,'DSN','offline'), patch.object(kb,'connect',side_effect=OSError), self.assertLogs(level='ERROR'):
+            api.packet(packet,'https://example.org')
+        self.assertIn('search',packet['knowledge'])
+
+    def test_internal_links_point_to_records(self):
+        g = kb.Graph()
+        g.citation('N-000311','cites',{'url':'https://longevidence.org/challenge/w/21'})
+        self.assertIn(('N-000311','cites','W-000021'),g.edges)
+
+    def test_agent_materials_share_routes(self):
+        from pathlib import Path
+        root = Path(__file__).parent.parent/'dist'/'challenge'
+        for file in ('join.txt','worker.py'):
+            text = (root/file).read_text()
+            for item in (kb.PAGE,kb.API+'/search','/mcp','task.knowledge','catalogue','similar_topics'):
+                self.assertIn(item,text)
+            self.assertNotIn('/challenge/api/kb',text)

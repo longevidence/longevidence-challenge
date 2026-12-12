@@ -4,14 +4,15 @@ import knowledge_claims
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import threading
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-API = '/challenge/api/kb'
-PAGE = '/challenge/knowledge'
+API = '/api/kb'
+PAGE = '/knowledge'
 MODEL = os.environ.get('LC_KB_MODEL')
 DSN = os.environ.get('LC_KB')
 _lock = threading.Lock()
@@ -106,6 +107,11 @@ class Graph:
         url = url_key(item.get('url'))
         if not url:
             return
+        internal = re.fullmatch(r'https://longevidence[.]org/challenge/([nw])/(\d{1,9})/?',url)
+        if internal:
+            key = ref(internal[1].upper(),int(internal[2]))
+            self.link(src,relation,key,item)
+            return key
         key = catalog_links.resource_id(url)
         identifier = catalog_links.identifier(url)
         # User descriptions and version information belong to the citation, never the canonical source.
@@ -176,7 +182,7 @@ class Graph:
             self.claims(s,r,key,base)
             self.link(key, 'in_program', 'P-'+s['program_id'])
             self.link(key, 'addresses', ref('N', s['question_id']))
-            self.link(key, 'examines', ref('N', s['node_id']))
+            self.link(key, 'examines', ref('N', s['node_id']), dict(decision=r.get('verdict') or r.get('outcome')))
             self.link(key, s['type'], ref('W', s['target_submission']),
                       dict(decision=r.get('verdict') or r.get('outcome') or r.get('conclusion')))
             self.link(key, 'revises', ref('N',r.get('revises')))

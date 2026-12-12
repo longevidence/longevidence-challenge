@@ -26,6 +26,7 @@ $SSH "$HOST" 'id lcapi >/dev/null 2>&1 || useradd --system --no-create-home --sh
 rsync -rlpt -e "$SSH" $FILES api/seed_investigations.json "$HOST:/opt/longevidence-challenge/api/"
 rsync -rlpt -e "$SSH" deploy/longevidence-challenge-api.service "$HOST:/etc/systemd/system/longevidence-challenge-api.service"
 rsync -rlpt -e "$SSH" deploy/add-api-route.py "$HOST:/root/add-challenge-api-route.py"
+rsync -rlpt -e "$SSH" deploy/commons-routes.txt "$HOST:/root/"
 rsync -rlpt -e "$SSH" deploy/add-root-route.py "$HOST:/root/add-challenge-root-route.py"
 $SSH "$HOST" 'set -e
 cat > /usr/local/bin/lc-review <<EOF

@@ -1,6 +1,6 @@
 .kb{padding:clamp(32px,5vw,68px) 0;overflow-wrap:anywhere}
 .kb-intro,.kb-heading,.kb-pages,.kb-links,.kb-filters{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
-.kb-intro svg{width:19%;margin-right:3%}
+.kb-intro>div{flex:1;min-width:0}.kb-intro p:last-child{max-width:60ch}.kb-intro svg{width:17%;margin-right:2%}
 .kb-intro .mono,.kb-entry .mono{color:var(--muted)}
 .kb h1{font:900 clamp(32px,5vw,56px)/1.08 var(--display);letter-spacing:-.04em;margin:12px 0}
 .kb-search{display:grid;grid-template-columns:1fr auto auto;gap:10px;margin:32px 0 18px}

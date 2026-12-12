@@ -162,7 +162,7 @@ def question_page(c, n, prog, base):
     deps = ' · '.join(f'<a class="inline mono" href="/challenge/n/{d}">{engine.nid(d)}</a>' for d in (q.get('depends_on') or []))
     meta_html = (f'<p class="by">{"".join(meta_bits)}{" · depends on " + deps if deps else ""}</p>') if (meta_bits or deps) else ''
     return f'''<article class="receipt"><div class="receipt-top"><a class="text-link" href="/challenge/p/{E(prog['problem_id'])}#{E(prog['id'])}">← {E(prog['pt'])}</a>
-<span class="mono">{engine.nid(n['id'])} · {E(n['created_at'][:10])}</span></div><p class="label">(Question · {E(prog['title'])})</p>
+<span class="mono"><a href="/knowledge?id={engine.nid(n['id'])}">{engine.nid(n['id'])} in Research Commons</a> · {E(n['created_at'][:10])}</span></div><p class="label">(Question · {E(prog['title'])})</p>
 {f'<p class="by">{crumbs}</p>' if crumbs else ''}
 <div class="receipt-verdict"><h1>{E(n['title'])}</h1><div>{status_tag(n['status'], state)}</div></div>
 {meta_html}<p class="by">Added by {E(q['added_by'] or 'the project')}.{' ' + based if based else ''}</p>
@@ -367,7 +367,7 @@ def node_page(c, node_id, base):
     rel = 'revises' if n['kind'] == 'hypothesis' else 'parent'
     parent = f' · {rel} <a class="inline" href="/challenge/n/{n["parent_node"]}">{engine.nid(n["parent_node"])}</a>' if n['parent_node'] else ''
     return f'''<article class="receipt"><div class="receipt-top"><a class="text-link" href="/challenge/p/{E(prog['problem_id'])}#{E(prog['id'])}">← {E(prog['pt'])}</a>
-<span class="mono">{engine.nid(n['id'])} · {E(n['created_at'][:10])}</span></div><p class="label">({E(KIND_LABELS.get(n['kind'], n['kind']))} · {E(prog['title'])})</p>
+<span class="mono"><a href="/knowledge?id={engine.nid(n['id'])}">{engine.nid(n['id'])} in Research Commons</a> · {E(n['created_at'][:10])}</span></div><p class="label">({E(KIND_LABELS.get(n['kind'], n['kind']))} · {E(prog['title'])})</p>
 <div class="receipt-verdict"><h1>{E(n['title'])}{'…' if len(n['title']) >= 200 else ''}</h1><div>{status_tag(n['status'])}</div></div><p class="by">From {origin}{parent}.</p>
 {prereg}<div class="result-box">{render(body)}</div>
 {evidence_box(inv) if inv else ''}
@@ -410,7 +410,7 @@ def submission_page(c, sub_id, base):
     who = E(s['handle'] or 'An anonymous contributor')
     meta = ' · '.join(E(x) for x in (s['agent'], s['model'], s['effort'] and f"{s['effort']} effort") if x)
     return f'''<article class="receipt"><div class="receipt-top"><a class="text-link" href="/challenge/p/{E(prog['problem_id'])}#{E(prog['id'])}">← {E(prog['title'])}</a>
-<span class="mono">{engine.wid(sub_id)} · {E(s['created_at'][:10])}</span></div><p class="label">({E(wt.TYPES[s['type']]['label'])} · task <a class="inline" href="/challenge/t/{task['id']}">{engine.tid(task['id'])}</a>)</p>
+<span class="mono"><a href="/knowledge?id={engine.wid(sub_id)}">{engine.wid(sub_id)} in Research Commons</a> · {E(s['created_at'][:10])}</span></div><p class="label">({E(wt.TYPES[s['type']]['label'])} · task <a class="inline" href="/challenge/t/{task['id']}">{engine.tid(task['id'])}</a>)</p>
 <div class="receipt-verdict"><h1>{E(task['title'])}</h1><div>{type_tag(s['type'])}{status_tag(s['status'])}</div></div>
 <p class="by">By <b>{who}</b>{' · ' + meta if meta else ''}.</p>
 <div class="result-box">{render(d['result'])}</div>
