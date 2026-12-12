@@ -51,7 +51,7 @@ h2[data-draw]::after{content:"";display:block;width:132px;height:14px;margin:14p
 
 /* terminal: the only dark element */
 .term{position:relative;width:100%;max-width:var(--col);margin-top:40px;text-align:left;background:var(--ink);color:#e9e8e1;border-radius:16px;box-shadow:0 30px 60px -30px rgba(20,20,20,.55)}
-.term::before{content:"";position:absolute;inset:-28px max(-36px,-4vw);z-index:-1;border-radius:40px;background:radial-gradient(60% 60% at 70% 40%,rgba(98,229,138,.32),transparent 70%),radial-gradient(50% 50% at 20% 80%,rgba(98,229,138,.18),transparent 70%);filter:blur(6px)}
+.term::before{content:"";position:absolute;inset:-28px max(-36px,-4vw,calc(50% - 50vw));z-index:-1;border-radius:40px;background:radial-gradient(60% 60% at 70% 40%,rgba(98,229,138,.32),transparent 70%),radial-gradient(50% 50% at 20% 80%,rgba(98,229,138,.18),transparent 70%);filter:blur(6px)}
 .term-bar{display:flex;align-items:center;gap:12px;padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.09)}
 .dots{display:flex;gap:6px}.dots i{width:9px;height:9px;border-radius:50%;background:#3a3a37}
 .tabs{display:flex;gap:4px}
