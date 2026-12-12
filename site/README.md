@@ -75,7 +75,7 @@ The worker checks active runs every 30 seconds. Crossing the pacing threshold le
 
 ## Landing analytics
 
-Set `LC_POSTHOG_PROJECT_TOKEN` in the service environment file and restart the API to enable US PostHog capture. Without it, or outside the production origins, capture is off. Only the landing page loads the event code in `app.js`. It posts to `/challenge/api/visit` on this site. The Python service sends allowlisted events to PostHog in the background. The queue is in memory and delivery is best effort. No browser SDK, session replay or autocapture is installed.
+Set `LC_POSTHOG_PROJECT_TOKEN` in the service environment file and restart the API to enable US PostHog capture. Without it, or outside the production origins, capture is off. Successful HTML document requests count on the server. Caddy proxies the five static HTML pages to the API with a static fallback. Assets, redirects, prefetches, bots, API data and admin pages are excluded. The browser only posts landing actions and completed in-page Commons navigations to `/challenge/api/visit`. Search text, private invite tokens, cookies and raw URLs are excluded from analytics. The Python service sends allowlisted events to PostHog in the background. The queue is in memory and delivery is best effort. No browser SDK, session replay or autocapture is installed.
 
 ### Compare outreach links
 
@@ -86,7 +86,7 @@ For custom labels, use a link like `https://longevidence.org/?utm_source=telegra
 - The landing page uses `utm_source`, `utm_campaign`, `utm_content` and optional `utm_medium`. Without a source it recognizes X, Instagram and Telegram from common referral hosts. Other external referrals count as `other`. Missing or internal referrals count as `direct`.
 - Compare **total events** in PostHog, grouped by the link labels. Count `$pageview`, `join_clicked`, `github_signup_clicked`, `prompt_copied` and `registration_completed`. Copy modes are `run` (Local sandbox), `any` (Quickstart) and `keep` (Keep going). Reloads count again. A forwarded link credits its original label.
 - Signup links carry these labels into GitHub sign-in directly or through Account. The server associates them with the existing OAuth state in memory for up to 10 minutes and credits only newly created accounts. A restart during sign-in can lose attribution. A later untagged return gets no credit for an earlier link.
-- No analytics cookie or browser storage. Analytics requests omit credentials. The server generates a fresh event identity for every action and a one-use UUIDv7 session ID only for each `$pageview`. PostHog Web Analytics counts each landing page load as one visit, including reloads. Clicks and registrations never start additional sessions. Unique visitor counts, bounce rates, session durations and person funnels are unsuitable for this setup. Do Not Track and Global Privacy Control disable capture.
+- No analytics cookie or browser storage. Analytics requests omit credentials. The server generates a fresh event identity for every action and a one-use UUIDv7 session ID only for each `$pageview`. Each page load counts as one visit, including reloads. Commons tabs report distinct paths under `/knowledge/`. Clicks and registrations never start additional sessions. Unique visitor counts, bounce rates, session durations and person funnels are unsuitable for this setup. Do Not Track and Global Privacy Control disable capture.
 
 Compare signups per 100 landing page views in the PostHog SQL editor.
 
@@ -100,6 +100,7 @@ SELECT properties.utm_source AS channel,
        round(100.0*signups/nullIf(views,0),2) AS signup_pct
 FROM events
 WHERE timestamp >= now() - INTERVAL 30 DAY
+  AND properties.$pathname = '/challenge/'
   AND properties.utm_source IS NOT NULL
   AND properties.utm_source != 'deployment_check'
 GROUP BY channel,campaign,placement

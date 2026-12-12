@@ -41,9 +41,48 @@ map_new = new
 new = map_new.replace('/challenge/map/\n', '/challenge/map/ /challenge/knowledge /challenge/knowledge/\n')
 knowledge_new = new
 new = knowledge_new.replace('/challenge/knowledge/\n', '/challenge/knowledge/ /challenge/sources /challenge/sources/\n')
+# Route just HTML documents through the page counter. Keep static files
+# available during an API restart, without changing unrelated host fallbacks.
+sources_new = new
+documents = ' '.join('/challenge/' + folder + suffix
+                     for folder in ('', 'about/', 'how/', 'process/', 'research/')
+                     for suffix in ('', 'index.html'))
+new = new.replace('\t\tfile_server', f"""\t\t@lcPages {{
+\t\t\tmethod GET
+\t\t\tpath {documents}
+\t\t}}
+\t\treverse_proxy @lcPages 127.0.0.1:8790 {{
+\t\t\ttransport http {{
+\t\t\t\tresponse_header_timeout 2s
+\t\t\t}}
+\t\t\t@unavailable status 429 5xx
+\t\t\thandle_response @unavailable {{
+\t\t\t\tfile_server
+\t\t\t}}
+\t\t}}
+\t\tfile_server""")
+new += f"""
+\thandle_errors 502 503 504 {{
+\t\t@lcFallback {{
+\t\t\thost longevidence.org www.longevidence.org
+\t\t\tpath {documents}
+\t\t}}
+\t\thandle @lcFallback {{
+\t\t\troot * /opt/longevidence-challenge
+\t\t\theader X-Content-Type-Options nosniff
+\t\t\theader Referrer-Policy same-origin
+\t\t\theader {policy.replace("connect-src 'none'", "connect-src 'self'")}
+\t\t\tfile_server {{
+\t\t\t\tstatus 200
+\t\t\t}}
+\t\t}}
+\t\trespond "{{err.status_text}}" {{err.status_code}}
+\t}}"""
 if new in text:
     print('API route already present; no config change.'); raise SystemExit(0)
-if knowledge_new in text:
+if sources_new in text:
+    old = sources_new
+elif knowledge_new in text:
     old = knowledge_new
 elif map_new in text:
     old = map_new

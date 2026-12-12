@@ -48,10 +48,6 @@ function observeLanding() {
   document.querySelectorAll('a[href="/challenge/auth/github"], a[href="/challenge/account"]').forEach(link => {
     link.setAttribute('href', link.pathname + '?' + new URLSearchParams(tags));
   });
-  const pageview = () => send('$pageview');
-  if (document.prerendering) document.addEventListener('prerenderingchange', pageview, {once: true});
-  else pageview();
-
   document.querySelectorAll('a[href="#join"]').forEach(link => {
     link.addEventListener('click', () => send('join_clicked', {
       choice: link.closest('header') ? 'header' : link.closest('.hero') ? 'hero' : 'steps',

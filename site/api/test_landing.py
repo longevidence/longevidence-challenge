@@ -37,12 +37,52 @@ class Landing(test_accounts.Fixture):
             with error:
                 return error.code, error.headers
 
+    def page(self, path, headers=None, method='GET'):
+        request = urllib.request.Request(self.base + path, method=method, headers={
+            'Accept': 'text/html', 'Sec-Fetch-Dest': 'document', **(headers or {})})
+        with urllib.request.urlopen(request) as r:
+            r.read()
+            return r.status, r.headers
+
+    def test_documents_and_clicks_are_counted_once(self):
+        for path in ['/challenge/', '/challenge/how/', '/challenge/about/', '/challenge/process/',
+                     '/challenge/research/', '/challenge/problems', '/challenge/account']:
+            self.assertEqual(self.page(path)[0], 200)
+            event = self.events.get(timeout=1)
+            self.assertEqual(event['event'], '$pageview')
+            self.assertEqual(event['properties']['$pathname'], path)
+            self.assertEqual(event['properties']['$current_url'], server.BASE + path)
+        self.assertEqual(self.send('$pageview')[0], 204)  # pre-deploy browser tab
+        self.assertEqual(self.send('join_clicked', choice='hero')[0], 202)
+        self.assertEqual(self.events.get(timeout=1)['event'], 'join_clicked')
+        self.assertTrue(self.events.empty())
+
+    def test_no_background_or_private_traffic(self):
+        for h in [{'Sec-Fetch-Dest':'empty'}, {'User-Agent':'Twitterbot/1.0'}, {'Sec-Purpose':'prefetch'},
+                  {'DNT':'1'}, {'Sec-GPC':'1'}, {'User-Agent':'TelegramBot (like TwitterBot)'}]:
+            self.page('/challenge/', h)
+        self.page('/challenge/', method='HEAD')
+        self.page('/challenge/api/health')
+        self.page('/challenge/admin/live')
+        self.assertTrue(self.events.empty())
+        self.page('/challenge/?s=t2&token=secret', {'Referer': 'https://t.co/secret'})
+        props = self.events.get(timeout=1)['properties']
+        self.assertEqual((props['utm_source'], props['utm_content']), ('telegram', 't2'))
+        self.assertNotIn('secret', str(props))
+        self.assertEqual(landing.page_path('/challenge/invite/secret', {}), '/challenge/invite')
+        self.assertEqual(landing.page_path('/knowledge', {'q':'secret'}), '/knowledge/search')
+        self.assertEqual(landing.page_path('/knowledge', {'view':'map'}), '/knowledge/map')
+        self.assertEqual(landing.page_path('/knowledge', {'id':'secret'}), '/knowledge/record')
+        self.assertEqual(self.send('commons_view', choice='roadmap')[0], 202)
+        self.assertEqual(self.events.get(timeout=1)['properties']['$pathname'], '/knowledge/roadmap')
+        self.assertEqual(self.send('commons_view', choice='secret')[0], 400)
+
     def test_web_analytics_session_per_pageview(self):
         for _ in range(2):
-            status, headers = self.send(utm_source='x', **{'$session_id': self.visit})
-            self.assertEqual(status, 202)
+            status, headers = self.page('/challenge/?utm_source=x&$session_id=' + self.visit)
+            self.assertEqual(status, 200)
             self.assertNotIn('Set-Cookie', headers)
-        views = [self.events.get_nowait() for _ in range(2)]
+        views = [self.events.get(timeout=1) for _ in range(2)]
         sessions = set()
         for view in views:
             props = view['properties']
@@ -57,9 +97,9 @@ class Landing(test_accounts.Fixture):
 
     def test_campaign_actions_and_registration(self):
         tags = dict(utm_source='telegram', utm_medium='social', utm_campaign='launch', utm_content='group-a')
-        status, headers = self.send(headers={'Cookie': f'lc_visit={self.visit}'}, **tags,
-                                    referrer='example.com', token='secret', url='?code=secret')
-        self.assertEqual(status, 202)
+        status, headers = self.page('/challenge/?' + urllib.parse.urlencode(tags) + '&token=secret',
+                                    {'Cookie': f'lc_visit={self.visit}', 'Referer': 'https://example.com/secret'})
+        self.assertEqual(status, 200)
         self.assertNotIn('Set-Cookie', headers)
         self.assertEqual(self.send('prompt_copied', choice='run', **tags)[0], 202)
         query = urllib.parse.urlencode(tags)
@@ -98,7 +138,7 @@ class Landing(test_accounts.Fixture):
         self.assertTrue(self.events.empty())
 
     def test_campaign_validation(self):
-        self.assertEqual(self.send(utm_source='https://private', utm_medium='lck_secret',
+        self.assertEqual(self.send('prompt_copied', choice='any', utm_source='https://private', utm_medium='lck_secret',
                                    utm_campaign=['invalid'], utm_content='me@example.com')[0], 202)
         self.assertEqual(landing.campaign(self.events.get_nowait()['properties']), {'utm_source': 'direct'})
         with patch('landing.time.monotonic', side_effect=[0, 1, 2, 601]):
@@ -115,7 +155,7 @@ class Landing(test_accounts.Fixture):
 
     def test_disabled(self):
         for header in ['DNT', 'Sec-GPC']:
-            self.assertEqual(self.send(headers={header: '1'})[0], 204)
+            self.assertEqual(self.send('github_signup_clicked', headers={header: '1'})[0], 204)
         with patch.object(landing, 'TOKEN', None):
             self.assertEqual(self.send()[0], 204)
         with patch.object(server, 'BASE', self.base):

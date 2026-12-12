@@ -8361,7 +8361,7 @@
   },
   {
     "file": "site/README.md",
-    "sha256": "4a5eebd579e7dfe1996cc4079cd65ccbf505c52a293bb5a9f02d57a9a6c5c246"
+    "sha256": "d87a31735770ab5b96167749319390899263ddaaa800f811c044bf9e3a09f266"
   },
   {
     "file": "site/api/account_views.py",
@@ -8409,7 +8409,7 @@
   },
   {
     "file": "site/api/knowledge_api.py",
-    "sha256": "e387d9c9ff55bf5fa197164f86947558f55e91fbc3f76eecfc41a96b73e7b013"
+    "sha256": "ca51c0bbaf531f5b327c532835e8302ffcad0fe7b6428bc33a809a5ccec5dac9"
   },
   {
     "file": "site/api/knowledge_claims.py",
@@ -8425,7 +8425,7 @@
   },
   {
     "file": "site/api/landing.py",
-    "sha256": "dd1a75d4ffe00afeb063b784115300fd1fea4ddd10ba27546442fb64f1549424"
+    "sha256": "e2ceed05fcefb6b9e11ed219e37cbc04f5dbc743a70d4474c5f68445abd49a9b"
   },
   {
     "file": "site/api/live_views.py",
@@ -8457,7 +8457,7 @@
   },
   {
     "file": "site/api/server.py",
-    "sha256": "fc6efbf9cb44d56e50ac35e5edc654fd22e2b2b30286d424c774a226a8a35666"
+    "sha256": "acef9847cd5ae6b23a73c55dac4182b47f9acf9c0557cf518b31df1db6da09d0"
   },
   {
     "file": "site/api/sources_seed.py",
@@ -8485,7 +8485,7 @@
   },
   {
     "file": "site/api/test_landing.py",
-    "sha256": "a8095be4d02f64103109ec2f8563d992f597dba8e147995516529064065d6883"
+    "sha256": "f3bbffb3c863c67b3f03e45aef1e37afa002b271645963da67a1e8ce3c9264bc"
   },
   {
     "file": "site/api/test_launcher.py",
@@ -8513,7 +8513,7 @@
   },
   {
     "file": "site/deploy/add-api-route.py",
-    "sha256": "2ef8616c15447dee4491a182f9939329162c7e8b649f52d2925049f8f5457563"
+    "sha256": "a05b8a3bc484723a78a057aa5ebb7c1f4d893190bafab59dc1c8eb9e7617ea2f"
   },
   {
     "file": "site/deploy/add-caddy-route.py",
@@ -8573,7 +8573,7 @@
   },
   {
     "file": "site/dist/challenge/app.js",
-    "sha256": "439fa3479eb6a460a56c4941f2a3da858fbcf8a5557be47c2798386744033422"
+    "sha256": "979b35b6263f3081e9fac2814392db5242d60b1f12ad6ebfe18482227a526a6d"
   },
   {
     "file": "site/dist/challenge/assets/apple-touch-icon.png",
@@ -8685,7 +8685,7 @@
   },
   {
     "file": "site/dist/challenge/index.html",
-    "sha256": "2c6936bb9cccd9b58eee1a8fca954ffaf20812322223760f1b7f7702c3727ebb"
+    "sha256": "204480b7b5313c02c2e928d0e5b769523a2d3d7d341351a1a08fdf09996b470e"
   },
   {
     "file": "site/dist/challenge/join.txt",
@@ -8697,7 +8697,7 @@
   },
   {
     "file": "site/dist/challenge/knowledge.js",
-    "sha256": "42d7716ee8fc7989af087e3bea60e25ca5672596ae8604c7bb7dabb40a16f60e"
+    "sha256": "caddc13f862c42b9e0f71f4eab54df366f7fcabb4d646019b0dcac6f999b6258"
   },
   {
     "file": "site/dist/challenge/map.css",
@@ -8713,7 +8713,7 @@
   },
   {
     "file": "site/dist/challenge/process/index.html",
-    "sha256": "3bd5e07fb4d30c1a8a1da8765c58168a5927b08717ff1537519fb3dacc898c52"
+    "sha256": "e19500e713aaa10c89c7b24e7bdf29cc7300e8fe972d20be6391c361be39f146"
   },
   {
     "file": "site/dist/challenge/research/index.html",
@@ -8769,7 +8769,7 @@
   },
   {
     "file": "site/docs/check-landing.mjs",
-    "sha256": "bf5570adf6b7a213bc0cb6d7aec46c9b73ff1f208676093b242f8336a35ecec5"
+    "sha256": "33a39291ddae25e98de9c89cd1234911b2d7afba4c162d9b8d1bf67c50416833"
   },
   {
     "file": "site/docs/check-map.mjs",

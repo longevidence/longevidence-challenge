@@ -319,7 +319,7 @@ def handle(handler, path, args, base, render, post=False):
                     return send_view(handler,body,True)
                 return send_view(handler,render('Research Commons',f'<div id="commons">{body}</div>',
                     'Explore the roadmap for preventing disease and reversing aging. Follow questions to their data, tests and results.',
-                    commons=True,head='<link rel="stylesheet" href="/challenge/knowledge.css?v=20261212road1"><script defer src="/challenge/knowledge.js?v=20261212road2"></script>'),False)
+                    commons=True,head='<link rel="stylesheet" href="/challenge/knowledge.css?v=20261212road1"><script defer src="/challenge/knowledge.js?v=20261212views"></script>'),False)
             if path == kb.API:
                 return handler.send(200,dict(stats=stats(c),browse=base+kb.PAGE,mcp=base+'/mcp',
                      routes=[base+kb.API+'/'+x for x in ('search?q=aging','record?id=N-000001','context?id=N-000001','stats','graph','sources')],

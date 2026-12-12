@@ -27,13 +27,11 @@ try {
     return route.fulfill({path, headers: {'Content-Security-Policy': "default-src 'self'; connect-src 'self'; img-src 'self' data:"}});
   });
   for (const [code, source] of [['x', 'x'], ['i', 'instagram'], ['t', 'telegram'], ['t12', 'telegram']]) {
-    const sent = page.waitForResponse(origin + '/challenge/api/visit');
     await page.goto(origin + '/challenge/?s=' + code, {referer: 'https://other.example/'});
-    await sent;
     assert.equal(page.url(), origin + '/challenge/');
     const expected = {utm_source: source};
     if (code === 't12') expected.utm_content = code;
-    assert.deepEqual(events.pop(), {event: '$pageview', ...expected});
+    assert.equal(events.length, 0);
     assert.equal(await page.locator('.gh-btn').getAttribute('href'),
       '/challenge/auth/github?' + new URLSearchParams(expected));
   }
@@ -64,10 +62,8 @@ try {
     ['https://t.co/private', 'x'], ['https://l.instagram.com/private', 'instagram'],
     ['https://web.telegram.org/private', 'telegram'], ['https://notx.com/private', 'other'], [undefined, 'direct'],
   ]) {
-    const sent = page.waitForResponse(origin + '/challenge/api/visit');
     await page.goto(origin + '/challenge/', {referer: referrer});
-    await sent;
-    assert.deepEqual(events.pop(), {event: '$pageview', utm_source: source});
+    assert.equal(await page.locator('.gh-btn').getAttribute('href'), '/challenge/auth/github?utm_source=' + source);
   }
   await page.context().addCookies([{name:'lc_in', value:'1', url:origin}]);
   await page.setViewportSize({width:390,height:844});
@@ -80,12 +76,12 @@ try {
   assert.equal(await header.locator('.join-btn').getAttribute('href'), '/challenge/account');
   assert.deepEqual(errors, []);
   assert.deepEqual(events.map(e => e.event), [
-    '$pageview', 'join_clicked', 'prompt_copied', 'prompt_copied', 'prompt_copied', 'github_signup_clicked',
+    'join_clicked', 'prompt_copied', 'prompt_copied', 'prompt_copied', 'github_signup_clicked',
   ]);
   for (const {event, choice, ...props} of events) {
     assert.deepEqual(props, Object.fromEntries(new URLSearchParams(tags)));
   }
-  assert.deepEqual(events.slice(1, 5).map(e => e.choice), ['hero', 'run', 'any', 'keep']);
+  assert.deepEqual(events.slice(0, 4).map(e => e.choice), ['hero', 'run', 'any', 'keep']);
   assert.doesNotMatch(JSON.stringify(events), /secret|private|curl|join\.txt/);
   assert.equal(await page.locator('.gh-btn').getAttribute('href'), '/challenge/auth/github');
   console.log('Campaign links, cookie omission, referrers, clicks, copy success/failure, local preview and GPC passed.');

@@ -377,6 +377,9 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(body, (dict, list)):
             body = json.dumps(body, ensure_ascii=False, indent=2)
         data = body.encode() if isinstance(body, str) else body
+        document = code == 200 and self.command == 'GET' and ctype.startswith('text/html')
+        if document and 'Cache-Control' not in (extra or {}):
+            extra = {**(extra or {}), 'Cache-Control': 'no-cache'}
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(data)))
@@ -387,6 +390,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != 'HEAD':
             self.wfile.write(data)
+        if document:
+            try:
+                landing.document(BASE, self.path, self.headers)
+            except Exception as exc:
+                print('Pageview failed', type(exc).__name__, file=sys.stderr)
 
     def html(self, code, body):
         self.send(code, body, 'text/html; charset=utf-8')
@@ -941,6 +949,9 @@ class Handler(BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         p, q = url.path, urllib.parse.parse_qs(url.query)
         try:
+            if p in landing.STATIC_PAGES:
+                root = Path(STATIC_DIR) / 'challenge' if STATIC_DIR else TASKS_DIR.parent
+                return self.html(200, (root / landing.STATIC_PAGES[p]).read_bytes())
             if p.rstrip('/') in ('/challenge/knowledge','/commons') or p.startswith('/challenge/api/kb/') or p=='/challenge/api/kb':
                 location = p.removeprefix('/challenge') if p.startswith('/challenge/api/') else '/knowledge'
                 return self.send(308,'',extra={'Location': location+('?' + url.query if url.query else '')})
@@ -1030,10 +1041,17 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('Origin') not in landing.ORIGINS:
             return self.send(403, {'error': 'Invalid origin'})
         data = self.json_body(2048)
+        if isinstance(data, dict) and data.get('event') == '$pageview':
+            return self.send(204, '')  # Old cached scripts. The HTML request already counted.
         props = landing.properties(data)
         if props is None:
             return self.send(400, {'error': 'Invalid landing event'})
-        landing.capture(data['event'], props)
+        if data['event'] == 'commons_view':
+            view = props['view']
+            path = '/knowledge' if view == 'home' else '/knowledge/' + view
+            landing.capture('$pageview', {}, path)
+        else:
+            landing.capture(data['event'], props)
         return self.send(202, {'ok': True})
 
     def post(self):

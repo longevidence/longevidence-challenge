@@ -1,4 +1,4 @@
-"""Campaign totals without visitor or account identifiers."""
+"""Page and campaign totals without visitor or account identifiers."""
 import collections
 import datetime
 import json
@@ -8,6 +8,7 @@ import re
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -17,7 +18,7 @@ ENDPOINT = 'https://us.i.posthog.com/i/v0/e/'
 TAGS = ('utm_source', 'utm_medium', 'utm_campaign', 'utm_content')
 LABEL = re.compile(r'[a-z][a-z0-9_-]{0,39}')
 EVENTS = {
-    '$pageview': (None,),
+    'commons_view': ('home', 'roadmap', 'map', 'questions', 'library', 'search', 'record'),
     'join_clicked': ('header', 'hero', 'steps'),
     'github_signup_clicked': (None,),
     'prompt_copied': ('run', 'any', 'keep'),
@@ -66,6 +67,75 @@ def finish(state):
         return tags if expires > time.monotonic() else None
 
 
+# Only these directories are static documents. Never resolve a free-form URL as a file.
+STATIC_PAGES = {f'/challenge/{folder}{suffix}': folder + 'index.html'
+                for folder in ('', 'about/', 'how/', 'process/', 'research/')
+                for suffix in ('', 'index.html')}
+
+
+def page_path(path, args):
+    if path in STATIC_PAGES:
+        return path.removesuffix('index.html')
+    path = path.rstrip('/')
+    if path == '/knowledge':
+        if args.get('id'):
+            return '/knowledge/record'
+        if args.get('view') == 'roadmap':
+            return '/knowledge/roadmap'
+        if args.get('view') == 'map' or args.get('focus'):
+            return '/knowledge/map'
+        if args.get('q'):
+            return '/knowledge/search'
+        if args.get('kind') == 'question':
+            return '/knowledge/questions'
+        if args.get('view') == 'list' or args.get('kind'):
+            return '/knowledge/library'
+        return path
+    if path.startswith('/challenge/invite/'):
+        return '/challenge/invite'
+    if path.startswith(('/challenge/admin', '/challenge/auth/','/challenge/api/')):
+        return None
+    return path if path.startswith('/challenge/') else None
+
+
+def source_tags(args, headers):
+    tags = campaign({k: v.strip().lower().replace(' ', '-') for k, v in args.items() if k in TAGS})
+    code = args.get('s', '').lower()
+    if 'utm_source' not in tags and re.fullmatch(r'[xit][0-9]{0,4}', code):
+        tags['utm_source'] = {'x': 'x', 'i': 'instagram', 't': 'telegram'}[code[0]]
+        if len(code) > 1:
+            tags.setdefault('utm_content', code)
+    if 'utm_source' not in tags:
+        host = urllib.parse.urlsplit(headers.get('Referer', '')).hostname or ''
+        source = 'other' if host else 'direct'
+        for name, domains in [('x', ('t.co', 'twitter.com', 'x.com')), ('instagram', ('instagram.com',)),
+                              ('telegram', ('telegram.org', 't.me')), ('direct', ('longevidence.org',))]:
+            if any(host == d or host.endswith('.' + d) for d in domains):
+                source = name
+                break
+        tags['utm_source'] = source
+    return tags
+
+
+def document(base, target, headers):
+    if not enabled(base, headers):
+        return
+    dest = headers.get('Sec-Fetch-Dest')
+    if dest != 'document' and (dest or 'text/html' not in headers.get('Accept', '')):
+        return
+    if any('prefetch' in headers.get(k, '').lower() or 'prerender' in headers.get(k, '').lower()
+           for k in ('Purpose', 'Sec-Purpose', 'X-Purpose')):
+        return
+    if re.search(r'bot|spider|crawler|facebookexternalhit|whatsapp|preview|embedly|slurp|curl/|wget/',
+                 headers.get('User-Agent', ''), re.I):
+        return
+    url = urllib.parse.urlsplit(target)
+    args = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+    path = page_path(url.path, args)
+    if path:
+        capture('$pageview', source_tags(args, headers), path)
+
+
 def properties(data):
     """Build fresh properties from a small allowlist, never forward a browser payload."""
     if not isinstance(data, dict):
@@ -73,6 +143,8 @@ def properties(data):
     event, choice = data.get('event'), data.get('choice')
     if not isinstance(event, str) or event not in EVENTS or choice not in EVENTS[event]:
         return None
+    if event == 'commons_view':
+        return {'view': choice}
     props = campaign(data)
     props.setdefault('utm_source', 'direct')
     if event == 'join_clicked':
@@ -82,7 +154,7 @@ def properties(data):
     return props
 
 
-def capture(event, props):
+def capture(event, props, path='/challenge/'):
     # PostHog requires a distinct_id. A fresh value for each event cannot
     # connect two actions by the same person. Reports use total event counts.
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -91,8 +163,8 @@ def capture(event, props):
         'timestamp': now.isoformat(),
         'properties': {
             '$process_person_profile': False, '$geoip_disable': True,
-            '$current_url': 'https://longevidence.org/challenge/', '$host': 'longevidence.org',
-            '$pathname': '/challenge/', **props,
+            '$current_url': ORIGINS[0] + path, '$host': 'longevidence.org',
+            '$pathname': path, **props,
         },
     }
     if event == '$pageview':
@@ -119,15 +191,13 @@ def send(payload):
 
 def deliver():
     # Keep upstream latency and failures out of both page requests and OAuth.
-    first = True
     while True:
         payload = pending.get()
         try:
             if not send(payload):
                 print('PostHog rejected event', file=sys.stderr)
-            elif first:
-                print('PostHog accepted first event', payload['event'], file=sys.stderr)
-                first = False
+            else:
+                print('PostHog accepted', payload['event'], payload['properties']['$pathname'], file=sys.stderr)
         except Exception as exc:
             print('PostHog capture failed', type(exc).__name__, getattr(exc, 'code', ''), file=sys.stderr)
         finally:

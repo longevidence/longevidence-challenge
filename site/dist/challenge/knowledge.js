@@ -72,6 +72,22 @@
     positions.set(current,{y:scrollY,grid:root.querySelector(".kb-grid")?.scrollTop,open,focus:document.activeElement?.closest('a')?.href});
     if(positions.size>40)positions.delete(positions.keys().next().value);
   }
+  // The server counts HTML documents. Only count subsequent views once mounted,
+  // including those served from the in-memory cache. Never send a search or record ID.
+  function countView(params){
+    if (!['https://longevidence.org','https://www.longevidence.org'].includes(location.origin)
+        || navigator.doNotTrack==='1' || navigator.globalPrivacyControl) return;
+    const view=params.get('view');
+    const choice=params.get('id') ? 'record'
+      : view==='roadmap' ? 'roadmap'
+      : view==='map' || params.get('focus') ? 'map'
+      : params.get('q') ? 'search'
+      : params.get('kind')==='question' ? 'questions'
+      : view==='list' || params.get('kind') ? 'library' : 'home';
+    fetch('/challenge/api/visit', {method:'POST', credentials:'omit', keepalive:true,
+      referrerPolicy:'origin', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({event:'commons_view',choice})}).catch(()=>{});
+  }
   async function navigate(href,back=false){
     const url=new URL(href,location.href);
     const token=++transition;
@@ -107,13 +123,15 @@
     status.replaceChildren();
     if(disposeDesk){disposeDesk();disposeDesk=null}
     if(controller){lastCamera=controller();controller=null}
-    if(!back && path(url)!==path(location)){
+    const changed = back || path(url)!==path(location);
+    if(!back && changed){
       history.pushState({commonsId:++serial},'',url);
     }
     current=history.state?.commonsId;
     const position=back && positions.get(current);
     root.innerHTML=html;
     mount();
+    if(changed)countView(url.searchParams);
     if(position?.grid && root.querySelector(".kb-grid"))root.querySelector(".kb-grid").scrollTop=position.grid;
     if(position)root.querySelectorAll('details').forEach((el,i)=>el.open=!!position.open[i]);
     const focus=position && [...root.querySelectorAll('a')].find(a=>a.href===position.focus);
