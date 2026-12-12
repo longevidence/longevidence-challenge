@@ -7,7 +7,7 @@ try {
   const page = await browser.newPage({viewport: {width: 1440, height: 900}, deviceScaleFactor: 2});
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(new URL('/knowledge', process.argv[2] || 'https://longevidence.org').href);
+  await page.goto(new URL('/knowledge?view=map', process.argv[2] || 'https://longevidence.org').href);
   await page.waitForSelector('#layers label');
   await page.waitForTimeout(600);
   console.log(await page.locator('.totals').textContent());

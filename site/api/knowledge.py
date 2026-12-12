@@ -136,6 +136,10 @@ class Graph:
         return {r[5]['identifier'][5:] for r in self.records.values()
                 if (r[5].get('identifier') or '').startswith('pmid:')}
 
+    def finish(self, titles=()):
+        import commons_index
+        commons_index.project(self, titles)
+
     def claims(self, s, r, work, base):
         for i, a in enumerate(knowledge_claims.assertions(s['type'], r), 1):
             claim = ref('C', s['id'])+'-'+str(i)
@@ -170,10 +174,11 @@ class Graph:
             self.add('P-' + p['id'], 'program', p['title'], p['goal'], base+'/p/'+p['problem_id'], 'listed')
         for n in db.execute("SELECT * FROM nodes ORDER BY id"):
             key, body = ref('N', n['id']), json.loads(n['body_json'])
-            summary = next((body.get(k) for k in ('summary','why','claim','description','statement','decisive_result')
+            summary = next((body.get(k) for k in ('summary','why','claim','description','statement','decisive_result','missing_data','reason','question')
                             if isinstance(body.get(k), str)), '')
             self.add(key, n['kind'], n['title'], summary, base+'/n/'+str(n['id']), n['status'],
-                     program=n['program_id'], **{k: body[k] for k in ('layer','wedge','oracle_tier','license') if k in body})
+                     program=n['program_id'], **{k: body[k] for k in ('layer','wedge','oracle_tier','license','decides','how_to_use','tests',
+                         'limitations','minimum_design','cheapest_test','falsify_criteria','asset_kind','receipts') if k in body})
             self.link(key, 'in_program', 'P-'+n['program_id'])
             self.link(key, 'from_submission', ref('W', n['origin_submission']))
             self.link(key, 'revises' if body.get('revises') else 'parent', ref('N', n['parent_node']))
@@ -183,7 +188,7 @@ class Graph:
             for s in body.get('sources') or []:
                 self.citation(key, 'cites', s)
         # Explicit projection. No leases, account details, private logs, file bodies or drafts.
-        rows = db.execute("""SELECT s.id,s.status,s.type,s.program_id,s.result_json,s.sources_json,s.method_json,
+        rows = db.execute("""SELECT s.id,s.status,s.type,s.program_id,s.result_json,s.sources_json,s.method_json,s.files_json,
                  s.created_at,s.handle,s.model,s.agent,s.bundle_json,t.title,t.node_id,t.question_id,t.target_submission
                  FROM work_submissions s JOIN work_tasks t ON t.id=s.task_id
                  ORDER BY s.id""")
@@ -192,11 +197,13 @@ class Graph:
             r = json.loads(s['result_json'])
             summary = next((r.get(k) for k in ('statement','summary','description','claim','note','decisive_result','observed','reason')
                             if isinstance(r.get(k), str)), '')
+            if not summary and isinstance(r.get('reasons'),list):
+                summary = ' '.join(x for x in r['reasons'] if isinstance(x,str))
             self.add(key, 'submission', r.get('name') or s['title'], summary, base+'/w/'+str(s['id']),
                      s['status'], program=s['program_id'], task_type=s['type'], created=s['created_at'],
                      contributor=s['handle'], model=s['model'], harness=s['agent'],
                      decision=r.get('verdict') or r.get('outcome') or r.get('conclusion'),
-                     bundle=json.loads(s['bundle_json'] or 'null'))
+                     files=list(json.loads(s['files_json'] or '{}')), bundle=json.loads(s['bundle_json'] or 'null'))
             self.claims(s,r,key,base)
             self.link(key, 'in_program', 'P-'+s['program_id'])
             self.link(key, 'addresses', ref('N', s['question_id']))
@@ -313,7 +320,23 @@ def refresh():
     catalog = {}
     failed = []
     if '--feeds' in sys.argv or '--papers' in sys.argv:
-        failed = aging_catalog.update(connect, challenge_graph().cited_pmids(), papers_only='--feeds' not in sys.argv)
+        sources = challenge_graph()
+        with connect(write=True) as c:
+            c.execute(SCHEMA)
+            sources.annotate({x['kind']:x['items'] for x in c.execute('SELECT * FROM kb_catalog ORDER BY kind')})
+        identifiers = {r[5]['identifier'] for r in sources.records.values() if r[5].get('identifier')}
+        failed = aging_catalog.update(connect, sources.cited_pmids(), papers_only='--feeds' not in sys.argv,
+                                      identifiers=identifiers)
+        with connect() as c:
+            cache = {r['name']:r['items'] for r in c.execute("SELECT name,items FROM kb_feeds")}
+        aging_catalog.attach(sources,cache,{})
+        resolved = {k for paper in cache.get('PubMed',[]) for k in aging_catalog.identifiers_for(paper)}
+        identifiers.update(r[5]['identifier'] for r in sources.records.values() if r[5].get('identifier'))
+        titles = aging_catalog.doi_titles(cache.get('DOI metadata',[]), identifiers - resolved)
+        if titles:
+            with connect(write=True) as c:
+                c.execute("""INSERT INTO kb_feeds VALUES('DOI metadata',%s,now()) ON CONFLICT(name)
+                           DO UPDATE SET items=excluded.items,fetched=now()""",(Jsonb(titles),))
     if '--catalog' in sys.argv:
         with connect(write=True) as c:
             c.execute(SCHEMA)
@@ -330,6 +353,7 @@ def refresh():
         graph.annotate({x['kind']:x['items'] for x in c.execute('SELECT * FROM kb_catalog ORDER BY kind')})
         feeds = c.execute("SELECT name,items,fetched::text FROM kb_feeds ORDER BY name").fetchall()
         aging_catalog.attach(graph,{r['name']:r['items'] for r in feeds},{r['name']:r['fetched'] for r in feeds})
+        graph.finish(next((r['items'] for r in feeds if r['name']=='DOI metadata'),[]))
         print('records', len(graph.records), 'changed', sync(c, graph))
     if MODEL:
         with connect(write=True) as c:

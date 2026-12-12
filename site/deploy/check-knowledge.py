@@ -49,3 +49,21 @@ claim = get('kb/record',id='C-000018-1')
 assert any(link['id']=='W-000018' and link['relation']=='from_submission' for link in claim['links']['items'])
 assert get('kb/search',kind='source',offset=20)['items']
 print('Claim attribution and pagination OK')
+for query,expected in [('GSE11882','D-GSE11882'),('gait speed','N-000306'),
+                       ('Does walking speed predict mortality?','N-000306'),
+                       ('How does metformin affect aging?','N-000329')]:
+    hits=get('kb/search',q=query)['items']
+    assert hits[0]['id']==expected, (query,hits[:1])
+for claim,hyp in [('C-000020-1','N-001398'),('C-000033-1','N-001705'),('C-000018-1','N-001397')]:
+    meta=get('kb/record',id=claim)['record']['metadata']
+    assert meta['hypothesis']==hyp
+    assert meta['outcome']==get('kb/record',id=hyp)['record']['status']
+    assert get('kb/context',id=claim)['outcome']==meta['outcome']
+assert get('kb/record',id='R-0e30e1a0402b30e7f4aec478')['record']['kind']=='paper'
+assert 'screens.csv' in get('kb/record',id='N-001396')['record']['metadata']['files']
+assert any(x['kind']=='study' for x in get('kb/record',id='N-000329')['links']['items'])
+assert all(n['summary'].strip() and n['title'].strip() and not n['title'].lower().startswith(('http://','https://'))
+           for n in nodes)
+assert all(nodes[i]['status']!='index_only' for a,_,b in graph['links'] for i in (a,b))
+assert get('kb/record',id='N-000308')['record']['metadata']['decides']
+print('Outcomes, natural-language rankings, exact identifiers, files and reading paths OK')

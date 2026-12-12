@@ -1,5 +1,6 @@
 """One query surface shared by agents, task packets, the public browser and MCP."""
 import logging
+import re
 import gzip
 import json
 import threading
@@ -8,7 +9,9 @@ import knowledge_mcp
 
 SLOTS = threading.BoundedSemaphore(6)
 PAGE_SIZE = 20
-FIELDS = 'r.id,r.kind,r.title,r.status,r.url,left(r.summary,340) AS summary'
+FIELDS = """r.id,r.kind,r.title,r.status,r.url,left(r.summary,340) AS summary,
+    r.metadata->>'outcome' AS outcome,r.metadata->>'hypothesis' AS hypothesis,
+    r.metadata->'guide'->>'result' AS brief,r.metadata->'guide'->>'label' AS stage"""
 STALE = ('withdrawn','rejected','superseded','changes_requested')
 
 
@@ -24,6 +27,7 @@ def graph_snapshot(c, compressed):
         digest = c.execute('SELECT digest FROM kb_refresh').fetchone()['digest']
         if not _map_cache or _map_cache[0] != digest:
             nodes = c.execute("""SELECT id,kind,title,status,metadata->>'catalog' AS catalog,
+                metadata->>'outcome' AS outcome,metadata->'guide'->>'label' AS stage,
                 left(summary,280) AS summary,coalesce(metadata->'fields'->>'organism',
                     metadata->'fields'->>'organisms') AS organism
                 FROM kb_record ORDER BY id""").fetchall()
@@ -46,28 +50,92 @@ def stats(c):
     return dict(counts=counts,total=sum(counts.values()),feeds=feeds.fetchall(),**(sizes or {}))
 
 
-def search(c, q='', kind='', offset=0, semantic=False):
-    # Literal and indexed matches come first. Semantic expansion is opt-in.
+def search_terms(q):
+    text = re.sub(r'\bwalking speed\b','gait speed',q.lower())
+    words = re.sub(r'\bmortality\b','death',text).strip(' ?').split()
+    omit = {'how','does','do','did','affect','affects','what','is','the','can','which','on','of','a','an','are'}
+    return ' '.join(x for x in words if x not in omit) or text
+
+
+def scope(c, filters):
+    """Apply the same layer, species and edge rules as the map to a filtered list."""
+    layers = filters.get('layers','')
+    species = filters.get('species','all')
+    rel = filters.get('rel','all')
+    linked = filters.get('linked')=='1'
+    kind = filters.get('kind','')
+    if not (layers or linked or species!='all' or rel!='all'):
+        return None
+    enabled=set(layers.split(',')) if layers else None
+    if rel not in ('all','paper','catalog','evidence') or species not in ('all','human','mouse','other'):
+        raise ValueError('Invalid filter')
+    rows = c.execute("""SELECT id,kind,metadata->>'catalog' AS catalog,
+        coalesce(metadata->'fields'->>'organism',metadata->'fields'->>'organisms','') AS organism
+        FROM kb_record""").fetchall()
+    def layer(row):
+        return {'GEO':'0','annotate.bio':'4','CELLxGENE':'5'}.get(row['catalog'],
+            {'paper':'1','study':'2','source':'3','collection':'6','dataset':'6',
+             'claim':'8','submission':'8','card':'8','question':'7'}.get(row['kind'],'9'))
+    pool = {r['id']:r for r in rows if (enabled is None or layer(r) in enabled)
+            and (not kind or kind==r['kind'])}
+    if species!='all':
+        def matches(row):
+            h = re.search('human|homo sapiens',row['organism'],re.I)
+            m = re.search('mouse|mus musculus',row['organism'],re.I)
+            return row['kind']=='dataset' and row['organism'] and {'human':h,'mouse':m,'other':not (h or m)}[species]
+        datasets={i for i,row in pool.items() if matches(row)}
+    links=c.execute('SELECT src,relation,dst FROM kb_edge').fetchall()
+    selected=set(pool)
+    if species!='all':
+        selected=datasets.copy()
+        for row in links:
+            a,b=row['src'],row['dst']
+            for x,y in ((a,b),(b,a)):
+                if x in datasets and y in pool and pool[y]['kind']!='dataset':
+                    selected.add(y)
+    if linked or rel!='all':
+        def group(r):
+            if r in ('described_by','reports_results_in'):
+                return 'paper'
+            if r in ('catalogues','listed_as','same_accession','part_of','benchmarks','uses_assay','raw_location','processed_location'):
+                return 'catalog'
+            return 'evidence'
+        selected={i for row in links if row['src'] in selected and row['dst'] in selected
+                  and (rel=='all' or group(row['relation'])==rel) for i in (row['src'],row['dst'])}
+    return sorted(selected)
+
+
+def search(c, q='', kind='', offset=0, semantic=False, filters=None):
     vec = kb.embedding(q) if semantic and kb.MODEL and q else None
+    allowed = scope(c, filters or {})
     data = c.execute(f"""WITH hits AS (
-        SELECT {FIELDS}, position(lower(%(q)s) in lower(r.title))>0 AS literal,
-          position(lower(%(q)s) in lower(r.url||' '||r.summary||' '||coalesce(r.metadata->>'resource','')))>0 AS substring,
-          r.document @@ query AS keyword, ts_rank_cd(r.document, query) AS rank,
+        SELECT {FIELDS},lower(r.id)=lower(%(q)s) OR coalesce(r.metadata->'aliases' ? upper_id,false) AS exact_id,
+          lower(coalesce(r.metadata->>'accession',''))=lower(%(q)s) AND %(q)s<>'' AS accession,
+          lower(r.title)=lower(%(q)s) AS exact_title,
+          position(lower(%(q)s) in lower(r.title))>0 AS literal,
+          position(lower(%(q)s) in lower(concat_ws(' ',r.url,r.summary,r.metadata->>'resource',
+            r.metadata->>'identifier',r.metadata->'guide'->>'topic')))>0 AS substring,
+          r.document @@ query OR r.document @@ simple AS keyword,
+          ts_rank_cd(r.document, query) AS rank, (r.metadata ? 'guide') AS guided,
           1-(r.embedding <=> %(vec)s::vector) AS similarity
-        FROM kb_record r, plainto_tsquery('english', %(q)s) query
+        FROM kb_record r, plainto_tsquery('english', %(terms)s) query,
+          plainto_tsquery('english', %(q)s) simple,
+          (SELECT upper(left(%(q)s,1))||lower(substr(%(q)s,2)) AS upper_id) ids
         WHERE (%(kind)s='' OR r.kind=%(kind)s)
-          AND (%(q)s='' OR lower(r.id)=lower(%(q)s) OR r.document @@ query
-            OR position(lower(%(q)s) in lower(r.title||' '||r.url||' '||r.summary))>0
-            OR position(lower(%(q)s) in lower(r.metadata->>'resource'))>0
-            OR (r.embedding <=> %(vec)s::vector) < 0.65))
-        SELECT id,kind,title,status,url,summary, CASE WHEN %(q)s='' THEN 'browse'
-          WHEN literal OR keyword OR substring OR similarity IS NULL OR lower(id)=lower(%(q)s) THEN 'text'
-          ELSE 'related' END AS match
-        FROM hits ORDER BY (lower(id)=lower(%(q)s)) DESC, (lower(title)=lower(%(q)s)) DESC,
-        literal DESC,keyword DESC,substring DESC,rank DESC,similarity DESC NULLS LAST,
-        CASE kind WHEN 'question' THEN 0 WHEN 'investigation' THEN 1 ELSE 2 END, title,id
+          AND (%(allowed)s::text[] IS NULL OR r.id=ANY(%(allowed)s::text[]))
+        ), matches AS (
+          SELECT *, (exact_id OR accession OR literal OR keyword OR substring) AS direct FROM hits
+        )
+        SELECT id,kind,title,status,url,summary,outcome,hypothesis,brief,stage, CASE WHEN %(q)s='' THEN 'browse'
+          WHEN direct THEN 'text' ELSE 'related' END AS match
+        FROM matches WHERE direct OR similarity>0.35
+        ORDER BY exact_id DESC,accession DESC,exact_title DESC,direct DESC,
+        CASE WHEN direct THEN CASE kind WHEN 'question' THEN 0 WHEN 'hypothesis' THEN 1
+              WHEN 'test' THEN 2 WHEN 'asset' THEN 3 WHEN 'claim' THEN 4 WHEN 'investigation' THEN 5
+              WHEN 'submission' THEN 8 WHEN 'source' THEN 9 ELSE 6 END END,
+        literal DESC,guided DESC,rank DESC,similarity DESC NULLS LAST,title,id
         LIMIT %(limit)s OFFSET %(offset)s""",
-        dict(q=q,kind=kind,vec=vec,offset=offset,limit=PAGE_SIZE+1)).fetchall()
+        dict(q=q,terms=search_terms(q),kind=kind,allowed=allowed,vec=vec,offset=offset,limit=PAGE_SIZE+1)).fetchall()
     return page(data,offset)
 
 
@@ -78,6 +146,9 @@ def page(items, offset):
 def entry(c, key):
     r = c.execute("""SELECT id,kind,title,summary,status,metadata,url,updated::text
                      FROM kb_record WHERE id=%s""", (key,)).fetchone()
+    if not r and re.fullmatch('R-[a-f0-9]{24}',key):
+        r = c.execute("""SELECT id,kind,title,summary,status,metadata,url,updated::text
+                        FROM kb_record WHERE metadata->'aliases' ? %s""",(key,)).fetchone()
     if not r:
         raise LookupError('No such knowledge record')
     return r
@@ -85,11 +156,14 @@ def entry(c, key):
 
 def record(c, key, offset=0):
     root = entry(c,key)
+    key = root["id"]
     edges = c.execute(f"""SELECT {FIELDS}, e.relation, e.evidence,
           CASE WHEN e.src=%s THEN 'out' ELSE 'in' END AS direction
         FROM kb_edge e JOIN kb_record r ON r.id=CASE WHEN e.src=%s THEN e.dst ELSE e.src END
         WHERE e.src=%s OR e.dst=%s
-        ORDER BY CASE WHEN relation IN ('contradicts','fails_to_replicate','supersedes') THEN 0
+        ORDER BY CASE WHEN r.kind IN ('test','hypothesis','asset','gap') THEN 0
+                      WHEN e.relation IN ('related_claim','related_study','related_dataset','related_paper') THEN 1
+                      ELSE 2 END, CASE WHEN relation IN ('contradicts','fails_to_replicate','supersedes') THEN 0
                       WHEN relation IN ('from_submission','describes','depends_on','review','examines','addresses') THEN 1
                       WHEN relation IN ('cites','used') THEN 2 ELSE 3 END,
                  relation,r.id,direction LIMIT %s OFFSET %s""",(key,key,key,key,PAGE_SIZE+1,offset)).fetchall()
@@ -98,6 +172,7 @@ def record(c, key, offset=0):
 
 def context(c, key):
     root = entry(c,key)
+    key = root["id"]
     # Distinguish citation, disagreement and proximity. Similarity never creates a graph edge.
     edges = c.execute(f"""WITH direct AS (
            SELECT CASE WHEN src=%s THEN dst ELSE src END AS other,relation,src,dst FROM kb_edge
@@ -132,7 +207,8 @@ def context(c, key):
           AND r.kind IN ('question','asset','investigation','dataset','gap','claim','hypothesis','model','benchmark','tool')
           AND 1-(r.embedding <=> seed.embedding) > 0.35
         ORDER BY r.embedding <=> seed.embedding,r.id LIMIT 4""",(key,exclude,list(STALE))).fetchall()
-    return dict(id=key,title=root['title'],status=root['status'],linked=edges,similar_topics=related)
+    return dict(id=key,title=root['title'],status=root['status'],outcome=root['metadata'].get('outcome'),
+                guide=root['metadata'].get('guide'),linked=edges,similar_topics=related)
 
 
 def packet(task, base):
@@ -167,7 +243,7 @@ def query(c, route, args):
     if route == 'stats':
         return stats(c)
     if route == 'search':
-        return search(c,args.get('q','').strip(),args.get('kind',''),offset,args.get('semantic') in ('1','true',True))
+        return search(c,args.get('q','').strip(),args.get('kind',''),offset,args.get('semantic') in ('1','true',True),args)
     if route == 'context':
         return context(c,key)
     if route == 'record':
@@ -217,7 +293,7 @@ def handle(handler, path, args, base, render, post=False):
                 body = knowledge_views.browser(c,args,base)
                 return handler.html(200,render('Research Commons',body,
                     'Explore research questions, claims, source records and the evidence connecting them.',
-                    commons=True,head='<link rel="stylesheet" href="/challenge/knowledge.css?v=20261212map"><script defer src="/challenge/knowledge.js?v=3"></script>'))
+                    commons=True,head='<link rel="stylesheet" href="/challenge/knowledge.css?v=20261212brief2"><script defer src="/challenge/knowledge.js?v=20261212brief2"></script>'))
             if path == kb.API:
                 return handler.send(200,dict(stats=stats(c),browse=base+kb.PAGE,mcp=base+'/mcp',
                      routes=[base+kb.API+'/'+x for x in ('search?q=aging','record?id=N-000001','context?id=N-000001','stats','graph','sources')],

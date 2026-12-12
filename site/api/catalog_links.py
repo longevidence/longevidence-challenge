@@ -76,6 +76,10 @@ def identifier(url):
     path = urllib.parse.unquote(u.path)
     if host in ('doi.org','dx.doi.org','www.doi.org') and path.startswith('/10.'):
         return 'doi:'+path[1:].lower()
+    if host == 'www.ebi.ac.uk':
+        xml = re.fullmatch('/europepmc/webservices/rest/(PMC[0-9]+)/fullTextXML',path)
+        if xml:
+            return 'pmcid:'+xml[1]
     if host.endswith('.ncbi.nlm.nih.gov'):
         if host.startswith('pubmed.') and re.fullmatch(r'/[0-9]+/?',path):
             return 'pmid:'+path.strip('/')

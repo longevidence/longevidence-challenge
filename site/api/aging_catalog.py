@@ -126,7 +126,7 @@ def biolearn(_):
 FEEDS = {'GEO':geo,'ClinicalTrials.gov':clinical,'CELLxGENE':cell,'Biolearn':biolearn}
 
 
-def update(connect, cited=(), papers_only=False):
+def update(connect, cited=(), papers_only=False, identifiers=()):
     """Replace each feed independently, only after all pages validate."""
     from psycopg.types.json import Jsonb
     errors = []
@@ -139,7 +139,7 @@ def update(connect, cited=(), papers_only=False):
                 if name=='PubMed':
                     feeds = {r['name']:r['items'] for r in c.execute("SELECT name,items FROM kb_feeds WHERE name IN ('GEO','ClinicalTrials.gov')")}
             prior = prev['items'] if prev else []
-            rows = load(prior, feeds, cited) if name=='PubMed' else load(prior)
+            rows = load(prior, feeds, cited, identifiers) if name=='PubMed' else load(prior)
             if len(rows) > 25000 or (prior and len(rows) < .75*len(prior)):
                 raise ValueError('Feed size outside refresh limits, inspect upstream changes')
             if not rows or any(not r['id'] or not r['title'] for r in rows):
@@ -163,13 +163,38 @@ def medical(r):
                      r['title'],re.I))
 
 
-def papers(previous, feeds, cited=()):
+def identifiers_for(row):
+    return {f"{key}:{row[key]}".lower() for key in ('doi','pmcid') if row.get(key)}
+
+
+def lookup(ids):
+    # Only request public identifiers from NCBI. A search hit must subsequently
+    # match the article metadata exactly before it can enter the graph.
+    terms = []
+    for value in sorted(ids):
+        if re.fullmatch(r'doi:10[.][0-9]{4,9}/[-._()/:a-z0-9]+',value):
+            terms.append('"'+value[4:]+'"[doi]')
+        elif re.fullmatch('pmcid:pmc[0-9]+',value):
+            terms.append(value[6:].upper()+'[pmc]')
+    for i in range(0,len(terms),15):
+        time.sleep(.45)
+        result = fetch(EUTILS+'esearch.fcgi', db='pubmed',term=' OR '.join(terms[i:i+15]),
+                       retmode='json',retmax=60,tool='longevidence')['esearchresult']
+        yield from result['idlist']
+
+
+def papers(previous, feeds, cited=(), identifiers=()):
     wanted = {str(p) for name in ('GEO','ClinicalTrials.gov') for r in feeds.get(name,[])
               if name=='GEO' or medical(r) for p in r['pmids'] if str(p).isdigit()}
     wanted.update(i for i in cited if re.fullmatch(r'[1-9][0-9]{0,8}', i))
     now = int(time.time())
     cache = {r['id']:r for r in previous if r['checked'] > now-90*86400}
-    missing = sorted(wanted - cache.keys())
+    ids = {x.lower() for x in identifiers}
+    known = {value for row in cache.values() for value in identifiers_for(row)}
+    candidates = set(lookup(ids - known))
+    missing = sorted((wanted | candidates) - cache.keys())
+    # Previously cached titles may predate collection of PMC identifiers.
+    missing.extend(sorted(i for i in candidates & cache.keys() if 'pmcid' not in cache[i]))
     for start in range(0,len(missing),100):
         time.sleep(.45)
         data = fetch(EUTILS+'esummary.fcgi',db='pubmed',retmode='json',
@@ -179,7 +204,9 @@ def papers(previous, feeds, cited=()):
             if r.get('title'):
                 cache[uid] = dict(id=uid,title=r['title'],journal=r.get('source'),date=r.get('pubdate'),
                       doi=next((x['value'] for x in r.get('articleids',[]) if x['idtype']=='doi'),None),
+                      pmcid=next((x['value'] for x in r.get('articleids',[]) if x['idtype']=='pmc'),None),
                       checked=now)
+    wanted.update(i for i,row in cache.items() if identifiers_for(row) & ids)
     return [cache[i] for i in sorted(wanted) if i in cache]
 
 
@@ -259,9 +286,42 @@ def attach(graph, feeds, dates):
     for r in feeds.get('PubMed',[]):
         url = 'https://pubmed.ncbi.nlm.nih.gov/'+r['id']+'/'
         key = resource_id(url)
-        if key not in graph.records:
+        aliases = []
+        if r.get('doi'):
+            aliases.append('https://doi.org/'+r['doi'])
+        if r.get('pmcid'):
+            aliases.append('https://pmc.ncbi.nlm.nih.gov/articles/'+r['pmcid']+'/')
+        if key not in graph.records and not any(resource_id(a) in graph.records for a in aliases):
             continue
         put(key,'paper','PubMed',r,url,' · '.join(x for x in ('PMID '+r['id'],r['journal'],r['date'],r['doi']) if x),'referenced')
         graph.records[key][5]['identifier'] = 'pmid:'+r['id']
-        if r['doi']:
-            existing(key,'https://doi.org/'+r['doi'])
+        for alias in aliases:
+            existing(key,alias)
+
+
+def doi_titles(previous, identifiers):
+    """Look up titles of registered resources outside PubMed, including archived datasets."""
+    wanted = {k[4:].lower() for k in identifiers if re.fullmatch(r'doi:10[.][0-9]{4,9}/[-._()/:a-zA-Z0-9]+',k)}
+    rows = {r['id']:r for r in previous if r['id'] in wanted}
+    for provider in ('DataCite','Crossref'):
+        remaining = sorted(wanted-rows.keys())
+        for start in range(0,len(remaining),12):
+            batch=remaining[start:start+12]
+            try:
+                if provider=='DataCite':
+                    data=fetch('https://api.datacite.org/dois',query='doi:('+' OR '.join('"'+x+'"' for x in batch)+')',
+                               **{'page[size]':len(batch)})
+                    items=((r['id'],r['attributes']['titles'][0]['title'],r['attributes'].get('publisher'))
+                           for r in data['data'])
+                else:
+                    data=fetch('https://api.crossref.org/works',filter=','.join('doi:'+x for x in batch),
+                               select='DOI,title,publisher',rows=len(batch))
+                    items=((r['DOI'],r['title'][0],r.get('publisher')) for r in data['message']['items'] if r.get('title'))
+                for doi,title,publisher in items:
+                    if doi.lower() in batch and isinstance(title,str) and title.strip():
+                        rows[doi.lower()]=dict(id=doi.lower(),title=title.strip(),publisher=publisher or provider,
+                                               provider=provider)
+            except (OSError,ValueError,TypeError,KeyError,IndexError) as error:
+                print(provider,'metadata unavailable',type(error).__name__,flush=True)
+                break
+    return [rows[k] for k in sorted(rows)]

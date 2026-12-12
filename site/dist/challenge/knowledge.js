@@ -19,8 +19,9 @@
     ['Assays & screens','#924bd3',[200,484,121,111,1],[148,688,112,102,1]],
     ['Single-cell data','#df8c0c',[433,638,106,82,1],[379,787,106,92,1]],
     ['Aging collections','#d8478a',[658,626,86,75,1],[144,941,86,75,1]],
-    ['Research questions','#129cba',[791,421,93,76,-1],[371,1024,94,83,1]],
-    ['Claims & reviews','#63a130',[951,558,93,98,1],[160,1167,101,93,1]]
+    ['Research questions','#129cba',[807,421,77,64,-1],[396,1052,81,73,1]],
+    ['Claims & submissions','#63a130',[951,558,93,98,1],[145,1195,94,85,1]],
+    ['Research activity','#96604d',[688,500,58,50,1],[144,1050,63,52,1]]
   ].map(([label,color,wide,tall],id)=>({id,label,color,wide,tall,active:true,items:[]}));
   function category(n) {
     if (n.catalog==='GEO') return 0;
@@ -31,7 +32,7 @@
     if (n.catalog==='CELLxGENE') return 5;
     if (n.kind==='collection'||n.kind==='dataset') return 6;
     if (['claim','submission','card'].includes(n.kind)) return 8;
-    return 7;
+    return n.kind==='question'?7:9;
   }
   function relation(r) {
     if (['described_by','reports_results_in'].includes(r)) return 'paper';
@@ -42,7 +43,28 @@
   let scale=1, fitScale=1, ox=0,oy=0, level, hover=null, pinned=false, frame;
   const projections=new Map();
   let motionTimer;
-  let mode='all',species='all',anim=0;
+  const initial=new URLSearchParams(location.search);
+  let mode='all',species='all',anim=0,kind=initial.get('kind')||'';
+  function filters(){
+    const args=new URLSearchParams();
+    if(input.value.trim())args.set('q',input.value.trim());
+    if(kind)args.set('kind',kind);
+    if(initial.get('semantic')==='1')args.set('semantic','1');
+    if($('#linked').checked)args.set('linked','1');
+    if(mode!=='all')args.set('rel',mode);
+    if(species!=='all')args.set('species',species);
+    if(groups.some(g=>!g.active))args.set('layers',groups.filter(g=>g.active).map(g=>g.id).join(',')||'none');
+    return args;
+  }
+  function listURL(){
+    const args=filters();args.set('view','list');return '?'+args;
+  }
+  function remember(){
+    $('#to-list').href=listURL();
+    const args=filters();args.set('view','map');
+    history.replaceState(null,'','?'+args);
+  }
+  $('.finder').onsubmit=e=>{e.preventDefault();location.href=listURL()};
   const pointers=new Map();
   function matchesSpecies(n) {
     if (species==='all') return true;
@@ -54,10 +76,10 @@
     hide();
     for (const n of nodes) {
       n.detailPoint=n.overviewPoint=null;
-      n.eligible=n.group.active && matchesSpecies(n);
+      n.eligible=n.group.active && (!kind||kind===n.kind) && matchesSpecies(n);
       n.degree=0;
     }
-    if(species!=='all') {
+    if(species!=='all' && !kind) {
       // Preserve direct evidence for matching datasets without including unrelated datasets.
       for(const [a,,b] of links) {
         if(a.kind==='dataset' && a.eligible && b.kind!=='dataset' && b.group.active) b.eligible=true;
@@ -78,6 +100,8 @@
     $('#edges').textContent=num(edges.length);
     message.hidden=!!visible.length;
     message.textContent='No matches. Reset filters to see all records.';
+    $('#to-list').href=listURL();
+    $('#kind-note').textContent=kind?'Showing '+kind+' records. Reset to include all types.':'';
     layout();
     if(resetView) fit();
     else draw();
@@ -282,6 +306,9 @@
     }
     ctx.restore();
   }
+  function dotRadius(p,scale) {
+    return clamp(p.gap*scale*(.19+.055*Math.sin(p.members[0].index*93)+.245*Math.min(1,Math.log2(1+p.degree)/4)),1.25,8.5);
+  }
   function paint() {
     frame=null;targets=[];
     const px=motionTimer ? 1 : Math.min(2,window.devicePixelRatio||1);
@@ -302,8 +329,32 @@
     for(const p of points) {
       p.sx=screenX(p);p.sy=screenY(p);
       if(p.sx< -12||p.sy< -12||p.sx>width+12||p.sy>height+12)continue;
-      p.radius=clamp(p.gap*scale*(.19+.055*Math.sin(p.members[0].index*93)+.245*Math.min(1,Math.log2(1+p.degree)/4)),1.25,8.5);
+      p.radius=dotRadius(p,scale);
       nodesOnScreen.push(p);
+    }
+    if(motionTimer && !hover && scale<5) {
+      // Reuse a world-space bitmap during a gesture. A settled view always
+      // redraws precise dot sizes, labels and counts at device resolution.
+      const view=projections.get(level);
+      if(!view.dots) {
+        const dots=view.dots=document.createElement('canvas');
+        const factor=level?2:1;
+        dots.width=(portrait?580:1100)*factor;
+        dots.height=(portrait?1320:780)*factor;
+        const c=dots.getContext('2d');
+        c.scale(factor,factor);
+        for(const p of points) {
+          const radius=dotRadius(p,factor)/factor;
+          c.fillStyle=p.group.color;
+          c.beginPath();c.arc(p.x,p.y,radius,0,2*PI);c.fill();
+          c.strokeStyle='white';c.lineWidth=radius*.23;c.stroke();
+        }
+      }
+      if($('#lines').checked) drawLinks(groupHover);
+      ctx.drawImage(view.dots,ox,oy,(portrait?580:1100)*scale,(portrait?1320:780)*scale);
+      for(const p of nodesOnScreen)targets.push({x:p.sx,y:p.sy,r:p.radius,p});
+      if($('#labels').checked) labels([],hot);
+      return;
     }
     if($('#lines').checked) drawLinks(groupHover);
     for(const p of nodesOnScreen) {
@@ -327,7 +378,10 @@
       const size=heading?(width<600?11:13):(width<600?10:12);
       ctx.font=(heading?'600 ':'500 ')+size+'px Inter, sans-serif';
       const w=ctx.measureText(text).width+(heading?16:0);
-      if(heading && scale<=fitScale*1.1) x=clamp(x,w/2+6,width-w/2-6);
+      if(heading && scale<=fitScale*1.1) {
+        const margin=y>height-160?66:6; // Keep layer counts clear of the zoom controls.
+        x=clamp(x,w/2+6,width-w/2-margin);
+      }
       if(x<w/2||x+w/2>width||y<9||y>height-9)return;
       if(boxes.some(b=>Math.abs(x-b.x)<(b.w+w)/2+7 && Math.abs(y-b.y)<19))return;
       boxes.push({x,y,w});
@@ -384,6 +438,7 @@
     return best;
   }
   function hide() {
+    if(tip.contains(document.activeElement))input.focus({preventScroll:true});
     pinned=false;tip.hidden=true;hover=null;canvas.style.cursor='grab';
     if(nodes) draw();
   }
@@ -392,7 +447,7 @@
     pinned=pin;hover=p;draw();
     tip.classList.toggle('pinned',pin);tip.replaceChildren();
     if(pin) {
-      const close=el('button','×');close.ariaLabel='Close preview';close.onclick=hide;tip.append(close);
+      const close=el('button','×');close.ariaLabel='Close preview';close.onclick=()=>{hide();results.hidden=true};tip.append(close);
     }
     const group=p.buckets, members=group?p.items:p.members;
     if(members.length>1) {
@@ -402,7 +457,7 @@
         el('p','Select to zoom in'));
     } else {
       const n=members[0];
-      tip.append(el('small',n.kind+' · '+(n.catalog||n.status.replaceAll('_',' '))),el('strong',cut(n.title,170)));
+      tip.append(el('small',n.kind+' · '+(n.outcome||n.stage||n.catalog||n.status.replaceAll('_',' '))),el('strong',cut(n.title,170)));
       if(n.summary && !n.summary.startsWith(n.title))tip.append(el('p',cut(n.summary,150)));
       tip.append(el('p',n.status==='index_only'?'Index only · no documented connections':n.degree+' visible connection'+(n.degree===1?'':'s')+' · '+n.id));
       if(pin) {
@@ -410,6 +465,7 @@
       } else tip.append(el('p','Click to open entry ↗'));
     }
     tip.hidden=false;
+    if(pin)tip.querySelector('a')?.focus({preventScroll:true});
     const w=tip.offsetWidth,h=tip.offsetHeight;
     tip.style.left=clamp(x+w+22>width?x-w-18:x+18,8,width-w-8)+'px';
     tip.style.top=clamp(y-h*.42,8,height-h-8)+'px';
@@ -484,39 +540,68 @@
     for(const g of groups) g.active=true;
     choose('relations','all');choose('species','all');
     $('#linked').checked=false;$('#labels').checked=true;$('#lines').checked=true;
-    input.value='';results.hidden=true;apply();
+    input.value='';kind='';initial.delete('semantic');results.hidden=true;apply();remember();
   }
   function locate(n) {
     if(!visible.includes(n))reset();
+    const args=filters();args.set('focus',n.id);history.replaceState(null,'','?'+args);
     focus(n,Math.max(4,fitScale*3),()=>preview(level?n.detailPoint:n.overviewPoint,screenX(n),screenY(n),true));
   }
-  const normalized=s=>s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
-  function search() {
-    const q=normalized(input.value.trim());
+  let pending,timer;
+  function search(){
+    clearTimeout(timer);
+    pending?.abort();
+    remember();
+    const q=input.value.trim();
     results.replaceChildren();results.hidden=!q;
     if(!q||!nodes)return;
-    const words=q.split(/\s+/);
-    const found=nodes.filter(n=>words.every(w=>n.text.includes(w)));
-    const score=n=>n.id.toLowerCase()===q?4:n.title.toLowerCase()===q?3:n.title.toLowerCase().startsWith(q)?2:n.title.toLowerCase().includes(q)?1:0;
-    found.sort((a,b)=>score(b)-score(a)||b.degree-a.degree);
-    results.append(el('p',num(found.length)+' matches across all layers'));
-    for(const n of found.slice(0,7)) {
-      const a=el('a','');a.href='?focus='+encodeURIComponent(n.id);
-      a.append(el('small',n.kind+' · '+(n.catalog||n.id)),el('span',cut(n.title,100)));
-      a.onclick=e=>{e.preventDefault();results.hidden=true;locate(n)};
-      results.append(a);
-    }
-    const more=el('a','Search the full record index →');
-    more.href='?view=list&q='+encodeURIComponent(input.value);results.append(more);
+    const url=listURL();
+    const more=el('a','Search the full record index →');more.href=url;
+    results.append(el('p','Searching…'));
+    timer=setTimeout(async()=>{
+      const request=pending=new AbortController();
+      try{
+        const response=await fetch('/api/kb/search'+url,{signal:request.signal});
+        if(!response.ok)throw Error(response.status);
+        const data=await response.json();
+        if(request.signal.aborted)return;
+        results.replaceChildren(el('p',data.items.length?'Top results':'No matches. Try fewer words or reset filters.'));
+        for(const row of data.items.slice(0,7)){
+          const a=el('a','');
+          const args=filters();args.set('focus',row.id);a.href='?'+args;
+          a.append(el('small',row.kind+' · '+(row.outcome||row.stage||row.id)),el('span',cut(row.title,126)));
+          a.onclick=e=>{
+            const n=nodes.find(n=>n.id===row.id);
+            if(!n||e.metaKey||e.ctrlKey)return;
+            e.preventDefault();results.hidden=true;locate(n);
+          };
+          results.append(a);
+        }
+      }catch(err){
+        if(request.signal.aborted)return;
+        results.replaceChildren(el('p','Open the library to search.'));
+      }
+      results.append(more);
+    },150);
   }
   input.addEventListener('input',search);
   input.addEventListener('focus',search);
   input.addEventListener('keydown',e=>{
     if(e.key==='ArrowDown'&&!results.hidden){e.preventDefault();results.querySelector('a')?.focus()}
   });
+  results.addEventListener('keydown',e=>{
+    if(!['ArrowDown','ArrowUp'].includes(e.key))return;
+    e.preventDefault();
+    const links=[...results.querySelectorAll('a')],index=links.indexOf(document.activeElement);
+    const next=index+(e.key==='ArrowDown'?1:-1);
+    if(next<0)input.focus();else links[next]?.focus();
+  });
   document.addEventListener('pointerdown',e=>{if(!e.target.closest('.finder'))results.hidden=true});
   document.addEventListener('keydown',e=>{
-    if(e.key==='Escape'){hide();toggle(false);results.hidden=true}
+    if(e.key==='Escape'){
+      if(results.contains(document.activeElement))input.focus();
+      hide();toggle(false);results.hidden=true;
+    }
     if(e.key==='/'&&document.activeElement!==input){e.preventDefault();input.focus()}
   });
   new ResizeObserver(resize).observe(canvas);
@@ -524,23 +609,27 @@
     nodes=data.nodes;
     nodes.forEach((n,i)=>{
       n.index=i;n.group=groups[category(n)];
-      n.text=normalized([n.title,n.summary,n.id,n.kind,n.catalog,n.organism].join(' '));
+
     });
     links=data.links.map(([i,r,j])=>[nodes[i],r,nodes[j]]);
     for (const g of groups) {
+      if(initial.has('layers'))g.active=initial.get('layers').split(',').includes(String(g.id));
       const row=el('label',''),dot=el('i','');
       g.input=document.createElement('input');g.input.type='checkbox';g.input.checked=true;
-      g.input.onchange=()=>{g.active=g.input.checked;apply()};
+      g.input.onchange=()=>{g.active=g.input.checked;apply();remember()};
       dot.style.setProperty('--dot',g.color);
       g.count=el('b','');g.total=nodes.filter(n=>n.group===g).length;
       row.append(g.input,dot,el('span',g.label),g.count);$('#layers').append(row);
     }
     for(const id of ['relations','species'])for(const btn of document.querySelectorAll('#'+id+' button'))
-      btn.onclick=()=>{choose(id,btn.dataset.filter);apply()};
+      btn.onclick=()=>{choose(id,btn.dataset.filter);apply();remember()};
     $('#plus').onclick=()=>zoom(width/2,height/2,1.55);
     $('#minus').onclick=()=>zoom(width/2,height/2,1/1.55);
     $('#fit').onclick=fit;$('#reset').onclick=reset;
-    $('#labels').onchange=draw;$('#lines').onchange=draw;$('#linked').onchange=()=>apply();
+    $('#labels').onchange=draw;$('#lines').onchange=draw;$('#linked').onchange=()=>{apply();remember()};
+    $('#linked').checked=initial.get('linked')==='1';
+    choose('relations',initial.get('rel')||'all');
+    choose('species',initial.get('species')||'all');
     apply();
     const key=new URLSearchParams(location.search).get('focus');
     const n=nodes.find(n=>n.id===key);

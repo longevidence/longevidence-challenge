@@ -8381,11 +8381,15 @@
   },
   {
     "file": "site/api/aging_catalog.py",
-    "sha256": "0cd289bcfecf8fbfe4b6b96754a41dfbc895d7b944f52ba9d25a135777357ebd"
+    "sha256": "ed79f9700eceac8483d86216b332df80de7f2801dd85f23e7188139374da2a55"
   },
   {
     "file": "site/api/catalog_links.py",
-    "sha256": "e842ef344efdd1f1f3e592183bc90497d291420a7337a0d99005886d8382eb61"
+    "sha256": "d8fa1357f00924612b989e70672f44910ad3634a35a4d98c15a5fa5a83fbe067"
+  },
+  {
+    "file": "site/api/commons_index.py",
+    "sha256": "8228c99b585a9226c13c06bf1257b6025d7b96f3bdf9966b2d4051878fe02520"
   },
   {
     "file": "site/api/doodles.py",
@@ -8401,11 +8405,11 @@
   },
   {
     "file": "site/api/knowledge.py",
-    "sha256": "cc44ff4d7c5ced719d5044fba8ee4be53194d6c40ee0405f6006dce03d62afba"
+    "sha256": "74d4ff498103773dfc4cbc2cf70ffc387720c571be17b2e33f32539b7516606f"
   },
   {
     "file": "site/api/knowledge_api.py",
-    "sha256": "de81fccac2e03c99c4c20753a5b1e83c99f9fc74bda8765b0d7007be10c80676"
+    "sha256": "2ff4aeb5d7750dabff471d86d8c10e228ac8f75429f908345d21c22a3db99094"
   },
   {
     "file": "site/api/knowledge_claims.py",
@@ -8417,7 +8421,7 @@
   },
   {
     "file": "site/api/knowledge_views.py",
-    "sha256": "86d2724e9aa6287fe2eced2bd3dbd843ec362bf2792ff19cc18871535138b11d"
+    "sha256": "3346d88bf8547b7558501e3aeda86535cbb0cb58fc49b3abd209e3aa0078b4bd"
   },
   {
     "file": "site/api/landing.py",
@@ -8466,6 +8470,10 @@
   {
     "file": "site/api/test_citation_queries.py",
     "sha256": "fd20cc716de46a30326363756ec73f227174c1487f35e505100f124b6d62d448"
+  },
+  {
+    "file": "site/api/test_commons.py",
+    "sha256": "43b0026579e17ffdae2a1c3b7860a553d6a52953076cc34ee04b7a5f4aa7bb7d"
   },
   {
     "file": "site/api/test_engine.py",
@@ -8517,7 +8525,7 @@
   },
   {
     "file": "site/deploy/check-knowledge.py",
-    "sha256": "cd940110dae14005f0829f6edd6fad096fea23db55e698f5c07dd2b94bdcf67d"
+    "sha256": "ff1c49e4e85aa3a67cecf59a083cc3b8a779d7b60858982cbb2afd583be24457"
   },
   {
     "file": "site/deploy/commons-routes.txt",
@@ -8525,7 +8533,7 @@
   },
   {
     "file": "site/deploy/deploy-api.sh",
-    "sha256": "ae663227f05d2f549ecf3a0b3472ada8f9eb3a680d07f6257a4a70a1f6a00c01"
+    "sha256": "48ec41a1934948b0779058d9ed23525f8c99d86bda4880a99e76809f3aa6c9e7"
   },
   {
     "file": "site/deploy/deploy-static.sh",
@@ -8533,7 +8541,7 @@
   },
   {
     "file": "site/deploy/enable-knowledge.sh",
-    "sha256": "f598b17c574ef73e82115f86a9059084c264cbc37f0e3b26d4ea535e44bd3989"
+    "sha256": "90920610b6de02bb9b626ff4285f7c0847b91a4e4b9508baf97ef5b2626b6067"
   },
   {
     "file": "site/deploy/install-knowledge.sh",
@@ -8685,11 +8693,11 @@
   },
   {
     "file": "site/dist/challenge/knowledge.css",
-    "sha256": "1e85e1085b6d15275c8e4b10dccfd42ebfb9635c1694a98bd44cb931ba454782"
+    "sha256": "581c70a6c88a7f5179441906995b2adb5e2880858c8cd19317fb2209900a7e58"
   },
   {
     "file": "site/dist/challenge/knowledge.js",
-    "sha256": "baa4c957ce80ec738546d0749ea420620dfcd177028ca34dd3b6c0476763f63e"
+    "sha256": "77c395dbac4b503854faa2ebb82ea8becc36e6242427238596736692efb27f27"
   },
   {
     "file": "site/dist/challenge/map.css",
@@ -8756,12 +8764,16 @@
     "sha256": "5472ab7cc90b1df33fc3982b21cfe9fdf5d9cf59e9612ab766c3e3e917384278"
   },
   {
+    "file": "site/docs/check-commons.mjs",
+    "sha256": "6153916203af8ef2a40c60b140ea028518ee85b7100ca8b2e76de1a651f2ace1"
+  },
+  {
     "file": "site/docs/check-landing.mjs",
     "sha256": "bf5570adf6b7a213bc0cb6d7aec46c9b73ff1f208676093b242f8336a35ecec5"
   },
   {
     "file": "site/docs/check-map.mjs",
-    "sha256": "f3011e7e04c32502220e08342205e1839bb6dca7b4252fad565a1858da52feff"
+    "sha256": "c45bcdc4a001ccab4d0930e1afab152262502b49ab7d47c2adc85c599bf00a56"
   },
   {
     "file": "site/docs/check-page.mjs",
@@ -8773,7 +8785,7 @@
   },
   {
     "file": "site/docs/research-commons.md",
-    "sha256": "66d658453ecad136e306c44c3e5b3e436d3487804a443bb8b5fba0af0c36911e"
+    "sha256": "09fc000d77f1e9596b2f0342754fe472003177bfedbf03828bc172a86e3734ef"
   },
   {
     "file": "site/seeds/seed-sources.py",
