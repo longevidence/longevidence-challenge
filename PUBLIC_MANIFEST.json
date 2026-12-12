@@ -8740,6 +8740,10 @@
     "sha256": "d59cd4aad4ae3e115b2bd1131244065725bdafc994b4e3fd20e09401b6e7d870"
   },
   {
+    "file": "site/docs/research-commons.md",
+    "sha256": "61942314058b4e066807dd48781f8713697fe33a2af6e8b0cb9b2289a9690529"
+  },
+  {
     "file": "skills/auditing-research-contributions/SKILL.md",
     "sha256": "a339bd94142d421fa43cac51a2433d16d6e03328291ec8cdbdde46b4d127527f"
   },
