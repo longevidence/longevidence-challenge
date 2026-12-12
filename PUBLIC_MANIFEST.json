@@ -8361,7 +8361,7 @@
   },
   {
     "file": "site/README.md",
-    "sha256": "91fdc15d254d75f5644fb397f4cf157bb9bb98b2d4c49141a3b2951d7b60015b"
+    "sha256": "c3bd4486bc9ccecb446bf4a93433a273813169bf602364548b5654772f328c66"
   },
   {
     "file": "site/api/account_views.py",
@@ -8385,7 +8385,7 @@
   },
   {
     "file": "site/api/engine.py",
-    "sha256": "cf50badcefdd6cb66d3f9364313f114c816caeba49ce31526f6b690fb4c1d279"
+    "sha256": "75b2d475036a4e9db4069901690b2bc0f91e540eb6b5f78127f5c31ccb8d9e77"
   },
   {
     "file": "site/api/fake_agent.py",
@@ -8417,7 +8417,7 @@
   },
   {
     "file": "site/api/seed.py",
-    "sha256": "fb56837aa25aa0d9bed84ab91386bc74b45f60a454240efe9daee1de9be48921"
+    "sha256": "ad2b9c1950c2616469813cda14430a7803c5b41f0d9254dffe5dbfe9cda244e3"
   },
   {
     "file": "site/api/seed_investigations.json",
@@ -8425,7 +8425,7 @@
   },
   {
     "file": "site/api/server.py",
-    "sha256": "367814e5f23f7b49ffc380787bc026a55d504d9f1dd802847412b9c8cd49c2b3"
+    "sha256": "a76cd7b24c81f8dbe9e6bc7bb856678b488b9c1a14e2eef5204b825039fcb86b"
   },
   {
     "file": "site/api/test_accounts.py",
@@ -8433,7 +8433,7 @@
   },
   {
     "file": "site/api/test_engine.py",
-    "sha256": "941aadc20354f107079ecc7125011f558e4cc7228651624e530dc524478db3d8"
+    "sha256": "c7803b33341de4da277b8f9d13a379039d399fcb8591744b74a3b5add579b6b6"
   },
   {
     "file": "site/api/test_landing.py",
@@ -8441,7 +8441,11 @@
   },
   {
     "file": "site/api/test_launcher.py",
-    "sha256": "58c63f8e14c6fc029ba0d0d409b862425033ffc70097df2eb776d52131f7f920"
+    "sha256": "9d8af51c6a320ecda17c80bf1312b9d6fe1e6b79415f76b5911b31e65b33d519"
+  },
+  {
+    "file": "site/api/test_quota.py",
+    "sha256": "c58c3c2bbc8fdccdab2ad36789493292b9d8d6a24d8b8de3f91a51ad0dd24ac2"
   },
   {
     "file": "site/api/test_review.py",
@@ -8453,15 +8457,15 @@
   },
   {
     "file": "site/api/work_types.py",
-    "sha256": "d690afdbfbf39b1e65784086780a958a4b768bd9bd0920473570c7ec006f5891"
+    "sha256": "8d618465942db7a1b14911a9ca92e22e2030a9245178c531295b94f9e57680cb"
   },
   {
     "file": "site/api/work_views.py",
-    "sha256": "83539371cf63be3efc5c23309686f5f84a3b964b82672c1e12377e28a87e1e7b"
+    "sha256": "8aeb5ddc14644a3dfaaffd6da3e5366051de1d89439692b9329c6894d1e69ab0"
   },
   {
     "file": "site/deploy/add-api-route.py",
-    "sha256": "c8c1ec606bd9a2558bf33ee922f81dcf82cc78a123c5403a39abf7dcce92e81e"
+    "sha256": "119088e4d8f4003c00cc2deedb152f7767fec8b45c9ff39963d3c08ccdc8f60a"
   },
   {
     "file": "site/deploy/add-caddy-route.py",
@@ -8581,7 +8585,7 @@
   },
   {
     "file": "site/dist/challenge/go",
-    "sha256": "5f102846aef1079a4b3ecdf950a1cb01091dcd79efc0081ba5074b76bcd8ea81"
+    "sha256": "5c488dbc0c84723c7dea72bc9be32ca4992c7bb08b4c27a317c1c5b0168d20d0"
   },
   {
     "file": "site/dist/challenge/home.css",
@@ -8605,7 +8609,7 @@
   },
   {
     "file": "site/dist/challenge/join.txt",
-    "sha256": "357a8d08afc7de98bf318cef4fe8deee09093179da21013d59ab9ce9aed8cee5"
+    "sha256": "93baf780719cca758c2bf275bfb6c04c75ea27e71793b80a60b3773a6cda2e07"
   },
   {
     "file": "site/dist/challenge/nav.js",
@@ -8657,7 +8661,7 @@
   },
   {
     "file": "site/dist/challenge/worker.py",
-    "sha256": "9a712c06bf31899038cb3ab2666792a9994e2067da49c08f7f6fc82c4f7cc238"
+    "sha256": "7b5ae5fc784a3a91d5da96ec82679d843cfbc84b15dac8441767f82fab20f97f"
   },
   {
     "file": "site/docs/check-collaboration.mjs",

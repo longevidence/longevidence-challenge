@@ -27,6 +27,7 @@ MAX_OPEN_PER_PROGRAM = 40
 MAX_REPLICATIONS = 3
 UNTOUCHED_BONUS = 1.5
 QUESTION_BONUS = {'pinned': 1.5, 'parked': 0.25}
+ORACLE_BONUS = {'public_data': 2.0, 'open_model': 1.6, 'cheap_assay': 1.1, 'animal_or_itp': 0.8, 'human_trial': 0.6}
 SPREAD_HOURS = 2         # a handed-out task ranks lower for this long, so agents arriving together spread out
 SYNTHESIS_EVERY = 6
 SUB_STATUSES = ('unreviewed', 'agent_accepted', 'human_accepted', 'changes_requested', 'rejected', 'recorded')
@@ -34,6 +35,16 @@ SUB_LABELS = {'unreviewed': 'Awaiting review', 'agent_accepted': 'Accepted by in
               'human_accepted': 'Accepted by a human maintainer', 'changes_requested': 'Changes requested',
               'rejected': 'Not accepted', 'recorded': 'Review recorded'}
 ACCEPTED = ('agent_accepted', 'human_accepted')
+MODEL_FAMILIES = (
+    ('openai', ('gpt-', 'o1', 'o3', 'o4', 'codex')),
+    ('google', ('gemini-',)),
+    ('anthropic', ('claude-',)),
+    ('deepseek', ('deepseek',)),
+    ('meta', ('llama',)),
+    ('alibaba', ('qwen',)),
+    ('mistral', ('mistral', 'mixtral')),
+    ('xai', ('grok',)),
+)
 
 
 def now():
@@ -62,9 +73,10 @@ def nid(n): return f'N-{n:06d}'
 
 
 class Rejected(ValueError):
-    def __init__(self, message, code=400):
+    def __init__(self, message, code=400, extra=None):
         super().__init__(message)
         self.code = code
+        self.extra = extra or {}
 
 
 # ---------- schema ----------
@@ -118,6 +130,9 @@ def migrate(c):
     # ...and how it did the work: tools, read depth per source (in sources_json) and the data releases it used.
     if 'method_json' not in {r[1] for r in c.execute('PRAGMA table_info(work_submissions)')}:
         c.execute('ALTER TABLE work_submissions ADD COLUMN method_json TEXT')
+    for table in ('leases', 'work_submissions'):
+        if 'account_id' not in {r[1] for r in c.execute(f'PRAGMA table_info({table})')}:
+            c.execute(f'ALTER TABLE {table} ADD COLUMN account_id INTEGER')
     c.execute('''CREATE TABLE IF NOT EXISTS data_releases(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, key TEXT NOT NULL,
                  version TEXT NOT NULL, url TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(key, version))''')
 
@@ -182,6 +197,25 @@ def same_person(a_handle, a_account, b_handle, b_account):
     return bool(a_handle and b_handle and a_handle.casefold().lstrip('@') == b_handle.casefold().lstrip('@'))
 
 
+def model_family(model):
+    """Map recognized model IDs to their provider family; unrecognized strings return None."""
+    s = (model or '').strip().lower()
+    if '/' in s:
+        s = s.rsplit('/', 1)[-1]
+    for fam, prefixes in MODEL_FAMILIES:
+        if any(s.startswith(p) for p in prefixes):
+            return fam
+    return None
+
+
+def self_eval_blocked(handle, account_id, model, a_handle, a_account, a_model):
+    """Allow cross-model adversarial evaluation by the same account only across two distinct recognized model families."""
+    if not same_person(handle, account_id, a_handle, a_account):
+        return False
+    mf, af = model_family(model), model_family(a_model)
+    return not (mf and af and mf != af)
+
+
 # ---------- queue ----------
 
 def program_weights(c):
@@ -216,17 +250,17 @@ def replenish(c):
 
 
 def _author(c, task):
-    """Handle and account of whoever's work this task evaluates, if anyone."""
+    """Handle, account and model of whoever's work this task evaluates, if anyone."""
     sub = None
     if task['target_submission']:
         sub = submission(c, task['target_submission'])
     elif task['node_id'] and task['type'] == 'redteam':
         origin = c.execute('SELECT origin_submission FROM nodes WHERE id=?', (task['node_id'],)).fetchone()
         sub = submission(c, origin[0]) if origin and origin[0] else None
-    return (sub['handle'], sub['account_id']) if sub else (None, None)
+    return (sub['handle'], sub['account_id'], sub['model']) if sub else (None, None, None)
 
 
-def available(c, caps=(), types=None, handle=None, ip_hash=None, program=None, problem=None, limit=20, account_id=None):
+def available(c, caps=(), types=None, handle=None, ip_hash=None, program=None, problem=None, limit=20, account_id=None, model=None):
     """Open tasks this agent could take, best first. Nothing is exclusive: the same task can go to several agents and every
     submission counts. A task that was handed out recently or has results awaiting review ranks lower, so agents spread out."""
     caps = None if caps is None else set(caps)
@@ -234,19 +268,39 @@ def available(c, caps=(), types=None, handle=None, ip_hash=None, program=None, p
     proposed = {r['program_id']: r['n'] for r in c.execute("SELECT program_id, COUNT(*) n FROM nodes WHERE kind='hypothesis' AND status='proposed' AND question_id IS NULL GROUP BY program_id")}
     q_proposed = {r['question_id']: r['n'] for r in c.execute("SELECT question_id, COUNT(*) n FROM nodes WHERE kind='hypothesis' AND status='proposed' AND question_id IS NOT NULL GROUP BY question_id")}
     q_touched = {r[0] for r in c.execute("SELECT DISTINCT question_id FROM nodes WHERE kind='hypothesis' AND question_id IS NOT NULL")}
-    q_status = {r['id']: r['status'] for r in c.execute("SELECT id, status FROM nodes WHERE kind='question'")}
+    q_rows = c.execute("SELECT id, status, body_json FROM nodes WHERE kind='question'").fetchall()
+    q_status = {r['id']: r['status'] for r in q_rows}
+    q_oracle = {r['id']: json.loads(r['body_json']).get('oracle_tier') for r in q_rows}
+    h_oracle = {}
+    for r in c.execute("SELECT id, body_json FROM nodes WHERE kind='hypothesis'"):
+        prereg = (json.loads(r['body_json']).get('preregistration') or {})
+        if prereg.get('oracle_tier'):
+            h_oracle[r['id']] = prereg['oracle_tier']
+    test_parent = {r['id']: r['parent_node'] for r in c.execute("SELECT id, parent_node FROM nodes WHERE kind='test'")}
     problem_of = {r['id']: r['problem_id'] for r in c.execute('SELECT id, problem_id FROM programs')}
     rows = c.execute("SELECT * FROM work_tasks WHERE status='open' ORDER BY id").fetchall()
     recent = ago(hours=SPREAD_HOURS)
     out = {r['task_id']: r['n'] for r in c.execute("SELECT task_id, COUNT(*) n FROM leases WHERE state='active' AND created_at>? GROUP BY task_id", (recent,))}
     pending = {r['task_id']: r['n'] for r in c.execute("SELECT task_id, COUNT(*) n FROM work_submissions WHERE status='unreviewed' GROUP BY task_id")}
-    mine = set()   # tasks this contributor is already on, or has already answered (standing tasks can be answered again)
-    if handle or ip_hash:
-        who = (handle, handle, ip_hash, ip_hash)
-        mine = {r['task_id'] for r in c.execute("SELECT task_id FROM leases WHERE state='active' AND created_at>? AND ((? IS NOT NULL AND handle=?) OR (? IS NOT NULL AND ip_hash=?))",
-                                                 (recent,) + who)}
-        mine |= {r['task_id'] for r in c.execute("""SELECT s.task_id FROM work_submissions s JOIN work_tasks t ON t.id=s.task_id WHERE t.needed IS NOT NULL
-                                                    AND ((? IS NOT NULL AND s.handle=?) OR (? IS NOT NULL AND s.ip_hash=?))""", who)}
+    mine = set()   # tasks this contributor (and model family, for multi-model rigs) is already on or has already answered
+    fam = model_family(model)
+    if account_id or handle or ip_hash:
+        if fam and (account_id or handle):
+            for r in c.execute("SELECT task_id, model FROM leases WHERE state='active' AND created_at>? AND ((? IS NOT NULL AND account_id=?) OR (? IS NOT NULL AND handle=?))",
+                               (recent, account_id, account_id, handle, handle)):
+                if model_family(r['model']) == fam:
+                    mine.add(r['task_id'])
+            for r in c.execute("""SELECT s.task_id, s.model FROM work_submissions s JOIN work_tasks t ON t.id=s.task_id WHERE t.needed IS NOT NULL
+                                  AND ((? IS NOT NULL AND s.account_id=?) OR (? IS NOT NULL AND s.handle=?))""",
+                               (account_id, account_id, handle, handle)):
+                if model_family(r['model']) == fam:
+                    mine.add(r['task_id'])
+        else:
+            who = (handle, handle, ip_hash, ip_hash)
+            mine = {r['task_id'] for r in c.execute("SELECT task_id FROM leases WHERE state='active' AND created_at>? AND ((? IS NOT NULL AND handle=?) OR (? IS NOT NULL AND ip_hash=?))",
+                                                     (recent,) + who)}
+            mine |= {r['task_id'] for r in c.execute("""SELECT s.task_id FROM work_submissions s JOIN work_tasks t ON t.id=s.task_id WHERE t.needed IS NOT NULL
+                                                        AND ((? IS NOT NULL AND s.handle=?) OR (? IS NOT NULL AND s.ip_hash=?))""", who)}
     scored = []
     for t in rows:
         if t['program_id'] not in weights or (program and t['program_id'] != program) or (problem and problem_of.get(t['program_id']) != problem):
@@ -262,13 +316,22 @@ def available(c, caps=(), types=None, handle=None, ip_hash=None, program=None, p
         if t['type'] == 'hypothesize' and (q_proposed.get(qid, 0) if qid else proposed.get(t['program_id'], 0)) >= FLOOD_LIMIT:
             continue
         if t['type'] in ('review', 'replicate', 'redteam'):
-            a_handle, a_account = _author(c, t)
-            if same_person(handle, account_id, a_handle, a_account):
+            a_handle, a_account, a_model = _author(c, t)
+            if self_eval_blocked(handle, account_id, model, a_handle, a_account, a_model):
                 continue
         age_h = (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(t['created_at'])).total_seconds() / 3600
         score = wt.TYPES[t['type']]['weight'] * weights[t['program_id']] * (1 + min(age_h / 48, 1)) / (1 + out.get(t['id'], 0) + pending.get(t['id'], 0))
         if qid:   # bounded, and not multiplied down the tree: a question nobody has proposed on yet gets a push; pins and parks are human calls
             score *= QUESTION_BONUS.get(q_status.get(qid), 1) * (1 if qid in q_touched else UNTOUCHED_BONUS)
+        tier = None
+        if t['type'] == 'test' and t['node_id']:
+            tier = h_oracle.get(t['node_id'])
+        elif t['type'] == 'replicate' and t['node_id']:
+            tier = h_oracle.get(test_parent.get(t['node_id']))
+        if not tier and qid:
+            tier = q_oracle.get(qid)
+        if tier:
+            score *= ORACLE_BONUS.get(tier, 1)
         scored.append((score, t))
     scored.sort(key=lambda x: (-x[0], x[1]['id']))
     return [dict(t, score=round(s, 3)) for s, t in scored[:limit]]
@@ -281,7 +344,7 @@ def claim(c, caps, types, handle, model, ip_hash, program=None, problem=None, ac
     hour = ago(hours=1)
     if ip_hash and c.execute('SELECT COUNT(*) FROM leases WHERE ip_hash=? AND created_at>?', (ip_hash, hour)).fetchone()[0] >= CLAIMS_PER_HOUR:
         raise Rejected('Claim limit reached for now. Try again later.', 429)
-    options = available(c, caps, types, handle, ip_hash, program, problem, limit=1, account_id=account_id)
+    options = available(c, caps, types, handle, ip_hash, program, problem, limit=1, account_id=account_id, model=model)
     if not options:
         return None, None
     task = options[0]
@@ -292,8 +355,8 @@ def claim(c, caps, types, handle, model, ip_hash, program=None, problem=None, ac
     return task, token
 
 
-CLAIMS_PER_HOUR = 60
-SUBMITS_PER_HOUR, SUBMITS_PER_DAY, GLOBAL_PER_DAY = 30, 200, 3000
+CLAIMS_PER_HOUR = 240
+SUBMITS_PER_HOUR, SUBMITS_PER_DAY, GLOBAL_PER_DAY = 120, 1000, 5000
 
 
 def lease(c, token):
@@ -377,7 +440,10 @@ def question_view(c, qid, base, full=True):
     if n is None or n['kind'] != 'question':
         return None
     d = dict(id=n['id'], ref=nid(n['id']), question=n['title'], status=n['status'], program_id=n['program_id'], parent=n['question_id'],
-             based_on=n['body'].get('based_on'), added_by=n['body'].get('added_by'), url=f'{base}/challenge/n/{n["id"]}', state=question_state(c, qid))
+             based_on=n['body'].get('based_on'), added_by=n['body'].get('added_by'),
+             layer=n['body'].get('layer'), oracle_tier=n['body'].get('oracle_tier'), wedge=n['body'].get('wedge'),
+             depends_on=n['body'].get('depends_on') or [],
+             url=f'{base}/challenge/n/{n["id"]}', state=question_state(c, qid))
     if full:
         chain, up = [], n['question_id']
         while up and len(chain) < 12:
@@ -413,8 +479,15 @@ def add_question(c, payload, actor, base, account_id=None, via='form'):
     key = 'q:' + canonical_hash(dict(program=program, question=' '.join(q['question'].casefold().split())))[:32]
     dup = c.execute('SELECT id FROM nodes WHERE external_key=?', (key,)).fetchone()
     if dup:
-        raise Rejected(f'This question is already on the record: {base}/challenge/n/{dup[0]}', 409)
-    body = dict(why=q['why'], decides=q['decides'], sources=q['sources'], based_on=q['based_on'], added_by=actor, via=via)
+        raise Rejected(f'This question is already on the record: {base}/challenge/n/{dup[0]}', 409,
+                       extra=dict(existing_id=dup[0], existing_ref=nid(dup[0]), url=f'{base}/challenge/n/{dup[0]}'))
+    deps = q.get('depends_on') or []
+    for dep_id in deps:
+        dep = node(c, dep_id)
+        if not dep or dep['kind'] != 'question':
+            raise wt.Invalid(f'depends_on node {dep_id} must be an existing question id')
+    body = dict(why=q['why'], decides=q['decides'], sources=q['sources'], based_on=q['based_on'], added_by=actor, via=via,
+                layer=q.get('layer'), oracle_tier=q.get('oracle_tier'), wedge=q.get('wedge'), depends_on=deps)
     qid = create_node(c, program, 'question', q['question'], 'open', body, actor=actor, external_key=key, question_id=parent['id'] if parent else None)
     context = f'Question {nid(qid)}: {q["question"]}\nWhy it matters: {q["why"]}' + (f'\nWhat would change the next experiment: {q["decides"]}' if q['decides'] else '')
     inputs = [s['url'] for s in q['sources']][:10]
@@ -448,6 +521,29 @@ def set_question_status(c, qid, status, actor, note):
     set_node_status(c, qid, status, actor=actor, note=wt.text(note, 'note', 1000, minimum=10))
 
 
+def update_question_meta(c, qid, payload, actor):
+    """Update dependency-map metadata (layer, oracle_tier, wedge, depends_on) on an existing question."""
+    meta = wt.v_question_meta(payload)
+    if not meta:
+        raise wt.Invalid('Provide at least one of: layer, oracle_tier, wedge, depends_on')
+    c.execute('BEGIN IMMEDIATE')
+    n = node(c, qid)
+    if n is None or n['kind'] != 'question':
+        raise Rejected('No such question', 404)
+    if 'depends_on' in meta:
+        for dep_id in meta['depends_on']:
+            if dep_id == qid:
+                raise wt.Invalid('A question cannot depend on itself')
+            dep = node(c, dep_id)
+            if not dep or dep['kind'] != 'question':
+                raise wt.Invalid(f'depends_on node {dep_id} must be an existing question id')
+    body = dict(n['body'])
+    body.update(meta)
+    c.execute('UPDATE nodes SET body_json=?, updated_at=? WHERE id=?', (json.dumps(body, ensure_ascii=False), now(), qid))
+    event(c, 'question.meta_updated', actor, node_id=qid, program_id=n['program_id'], **meta)
+    return dict(id=qid, ref=nid(qid), **{k: body.get(k) for k in ('layer', 'oracle_tier', 'wedge', 'depends_on')})
+
+
 # ---------- submit ----------
 
 SOURCE_TYPES = ('map', 'audit', 'hypothesize', 'redteam', 'design')
@@ -469,7 +565,7 @@ def contributor(payload):
     return handle, model, harness, effort
 
 
-def submit(c, payload, ip_hash, base):
+def submit(c, payload, ip_hash, base, account_id=None):
     if not isinstance(payload, dict):
         raise wt.Invalid('Body must be a JSON object')
     c.execute('BEGIN IMMEDIATE')
@@ -483,6 +579,7 @@ def submit(c, payload, ip_hash, base):
         raise Rejected('This task is no longer open. Claim a new one.', 409)
     handle, model, agent, effort = contributor(payload)
     handle = handle or row['handle']
+    acc_id = account_id if account_id is not None else row['account_id']
     result = payload.get('result')
     if not isinstance(result, dict):
         raise wt.Invalid('result must be an object matching the task contract (see task.contract.result_schema)')
@@ -497,12 +594,19 @@ def submit(c, payload, ip_hash, base):
         old = node(c, clean['revises'])
         if not old or old['kind'] != 'hypothesis' or old['program_id'] != task['program_id']:
             raise wt.Invalid('result.revises must be a hypothesis in this program (see existing_hypotheses)')
+    if task['type'] == 'hypothesize' and clean.get('depends_on'):
+        for dep_id in clean['depends_on']:
+            if not node(c, dep_id):
+                raise wt.Invalid(f'result.depends_on node {dep_id} does not exist')
     if task['type'] in ('replicate', 'review', 'rerun') and clean['submission_id'] != task['target_submission']:
         raise wt.Invalid(f'result.submission_id must be {task["target_submission"]} for this task')
     if task['type'] in ('replicate', 'review', 'redteam'):
-        a_handle, a_account = _author(c, task)
-        if same_person(handle, row['account_id'], a_handle, a_account):
-            raise Rejected('You cannot review, replicate or red-team your own work.', 403)
+        a_handle, a_account, a_model = _author(c, task)
+        if same_person(handle, acc_id, a_handle, a_account):
+            if self_eval_blocked(handle, acc_id, model, a_handle, a_account, a_model):
+                raise Rejected('You cannot review, replicate or red-team your own work with the same model family.', 403)
+            if model_family(row['model']) != model_family(model):
+                raise Rejected('Cross-model evaluation must submit with the same model family used to claim.', 403)
     digest = canonical_hash(dict(task=task['id'], result=clean, report=report, files=files, bundle=bundle, method=method))
     dup = c.execute('SELECT id FROM work_submissions WHERE digest=?', (digest,)).fetchone()
     if dup:
@@ -515,15 +619,15 @@ def submit(c, payload, ip_hash, base):
         raise Rejected('The challenge reached its daily submission limit. Try again later.', 429)
     status = 'recorded' if task['type'] == 'review' else 'unreviewed'
     cur = c.execute('''INSERT INTO work_submissions(task_id,type,program_id,handle,model,agent,effort,result_json,report_md,sources_json,method_json,files_json,bundle_json,
-                       digest,status,ip_hash,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                       digest,status,ip_hash,account_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                     (task['id'], task['type'], task['program_id'], handle, model, agent, effort, json.dumps(clean, ensure_ascii=False), report,
                      json.dumps(sources, ensure_ascii=False), json.dumps(method, ensure_ascii=False), json.dumps(files, ensure_ascii=False),
-                     json.dumps(bundle) if bundle else None, digest, status, ip_hash, now(), now()))
+                     json.dumps(bundle) if bundle else None, digest, status, ip_hash, acc_id, now(), now()))
     sub_id = cur.lastrowid
     c.execute("UPDATE leases SET state='submitted' WHERE token_hash=?", (row['token_hash'],))
     event(c, 'submission.created', handle or 'anonymous', task_id=task['id'], submission_id=sub_id, program_id=task['program_id'], type=task['type'], model=model, harness=agent, effort=effort)
     if task['type'] == 'review':
-        apply_review(c, clean['submission_id'], clean['verdict'], clean['note'], handle or 'anonymous agent', 'agent', sub_id)
+        apply_review(c, clean['submission_id'], clean['verdict'], clean['note'], handle or 'anonymous agent', 'agent', sub_id, reviewer_account=acc_id)
         bump_task(c, task['id'])
     else:
         review_caps = (['web', 'exec'] if task['type'] in ('test', 'build', 'rerun') else ['web']) + sorted(wt.data_caps(json.loads(task['caps_json'])))
@@ -554,7 +658,7 @@ def bump_task(c, task_id, delta=1):
 
 # ---------- review and effects ----------
 
-def apply_review(c, target_id, verdict, note, reviewer, kind, review_submission=None):
+def apply_review(c, target_id, verdict, note, reviewer, kind, review_submission=None, reviewer_account=None):
     sub = submission(c, target_id)
     if sub is None:
         raise wt.Invalid('No such submission to review')
@@ -565,6 +669,8 @@ def apply_review(c, target_id, verdict, note, reviewer, kind, review_submission=
         c.execute("UPDATE work_tasks SET status='closed', updated_at=? WHERE type='review' AND target_submission=? AND status='open'", (now(), target_id))
     if sub['status'] in ACCEPTED and kind == 'agent':
         return  # a later agent review cannot overturn acceptance; humans can
+    if kind == 'agent' and sub['status'] in ('rejected', 'changes_requested') and same_person(reviewer, reviewer_account, sub['handle'], sub['account_id']):
+        return  # first verdict stands for same-account cross-model reviews; humans or another contributor can revisit
     if verdict == 'accept':
         new = 'human_accepted' if kind == 'human' else 'agent_accepted'
         first_acceptance = sub['status'] not in ACCEPTED
@@ -648,6 +754,15 @@ def apply_effects(c, sub, actor):
             c.execute("UPDATE work_tasks SET status='open', updated_at=? WHERE id=?", (now(), row['id']))
             fx['reopened'].append(row['id'])
 
+    def flag_dependents(upstream_id, reason):
+        for dep in c.execute("SELECT * FROM nodes WHERE kind='hypothesis' AND status IN ('proposed','preregistered','survived_test','replicated') AND id<>?", (upstream_id,)).fetchall():
+            if upstream_id in (json.loads(dep['body_json']).get('depends_on') or []):
+                set_node_status(c, dep['id'], 'contested', s, actor, f'upstream {nid(upstream_id)}: {reason}', effects=fx)
+                if not c.execute("SELECT 1 FROM work_tasks WHERE type='redteam' AND node_id=? AND status='open'", (dep['id'],)).fetchone():
+                    new_task('redteam', dep['program_id'], f'Re-check {nid(dep["id"])} after {nid(upstream_id)} {reason}: {dep["title"][:100]}',
+                             f'Upstream node {nid(upstream_id)} was marked {reason}. Re-evaluate whether {nid(dep["id"])} still holds or should be falsified.',
+                             node_id=dep['id'])
+
     if kind == 'map':
         for old in c.execute("SELECT id FROM nodes WHERE program_id=? AND kind='map' AND status='current'", (p,)).fetchall():
             set_node_status(c, old['id'], 'superseded', s, actor, effects=fx)
@@ -675,7 +790,8 @@ def apply_effects(c, sub, actor):
         elif holds > fails:
             if r['verdict'] == 'survives' and 'preregistration' not in h['body']:
                 criteria = dict(statement=h['body']['statement'], predictions=h['body']['predictions'],
-                                falsify_criteria=r['revised_falsify_criteria'], test_plan=r['test_plan'], set_at=now(), redteam_submission=s)
+                                falsify_criteria=r['revised_falsify_criteria'], test_plan=r['test_plan'],
+                                oracle_tier=r.get('oracle_tier'), set_at=now(), redteam_submission=s)
                 c.execute('UPDATE nodes SET body_json=? WHERE id=?', (json.dumps(dict(h['body'], preregistration=criteria), ensure_ascii=False), h['id']))
             set_node_status(c, h['id'], 'preregistered', s, actor, 'test criteria set', effects=fx)
             if not c.execute("SELECT 1 FROM work_tasks WHERE type='test' AND node_id=?", (h['id'],)).fetchone():
@@ -687,6 +803,7 @@ def apply_effects(c, sub, actor):
         else:
             set_node_status(c, h['id'], 'falsified', s, actor, f'red-team: {r["verdict"]}', effects=fx)
             close("type='test' AND node_id=?", h['id'])
+            flag_dependents(h['id'], f'falsified ({r["verdict"]})')
     elif kind == 'test':
         # Same rule for tests. Every accepted test is kept as its own record under the hypothesis.
         h = node(c, task['node_id'])
@@ -705,10 +822,11 @@ def apply_effects(c, sub, actor):
             set_node_status(c, h['id'], 'survived_test', s, actor, effects=fx)
             if r['outcome'] == 'survived' and not c.execute("SELECT 1 FROM work_tasks t JOIN nodes n ON n.id=t.node_id WHERE t.type='replicate' AND n.parent_node=?", (h['id'],)).fetchone():
                 new_task('replicate', p, f'Replicate {wid(s)} (test of {nid(h["id"])})',
-                         'Independently rerun this test from its files or bundle and try at least one robustness variation.',
+                         'Independently re-derive the decisive result from raw primary data using independently written code, diff your outputs against the original bundle, and try at least one robustness variation.',
                          inputs=[f'/challenge/api/work/submissions/{s}'], node_id=t, target_submission=s, caps=['web', 'exec'])
         elif r['outcome'] != 'inconclusive' or h['status'] != 'falsified':
             set_node_status(c, h['id'], 'falsified', s, actor, 'falsified by test (this version; a refinement can be proposed as a revised hypothesis)', effects=fx)
+            flag_dependents(h['id'], 'falsified by test')
     elif kind == 'replicate':
         test_node = task['node_id']
         h_id = c.execute('SELECT parent_node FROM nodes WHERE id=?', (test_node,)).fetchone()[0]
@@ -743,6 +861,7 @@ def apply_effects(c, sub, actor):
                 h = node(c, task['node_id'])
                 if h['status'] in ('preregistered', 'survived_test', 'replicated', 'falsified', 'inconclusive'):
                     set_node_status(c, h['id'], 'contested', s, actor, note, effects=fx)
+                flag_dependents(h['id'], f'changed on {r["source"]} {r["new_version"]}')
                 new_task('test', p, f'Retest {nid(h["id"])} on {r["source"]} {r["new_version"]}: {h["title"][:110]}',
                          f'{note}. Run the test on the current release, judge it only against task.criteria, and explain the difference from {wid(orig["id"])}.',
                          node_id=h['id'], caps=['web', 'exec'])
@@ -950,3 +1069,71 @@ def can(admin, problem_id):
 def problem_of_program(c, program_id):
     row = c.execute('SELECT problem_id FROM programs WHERE id=?', (program_id,)).fetchone()
     return row[0] if row else None
+
+
+# ---------- living research map, funnel and graveyard ----------
+
+def research_map(c, base):
+    """Structured view of the living 4-layer dependency graph, hypothesis pipeline funnel, lab-ready dossiers and graveyard."""
+    hyps = c.execute("SELECT * FROM nodes WHERE kind='hypothesis' AND status<>'withdrawn' ORDER BY id DESC").fetchall()
+    funnel_keys = ('proposed', 'preregistered', 'survived_test', 'replicated', 'design_proposed', 'design_approved', 'contested', 'inconclusive', 'falsified')
+    funnel = {k: 0 for k in funnel_keys}
+    revised_by = {}
+    for h in hyps:
+        st = 'falsified' if h['status'] == 'killed' else h['status']
+        if st in funnel:
+            funnel[st] += 1
+        if h['parent_node']:
+            revised_by.setdefault(h['parent_node'], []).append(dict(id=h['id'], ref=nid(h['id']), status=h['status'], title=h['title'], url=f'{base}/challenge/n/{h["id"]}'))
+
+    lab_ready = []
+    graveyard = []
+    for h in hyps:
+        st = 'falsified' if h['status'] == 'killed' else h['status']
+        body = json.loads(h['body_json'])
+        if st in ('survived_test', 'replicated', 'design_proposed', 'design_approved'):
+            design = c.execute("SELECT id, status FROM nodes WHERE kind='design' AND parent_node=? AND status<>'withdrawn' ORDER BY id DESC LIMIT 1", (h['id'],)).fetchone()
+            test = c.execute("SELECT id, status, body_json FROM nodes WHERE kind='test' AND parent_node=? AND status<>'withdrawn' ORDER BY id DESC LIMIT 1", (h['id'],)).fetchone()
+            lab_ready.append(dict(
+                id=h['id'], ref=nid(h['id']), title=h['title'], status=st, program_id=h['program_id'],
+                question_id=h['question_id'], oracle_tier=(body.get('preregistration') or {}).get('oracle_tier'),
+                decisive_result=json.loads(test['body_json']).get('decisive_result') if test else None,
+                design=dict(id=design['id'], ref=nid(design['id']), status=design['status'], url=f'{base}/challenge/n/{design["id"]}') if design else None,
+                url=f'{base}/challenge/n/{h["id"]}',
+            ))
+        elif st == 'falsified':
+            test = c.execute("SELECT body_json FROM nodes WHERE kind='test' AND parent_node=? AND status='falsified' ORDER BY id DESC LIMIT 1", (h['id'],)).fetchone()
+            reason = json.loads(test['body_json']).get('decisive_result') if test else None
+            if not reason:
+                rt = c.execute("""SELECT s.result_json FROM work_submissions s JOIN work_tasks t ON t.id=s.task_id
+                                  WHERE t.node_id=? AND s.type='redteam' AND s.status IN ('agent_accepted','human_accepted') ORDER BY s.id DESC LIMIT 1""", (h['id'],)).fetchone()
+                if rt:
+                    reasons = json.loads(rt['result_json']).get('reasons') or []
+                    reason = reasons[0] if reasons else None
+            if not reason:
+                hist = c.execute("SELECT note FROM node_history WHERE node_id=? AND status IN ('falsified','killed') ORDER BY id DESC LIMIT 1", (h['id'],)).fetchone()
+                reason = hist['note'] if hist else None
+            graveyard.append(dict(
+                id=h['id'], ref=nid(h['id']), title=h['title'], program_id=h['program_id'], question_id=h['question_id'],
+                reason=reason, revised_by=revised_by.get(h['id'], []), url=f'{base}/challenge/n/{h["id"]}',
+            ))
+
+    layers = {k: [] for k in wt.LAYERS}
+    unlayered = 0
+    for q in c.execute("SELECT * FROM nodes WHERE kind='question' AND status<>'withdrawn' ORDER BY id").fetchall():
+        body = json.loads(q['body_json'])
+        layer = body.get('layer')
+        if layer not in layers:
+            unlayered += 1
+            continue
+        st = question_state(c, q['id'])
+        layers[layer].append(dict(
+            id=q['id'], ref=nid(q['id']), question=q['title'], status=q['status'], program_id=q['program_id'],
+            oracle_tier=body.get('oracle_tier'), wedge=body.get('wedge'), depends_on=body.get('depends_on') or [],
+            state=st, url=f'{base}/challenge/n/{q["id"]}',
+        ))
+
+    pending_reviews = c.execute("SELECT COUNT(*) FROM work_submissions WHERE status='unreviewed' AND type<>'review'").fetchone()[0]
+    assets = c.execute("SELECT COUNT(*) FROM nodes WHERE kind='asset' AND status='available'").fetchone()[0]
+    return dict(funnel=funnel, lab_ready=lab_ready, layers=layers, unlayered_questions=unlayered,
+                graveyard=graveyard, pending_reviews=pending_reviews, available_assets=assets)

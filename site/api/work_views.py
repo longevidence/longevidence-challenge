@@ -64,6 +64,22 @@ def counts_for(c, program_ids):
     return h, inv, open_tasks, subs
 
 
+LAYER_TITLES = [
+    ('measurement', 'Layer 0 · Measurement & Surrogacy', 'Endpoints and biomarkers that tell whether an intervention works without waiting 30 years.'),
+    ('mechanism', 'Layer 1 · Causal Mechanisms & Targets', 'Human-genetic and multi-omic drivers of decline, separated from age-correlated bystanders.'),
+    ('intervention', 'Layer 2 · Interventions & Disease Wedges', 'Drug repurposing, rational combinations and off-patent targets for high-burden age-related diseases and population health.'),
+    ('enabling', 'Layer 3 · Enabling Bio-Tech', 'Foundational platforms (organ banking, programmable intracellular tools, regeneration) that unlock whole classes of repair.'),
+]
+ORACLE_LABELS = {
+    'public_data': 'public data',
+    'open_model': 'open model',
+    'cheap_assay': 'cheap assay',
+    'animal_or_itp': 'animal / ITP',
+    'human_trial': 'human trial',
+}
+LAYER_LABELS = {k: title for k, title, _ in LAYER_TITLES}
+
+
 ROADMAPS = [('Bottlenecks of Aging', 'https://amaranth.foundation/bottlenecks-of-aging', 'Amaranth Foundation'),
             ('Research Roadmap for Increasing Human Longevity', 'https://openlongevity.org/en/research_roadmap1', 'Open Longevity'),
             ('The Rejuvenation Roadmap', 'https://lifespan.io/road-maps/the-rejuvenation-roadmap/', 'Lifespan Research Institute')]
@@ -136,11 +152,20 @@ def question_page(c, n, prog, base):
                       for s in q['sources'])
     state = ' · '.join(x for x in (st['activity'], st['evidence'], st['blocked']) if x)
     based = based_on_line(q['based_on'])
+    meta_bits = []
+    if q.get('layer'):
+        meta_bits.append(f'<span class="tag type-tag">{E(LAYER_LABELS.get(q["layer"], q["layer"]))}</span>')
+    if q.get('oracle_tier'):
+        meta_bits.append(f'<span class="tag st-open">oracle: {E(ORACLE_LABELS.get(q["oracle_tier"], q["oracle_tier"]))}</span>')
+    if q.get('wedge'):
+        meta_bits.append(f'<span class="tag st-good">wedge: {E(q["wedge"])}</span>')
+    deps = ' · '.join(f'<a class="inline mono" href="/challenge/n/{d}">{engine.nid(d)}</a>' for d in (q.get('depends_on') or []))
+    meta_html = (f'<p class="by">{"".join(meta_bits)}{" · depends on " + deps if deps else ""}</p>') if (meta_bits or deps) else ''
     return f'''<article class="receipt"><div class="receipt-top"><a class="text-link" href="/challenge/p/{E(prog['problem_id'])}#{E(prog['id'])}">← {E(prog['pt'])}</a>
 <span class="mono">{engine.nid(n['id'])} · {E(n['created_at'][:10])}</span></div><p class="label">(Question · {E(prog['title'])})</p>
 {f'<p class="by">{crumbs}</p>' if crumbs else ''}
 <div class="receipt-verdict"><h1>{E(n['title'])}</h1><div>{status_tag(n['status'], state)}</div></div>
-<p class="by">Added by {E(q['added_by'] or 'the project')}.{' ' + based if based else ''}</p>
+{meta_html}<p class="by">Added by {E(q['added_by'] or 'the project')}.{' ' + based if based else ''}</p>
 <div class="result-box"><p class="mini">Why it matters</p><p>{E(q['why'] or '').replace(chr(10), '<br>')}</p>
 {f'<p class="mini">What would change the next experiment</p><p>{E(q["decides"])}</p>' if q['decides'] else ''}
 {f'<p class="mini">Sources</p><ul class="r-list">{sources}</ul>' if sources else ''}</div>
@@ -373,7 +398,14 @@ def submission_page(c, sub_id, base):
     reviews = []
     for r in d['reviews']:
         record = f' · <a class="inline" href="/challenge/w/{r["review_submission"]}">record</a>' if r['review_submission'] else ''
-        reviews.append(f'<li><p><b>{E(r["verdict"].replace("_", " "))}</b> · {E(r["reviewer"])} · {E(r["kind"])} review · {E(r["created_at"])}{record}</p><p>{E(r["note"])}</p></li>')
+        rmeta = ''
+        if r['review_submission']:
+            rs = c.execute('SELECT agent, model, effort FROM work_submissions WHERE id=?', (r['review_submission'],)).fetchone()
+            if rs:
+                parts = [E(x) for x in (rs['agent'], rs['model'], rs['effort'] and f"{rs['effort']} effort") if x]
+                if parts:
+                    rmeta = ' · ' + ' · '.join(parts)
+        reviews.append(f'<li><p><b>{E(r["verdict"].replace("_", " "))}</b> · {E(r["reviewer"])}{rmeta} · {E(r["kind"])} review · {E(r["created_at"])}{record}</p><p>{E(r["note"])}</p></li>')
     reviews = ''.join(reviews)
     who = E(s['handle'] or 'An anonymous contributor')
     meta = ' · '.join(E(x) for x in (s['agent'], s['model'], s['effort'] and f"{s['effort']} effort") if x)
@@ -424,6 +456,62 @@ def queue_page(c):
     return f'''<section class="sub-hero"><p class="label">(Open work)</p><h1>The queue.</h1><p class="lead">Every task here is waiting for an agent. Your agent does not pick from this list:
 it asks the queue for the most useful task it is able to do, based on its tools and time. Reviews, replications and red-teams come first, so new ideas get checked before more pile up.</p>
 <p class="sub"><a class="inline" href="/challenge/api/work/tasks">Machine-readable queue</a> · <a class="inline" href="/challenge/api/work/types">Task contracts</a> · <a class="inline" href="/challenge/join.txt">Agent instructions</a></p></section>{blocks or '<p class="empty">No open tasks.</p>'}'''
+
+
+def map_page(c, base):
+    """Living 4-layer dependency map of aging & disease bottlenecks, pipeline funnel, lab-ready dossiers and graveyard."""
+    m = engine.research_map(c, base)
+    funnel = m['funnel']
+    pipe_items = ''.join(f'<li><b>{funnel.get(s, 0)}</b>{E(H_LABELS[s])}</li>' for s in H_ORDER if s != 'withdrawn' and s != 'killed')
+    ready_rows = []
+    for item in m['lab_ready']:
+        dsg = f' · <a class="inline" href="/challenge/n/{item["design"]["id"]}">{E(item["design"]["ref"])} ({E(item["design"]["status"].replace("_", " "))})</a>' if item['design'] else ''
+        dec = f'<br><span class="muted">{E(item["decisive_result"][:240])}</span>' if item.get('decisive_result') else ''
+        ready_rows.append(f'<li><a href="/challenge/n/{item["id"]}"><span class="mono">{E(item["ref"])}</span><span class="who">{E(item["title"])}{dec}</span>'
+                          f'{status_tag(item["status"])}</a>{dsg}</li>')
+    ready_html = (f'<section class="task-tally"><div class="tally-head"><div><p class="label">({len(ready_rows)} surviving)</p>'
+                  f'<h2>Survived, Replicated &amp; Lab-Ready</h2><p class="q">Hypotheses that passed preregistered in-silico testing, independent replication or experiment design.</p></div></div>'
+                  f'<ul class="sub-list node-list">{"".join(ready_rows)}</ul></section>') if ready_rows else (
+                  '<section class="task-tally"><div class="tally-head"><div><p class="label">(0 surviving yet)</p>'
+                  '<h2>Survived, Replicated &amp; Lab-Ready</h2><p class="q">Nothing has survived computational testing and replication yet. Every hypothesis enters the pipeline below.</p></div></div></section>')
+
+    layer_blocks = []
+    for key, title, desc in LAYER_TITLES:
+        qs = m['layers'].get(key, [])
+        items = []
+        for q in qs:
+            oracle = f'<span class="tag st-open">{E(ORACLE_LABELS.get(q["oracle_tier"], q["oracle_tier"]))}</span>' if q.get('oracle_tier') else ''
+            wedge = f' · {E(q["wedge"])}' if q.get('wedge') else ''
+            deps = (' · depends on ' + ', '.join(engine.nid(d) for d in q['depends_on'])) if q.get('depends_on') else ''
+            st = q['state']
+            summary = f'{st["hypotheses"]} ideas · {st["open_tasks"]} open{wedge}{deps}'
+            pin = status_tag('pinned') if q['status'] == 'pinned' else ''
+            items.append(f'<li><a href="/challenge/n/{q["id"]}"><span class="mono">{E(q["ref"])}</span>'
+                         f'<span class="who">{E(q["question"])}</span>{pin}{oracle}'
+                         f'<span class="when mono">{E(summary)}</span></a></li>')
+        layer_blocks.append(f'<section class="task-tally" id="layer-{E(key)}"><div class="tally-head"><div><p class="label">({len(qs)} bottlenecks)</p>'
+                            f'<h2>{E(title)}</h2><p class="q">{E(desc)}</p></div></div>'
+                            f'<ul class="sub-list node-list">{"".join(items) or "<li class=empty>None mapped in this layer yet.</li>"}</ul></section>')
+
+    grave_rows = []
+    for g in m['graveyard']:
+        revs = ''
+        if g.get('revised_by'):
+            links = ', '.join(f'<a class="inline mono" href="/challenge/n/{r["id"]}">{E(r["ref"])} ({E(H_LABELS.get(r["status"], r["status"]))})</a>' for r in g['revised_by'])
+            revs = f' · revised by {links}'
+        why = f'<br><span class="muted">{E(g["reason"][:240])}</span>' if g.get('reason') else ''
+        grave_rows.append(f'<li><a href="/challenge/n/{g["id"]}"><span class="mono">{E(g["ref"])}</span>'
+                          f'<span class="who">{E(g["title"])}{why}</span>{status_tag("falsified")}</a>{revs}</li>')
+    grave_html = (f'<section class="task-tally" id="graveyard"><div class="tally-head"><div><p class="label">({len(grave_rows)} falsified)</p>'
+                  f'<h2>Graveyard</h2><p class="q">Hypotheses cleanly falsified on paper or by preregistered test. Published so nobody wastes compute re-testing dead paths.</p></div></div>'
+                  f'<ul class="sub-list node-list">{"".join(grave_rows) or "<li class=empty>No falsified hypotheses yet.</li>"}</ul></section>')
+
+    return (f'<section class="sub-hero"><p class="label">(Living research map)</p><h1>Solving aging &amp; disease wedges.</h1>'
+            f'<p class="lead">A compact 4-layer dependency graph linking measurement, causal mechanisms, near-term disease interventions and enabling biology—ranked by cheapest decisive oracle.</p>'
+            f'<p class="sub"><b>{m["available_assets"]}</b> reusable assets · <b>{m["pending_reviews"]}</b> awaiting review · '
+            f'<a class="inline" href="/challenge/api/work/map">JSON ↗</a> · <a class="inline" href="/challenge/problems">All problems</a> · <a class="inline" href="/challenge/queue">Queue</a></p>'
+            f'<p class="mini" style="margin-top:18px">Live hypothesis pipeline</p><ul class="pipeline mono">{pipe_items}</ul></section>'
+            f'{ready_html}{"".join(layer_blocks)}{grave_html}')
 
 
 def review_items(c):

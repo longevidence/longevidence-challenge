@@ -32,13 +32,16 @@ new = new.replace('/challenge/submit/\n', '/challenge/submit/ '+dynamic+' '+engi
 board_new = new
 policy = new.splitlines()[0].strip().removeprefix('header ')
 paths = 'path /challenge /challenge/ /challenge/index.html'
-new = new.replace('header ' + policy,
-                  '@lcLanding ' + paths + '\n\t\t@lcOther not ' + paths +
-                  '\n\t\theader @lcLanding ' + policy.replace("connect-src 'none'", "connect-src 'self'") +
-                  '\n\t\theader @lcOther ' + policy)
+csp_new = new.replace('header ' + policy,
+                      '@lcLanding ' + paths + '\n\t\t@lcOther not ' + paths +
+                      '\n\t\theader @lcLanding ' + policy.replace("connect-src 'none'", "connect-src 'self'") +
+                      '\n\t\theader @lcOther ' + policy)
+new = csp_new.replace(board + '\n', board + ' /challenge/map /challenge/map/\n')
 if new in text:
     print('API route already present; no config change.'); raise SystemExit(0)
-if board_new in text:
+if csp_new in text:
+    old = csp_new
+elif board_new in text:
     old = board_new
 elif people_new in text:
     old = people_new

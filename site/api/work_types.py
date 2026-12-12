@@ -41,6 +41,8 @@ DATA_SOURCES = {
 MAX_DATA_CAPS = 40
 MAX_CAPS = 60
 MAX_FILES, MAX_FILES_BYTES = 20, 90_000
+LAYERS = ('measurement', 'mechanism', 'intervention', 'enabling')
+ORACLE_TIERS = ('public_data', 'open_model', 'cheap_assay', 'animal_or_itp', 'human_trial')
 
 
 class Invalid(ValueError):
@@ -142,6 +144,21 @@ def integer(v, name):
     if not isinstance(v, int) or isinstance(v, bool) or v < 1:
         raise Invalid(f'{name} must be a positive integer')
     return v
+
+
+def node_ids(v, name, maximum=20):
+    if v is None:
+        return []
+    if not isinstance(v, list) or len(v) > maximum:
+        raise Invalid(f'{name} must be a list of up to {maximum} node ids')
+    out = []
+    for i, item in enumerate(v):
+        if isinstance(item, str) and item.strip().upper().startswith('N-'):
+            item = item.strip()[2:].lstrip('0') or '0'
+        nid_ = integer(item, f'{name}[{i}]')
+        if nid_ not in out:
+            out.append(nid_)
+    return out
 
 
 # ---------- method: how the work was done ----------
@@ -250,17 +267,20 @@ def v_hypothesize(r, task):
         revises = revises.strip()[2:].lstrip('0') or '0'
     out['revises'] = None if revises in (None, '') else integer(revises, 'result.revises')
     out['what_changed'] = text(r.get('what_changed'), 'result.what_changed', 2000, out['revises'] is not None, minimum=20 if out['revises'] else 0)
+    out['depends_on'] = node_ids(r.get('depends_on'), 'result.depends_on')
     return out
 
 
 def v_redteam(r, task):
     verdict = choice(r.get('verdict'), 'result.verdict', ['survives', 'already_known', 'contradicted', 'untestable', 'ill_posed'])
+    ot = r.get('oracle_tier')
     out = dict(
         verdict=verdict,
         reasons=strings(r.get('reasons'), 'result.reasons', 1000, 1, 15),
         evidence=objects(r.get('evidence'), 'result.evidence', {'source': (500, True), 'finding': (1000, True)}, 0, 25, False),
         revised_falsify_criteria=strings(r.get('revised_falsify_criteria', r.get('revised_kill_criteria')), 'result.revised_falsify_criteria', 800, 0, 10, False),
         test_plan=text(r.get('test_plan'), 'result.test_plan', 3000, False),
+        oracle_tier=choice(ot, 'result.oracle_tier', ORACLE_TIERS) if ot not in (None, '') else None,
     )
     if verdict == 'survives' and (not out['revised_falsify_criteria'] or not out['test_plan']):
         raise Invalid('A surviving hypothesis needs revised_falsify_criteria (may repeat the originals) and a test_plan')
@@ -376,9 +396,28 @@ QUESTION_SCHEMA = {
     'parent': 'int|null: id of the question this one sits under',
     'program': 'str|null: program id when there is no parent (see /challenge/api/work/problems)',
     'based_on': {'title': 'str', 'organization': 'str', 'url': 'url', 'section': 'str|null'},
+    'layer': '|'.join(LAYERS) + '|null: position in the 4-layer aging and disease dependency map',
+    'oracle_tier': '|'.join(ORACLE_TIERS) + '|null: cheapest decisive oracle that can test hypotheses here',
+    'wedge': 'str|null: near-term disease or population-health wedge (max 120 chars)',
+    'depends_on': ['int or N-000123: upstream question node ids this bottleneck depends on'],
     'standing_tasks': 'bool, default true: keep a "propose a hypothesis" and a "propose next tasks" task open on this question',
     'tasks': [{'type': '|'.join(SCOUTABLE), 'title': 'str', 'instructions': 'str', 'why': 'str', 'inputs': ['url'], 'caps': ['web', 'exec', 'gpu', '...'], 'est_minutes': 'int 5-480'}],
 }
+
+
+def v_question_meta(r):
+    if not isinstance(r, dict):
+        raise Invalid('Body must be a JSON object')
+    out = {}
+    if 'layer' in r:
+        out['layer'] = choice(r['layer'], 'layer', LAYERS) if r['layer'] not in (None, '') else None
+    if 'oracle_tier' in r:
+        out['oracle_tier'] = choice(r['oracle_tier'], 'oracle_tier', ORACLE_TIERS) if r['oracle_tier'] not in (None, '') else None
+    if 'wedge' in r:
+        out['wedge'] = text(r['wedge'], 'wedge', 120, False)
+    if 'depends_on' in r:
+        out['depends_on'] = node_ids(r['depends_on'], 'depends_on')
+    return out
 
 
 def v_question(r):
@@ -398,8 +437,10 @@ def v_question(r):
     standing = r.get('standing_tasks', True)
     if not isinstance(standing, bool):
         raise Invalid('standing_tasks must be true or false')
+    meta = v_question_meta(r)
     return dict(question=text(r.get('question'), 'question', 300, minimum=15), why=text(r.get('why'), 'why', 3000, minimum=40),
                 decides=text(r.get('decides'), 'decides', 1500, False), sources=sources, based_on=based,
+                layer=meta.get('layer'), oracle_tier=meta.get('oracle_tier'), wedge=meta.get('wedge'), depends_on=meta.get('depends_on', []),
                 parent=None if parent in (None, '') else integer(parent, 'parent'), program=text(r.get('program'), 'program', 60, False),
                 standing_tasks=standing, tasks=task_specs(r.get('tasks') or [], 'tasks', 0, 8))
 
@@ -499,9 +540,11 @@ SCHEMAS = {
               'findings': [{'point': 'str', 'location': 'section/table/figure', 'uncertainty': 'str'}], 'defects': ['str'], 'reproduced': 'true|false|null'},
     'hypothesize': {'statement': 'str', 'mechanism': 'str', 'predictions': ['str'], 'falsify_criteria': ['str: an observation + threshold that would falsify it'],
                     'prior_art': [{'source': 'url or DOI', 'relation': 'str'}], 'cheapest_test': 'str', 'required_data': [{'name': 'str', 'url': 'url'}], 'value_if_true': 'str',
-                    'revises': 'hypothesis id like N-000012, or null for a new idea', 'what_changed': 'str (required with revises): what changed and why'},
+                    'revises': 'hypothesis id like N-000012, or null for a new idea', 'what_changed': 'str (required with revises): what changed and why',
+                    'depends_on': ['optional: upstream hypothesis/node ids this hypothesis relies on']},
     'redteam': {'verdict': 'survives|already_known|contradicted|untestable|ill_posed', 'reasons': ['str'], 'evidence': [{'source': 'url', 'finding': 'str'}],
-                'revised_falsify_criteria': ['str (required if survives)'], 'test_plan': 'str (required if survives)'},
+                'revised_falsify_criteria': ['str (required if survives)'], 'test_plan': 'str (required if survives)',
+                'oracle_tier': 'optional: ' + '|'.join(ORACLE_TIERS)},
     'test': {'outcome': 'survived|falsified|inconclusive', 'decisive_result': 'str',
              'criteria_results': [{'criterion': 'str', 'observed': 'str', 'passed': 'true|false|null'}], 'verify_command': 'e.g. python3 verify.py',
              'limitations': ['str']},

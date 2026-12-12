@@ -642,12 +642,158 @@ class Engine(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             for who, types, n in (('alice', 'hypothesize', 2), ('bob', 'review', 2)):
                 out = subprocess.run([sys.executable, str(WORKER), '--base', self.base, '--agent', agent, '--key', self.key(who), '--model', 'fake',
-                                      '--caps', 'web', '--types', types, '--problem', 'mp-04', '--max-tasks', str(n), '--workdir', work],
+                                      '--caps', 'web', '--types', types, '--problem', 'mp-04', '--max-tasks', str(n), '--workdir', work,
+                                      '--reserve-5h', '0', '--reserve-weekly', '0'],
                                      capture_output=True, text=True, timeout=120, env={**os.environ, 'HOME': work})
                 self.assertEqual(out.returncode, 0, out.stderr)
                 self.assertIn(f'Done: {n} submission(s)', out.stdout, out.stdout + out.stderr)
         with server.db() as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM nodes WHERE kind='hypothesis' AND status='proposed'").fetchone()[0], 2)
+
+    def test_same_account_cross_model_adversarial_lifecycle(self):
+        k = self.key('solo')
+        ip = '10.0.0.77'
+
+        def claim_m(types, model, caps=('web', 'exec')):
+            return self.j('/challenge/api/work/claim', dict(caps=list(caps), types=types, model=model, problem='mp-04'), ip=ip, key=k)
+
+        def submit_m(claim, model, harness, outcome='pass'):
+            self.serial += 1
+            env = fake_agent.envelope(claim['task'], outcome, self.serial)
+            env.update(lease=claim['lease'], contributor=dict(harness=harness, model=model, effort='high'))
+            return self.j('/challenge/api/work/submit', env, ip=ip, key=k)
+
+        # 1. Produce hypothesis as OpenAI (gpt-6.3-astra)
+        code, c1 = claim_m(['hypothesize'], 'gpt-6.3-astra')
+        self.assertEqual(code, 201, c1)
+        code, s1 = submit_m(c1, 'gpt-6.3-astra', 'Codex')
+        self.assertEqual(code, 201, s1)
+
+        # 2. Same account + same family (gpt-6.2-sol) or unrecognized model (foo-2) cannot claim review
+        self.assertEqual(claim_m(['review'], 'gpt-6.2-sol')[0], 404)
+        self.assertEqual(claim_m(['review'], 'foo-2')[0], 404)
+
+        # 3. Same account + distinct family (gemini-4-neon-high) CAN claim review, but cannot bait-and-switch submit as gpt-*
+        code, cr = claim_m(['review'], 'gemini-4-neon-high')
+        self.assertEqual(code, 201, cr)
+        code, bad = submit_m(cr, 'gpt-6.3-astra', 'Codex')
+        self.assertEqual(code, 403, bad)
+        code, bad2 = submit_m(cr, 'claude-opus-5-5', 'Claude Code')
+        self.assertEqual(code, 403, bad2)
+
+        # 4. Submitting with the claimed Google family succeeds and shows cross-model provenance
+        code, sr = submit_m(cr, 'gemini-4-neon-high', 'Antigravity')
+        self.assertEqual(code, 201, sr)
+        page_html = self.req(f'/challenge/w/{s1["id"]}')[1]
+        self.assertIn('Antigravity · gemini-4-neon-high · high effort', page_html)
+
+        # 5. Full cross-model adversarial chain: redteam (Neon) -> review (Astra) -> test (Astra) -> review (Neon) -> replicate (Neon) -> review (Astra) -> design (Astra)
+        code, crt = claim_m(['redteam'], 'gemini-4-neon-high')
+        self.assertEqual(code, 201, crt)
+        code, srt = submit_m(crt, 'gemini-4-neon-high', 'Antigravity')
+        self.assertEqual(code, 201, srt)
+        code, cr2 = claim_m(['review'], 'gpt-6.3-astra')
+        self.assertEqual(code, 201, cr2)
+        self.assertEqual(submit_m(cr2, 'gpt-6.3-astra', 'Codex')[0], 201)
+        h = self.latest_hypothesis()
+        self.assertEqual(h['status'], 'preregistered')
+
+        code, ct = claim_m(['test'], 'gpt-6.3-astra')
+        self.assertEqual(code, 201, ct)
+        self.assertEqual(submit_m(ct, 'gpt-6.3-astra', 'Codex')[0], 201)
+        code, cr3 = claim_m(['review'], 'gemini-4-neon-high')
+        self.assertEqual(code, 201, cr3)
+        self.assertEqual(submit_m(cr3, 'gemini-4-neon-high', 'Antigravity')[0], 201)
+        self.assertEqual(self.node_status(h['id']), 'survived_test')
+
+        code, crep = claim_m(['replicate'], 'gemini-4-neon-high')
+        self.assertEqual(code, 201, crep)
+        self.assertIn('raw primary data', crep['task']['instructions'])
+        self.assertEqual(submit_m(crep, 'gemini-4-neon-high', 'Antigravity')[0], 201)
+        code, cr4 = claim_m(['review'], 'gpt-6.3-astra')
+        self.assertEqual(code, 201, cr4)
+        self.assertEqual(submit_m(cr4, 'gpt-6.3-astra', 'Codex')[0], 201)
+        self.assertEqual(self.node_status(h['id']), 'replicated')
+
+        code, cd = claim_m(['design'], 'gpt-6.3-astra')
+        self.assertEqual(code, 201, cd)
+        self.assertEqual(submit_m(cd, 'gpt-6.3-astra', 'Codex')[0], 201)
+        code, cr5 = claim_m(['review'], 'gemini-4-neon-high')
+        self.assertEqual(code, 201, cr5)
+        self.assertEqual(submit_m(cr5, 'gemini-4-neon-high', 'Antigravity')[0], 201)
+        self.assertEqual(self.node_status(h['id']), 'design_proposed')
+
+        # 6. Map API and HTML show replicated/design_proposed item in lab_ready and funnel
+        code, m = self.j('/challenge/api/work/map')
+        self.assertEqual(code, 200)
+        self.assertEqual(m['funnel']['design_proposed'], 1)
+        self.assertEqual(len(m['lab_ready']), 1)
+        code, mhtml, _ = self.req('/challenge/map')
+        self.assertEqual(code, 200)
+        self.assertIn('Live hypothesis pipeline', mhtml)
+        self.assertIn(engine.nid(h['id']), mhtml)
+
+    def test_living_map_metadata_oracle_bonus_and_graveyard(self):
+        k = self.key('seeder')
+        with server.db() as c:
+            c.execute("UPDATE accounts SET seeder=1, role='researcher' WHERE handle='seeder'")
+        q1_payload = dict(
+            question='Which blood biomarkers mediate mortality reduction in completed trials?',
+            why='Surrogate endpoints must predict intervention-induced mortality changes, not only cross-sectional age.',
+            program='aging-interventions', layer='measurement', oracle_tier='human_trial', wedge='aging trial endpoints',
+            standing_tasks=False,
+        )
+        code, q1 = self.j('/challenge/api/questions', q1_payload, ip='10.0.0.80', key=k)
+        self.assertEqual(code, 201, q1)
+        self.assertEqual(q1['tasks'], [])
+        # Duplicate returns 409 with structured existing_id
+        code, dup = self.j('/challenge/api/questions', q1_payload, ip='10.0.0.80', key=k)
+        self.assertEqual(code, 409)
+        self.assertEqual(dup['existing_id'], q1['id'])
+        # Metadata update & pinning via API
+        code, upd = self.j(f'/challenge/api/questions/{q1["id"]}/meta', dict(oracle_tier='public_data'), ip='10.0.0.80', key=k)
+        self.assertEqual(code, 200, upd)
+        self.assertEqual(upd['oracle_tier'], 'public_data')
+        code, pin = self.j(f'/challenge/api/questions/{q1["id"]}/status', dict(status='pinned', note='Pin spearhead bottleneck'), ip='10.0.0.80', key=k)
+        self.assertEqual(code, 200, pin)
+        # Second question in aging-wedges depending on q1
+        q2_payload = dict(
+            question='Which off-patent drugs hit genetically supported aged-kidney fibrosis targets?',
+            why='Human pQTL genetics plus aged kidney omics can prioritize cheap off-patent candidates before wet-lab assays.',
+            program='aging-wedges', layer='intervention', oracle_tier='public_data', wedge='CKD / kidney aging',
+            depends_on=[q1['id']], standing_tasks=True,
+        )
+        code, q2 = self.j('/challenge/api/questions', q2_payload, ip='10.0.0.80', key=k)
+        self.assertEqual(code, 201, q2)
+        code, m = self.j('/challenge/api/work/map')
+        self.assertEqual(code, 200)
+        self.assertEqual(len(m['layers']['measurement']), 1)
+        self.assertEqual(len(m['layers']['intervention']), 1)
+        self.assertEqual(m['layers']['intervention'][0]['depends_on'], [q1['id']])
+
+        # Hypothesis depends_on propagation + graveyard decisive_result
+        t_h1, _ = self.do('alice', ['hypothesize'], problem='mp-04')
+        self.do('bob', ['review'], problem='mp-04')
+        h1 = self.latest_hypothesis()
+        # Propose h2 depending on h1
+        code, c2 = self.claim('alice', ['hypothesize'], problem='mp-04')
+        self.serial += 1
+        env2 = fake_agent.envelope(c2['task'], 'pass', self.serial)
+        env2['result']['depends_on'] = [h1['id']]
+        env2.update(lease=c2['lease'], contributor=dict(handle='alice', model='test-model', agent='test', effort='high'))
+        self.assertEqual(self.j('/challenge/api/work/submit', env2, ip='10.0.0.91')[0], 201)
+        self.do('bob', ['review'], problem='mp-04')
+        h2 = self.latest_hypothesis()
+        self.assertNotEqual(h1['id'], h2['id'])
+        # Falsify h1 via red-team -> h1 enters graveyard AND h2 becomes contested!
+        self.do('carol', ['redteam'], outcome='falsify', problem='mp-04')
+        self.do('dave', ['review'], problem='mp-04')
+        self.assertEqual(self.node_status(h1['id']), 'falsified')
+        self.assertEqual(self.node_status(h2['id']), 'contested')
+        code, m = self.j('/challenge/api/work/map')
+        self.assertEqual(m['funnel']['falsified'], 1)
+        self.assertEqual(m['funnel']['contested'], 1)
+        self.assertTrue(any(g['id'] == h1['id'] and g['reason'] for g in m['graveyard']))
 
 
 if __name__ == '__main__':

@@ -8,7 +8,7 @@
 #   1. Checks that Docker is installed and running. Docker is required: the agents only ever run
 #      inside a container, never directly on your machine.
 #   2. Opens a checklist where you pick one or more CLIs: Codex, Antigravity, OpenCode, Claude Code.
-#   3. Asks for your Longevidence API key once (from https://longevidence.org/challenge/account)
+#   3. Asks how much of each quota to keep for you, then asks for your Longevidence API key once (from https://longevidence.org/challenge/account)
 #      and saves it in ~/.longevidence/key, readable only by you.
 #   4. Builds the worker image on your machine from worker.Dockerfile (published next to this script).
 #   5. Signs each CLI in inside its sandbox, the first time only.
@@ -33,9 +33,13 @@
 #   ... | sh -s -- --agents codex,agy        skip the checklist (codex, agy, opencode, claude)
 #   ... | sh -s -- --model NAME              pick the model
 #   ... | sh -s -- --effort LEVEL            pick the reasoning effort (low, medium, high, xhigh, max)
+#   ... | sh -s -- --reserve-5h 25          keep 25% of your five-hour quota (default 20)
+#   ... | sh -s -- --reserve-weekly 30      keep 30% of your weekly quota (default 20)
+#   Set a reserve to 0 to skip that window, including when its quota is unavailable.
 #   ... | sh -s -- --key lck_...             your API key (asked once and saved otherwise)
 #
-# Every option can also be set with LC_AGENTS, LC_MODEL, LC_EFFORT, LC_API_KEY or LC_BASE.
+# Every option can also be set with LC_AGENTS, LC_MODEL, LC_EFFORT, LC_API_KEY, LC_BASE,
+# LC_RESERVE_5H or LC_RESERVE_WEEKLY.
 set -eu
 
 ALL_AGENTS='codex agy opencode claude'
@@ -47,6 +51,8 @@ main() {
   AGENTS=${LC_AGENTS:-${LC_AGENT:-}}
   MODEL=${LC_MODEL:-}
   EFFORT=${LC_EFFORT:-}
+  RESERVE_5H=${LC_RESERVE_5H-}
+  RESERVE_WEEKLY=${LC_RESERVE_WEEKLY-}
   KEY=${LC_API_KEY:-}
   HANDLE=
   DOCKER=docker
@@ -56,13 +62,15 @@ main() {
       stop) if find_docker; then stop_all; fi; touch "$HOME/.longevidence-stop"; say "Stopped."; exit 0 ;;
       logs) find_docker || exit 1; follow_logs; exit 0 ;;
       remove) if find_docker; then remove_all; fi; rm -rf "$DIR" "$HOME/.longevidence-stop"; say "Removed the Longevidence containers, logins, work files and image."; exit 0 ;;
-      --agent|--agents|--model|--effort|--key)
-        [ $# -gt 1 ] && [ -n "$2" ] || { say "$1 needs a value."; exit 1; }
+      --agent|--agents|--model|--effort|--key|--reserve-5h|--reserve-weekly)
+        [ $# -gt 1 ] && [ -n "$2" ] || { say "$1 requires a value."; exit 1; }
         case $1 in
           --agent|--agents) AGENTS=$2 ;;
           --model) MODEL=$2 ;;
           --effort) EFFORT=$2 ;;
           --key) KEY=$2 ;;
+          --reserve-5h) RESERVE_5H=$2 ;;
+          --reserve-weekly) RESERVE_WEEKLY=$2 ;;
         esac
         shift ;;
       *) say "Unknown option: $1"; exit 1 ;;
@@ -71,7 +79,20 @@ main() {
   done
 
   require_docker
-  [ -n "$AGENTS" ] || choose_agents
+  if [ -z "$AGENTS" ]; then
+    choose_agents
+    say "Keep a share of each quota for yourself. The worker speeds up near resets."
+    say "If a quota is unavailable, work pauses. Enter 0 to skip that window."
+    [ -n "$RESERVE_5H" ] || RESERVE_5H=$(ask_reserve "Five-hour")
+    [ -n "$RESERVE_WEEKLY" ] || RESERVE_WEEKLY=$(ask_reserve "Weekly")
+  fi
+  LC_RESERVE_5H=${RESERVE_5H:-20}
+  LC_RESERVE_WEEKLY=${RESERVE_WEEKLY:-20}
+  for value in "$LC_RESERVE_5H" "$LC_RESERVE_WEEKLY"; do
+    valid_reserve "$value" || { say "Reserves must be whole percentages from 0 to 100."; exit 1; }
+  done
+  export LC_RESERVE_5H LC_RESERVE_WEEKLY
+  say "Keeping ${LC_RESERVE_5H}% of five-hour quota and ${LC_RESERVE_WEEKLY}% of weekly quota."
 
   # Check the whole selection before starting anything.
   selected=
@@ -172,6 +193,20 @@ follow_logs() {
 # Choosing CLIs and your Longevidence key
 # ---------------------------------------------------------------------------------------------
 
+valid_reserve() {
+  case $1 in [0-9]|[1-9][0-9]|100) return 0 ;; *) return 1 ;; esac
+}
+
+ask_reserve() {
+  while :; do
+    printf '%s reserve in %% [20]: ' "$1" >&2
+    read -r value </dev/tty || exit 1
+    value=${value:-20}
+    if valid_reserve "$value"; then printf '%s' "$value"; return; fi
+    say "Enter a whole percentage from 0 to 100."
+  done
+}
+
 restore_terminal() {
   stty "$tty_state" </dev/tty
   printf '\033[?1049l' >&2
@@ -199,7 +234,7 @@ choose_agents() {
       case " $choices " in *" $item "*) mark=x ;; esac
       printf '  %s  [%s]  %s\n' "$number" "$mark" "$(label "$item")" >&2
     done
-    printf '\n  1–4 toggle · A select all · Enter start · Q quit\n  %s\n' "$message" >&2
+    printf '\n  1–4 toggle · A select all · Enter continue · Q quit\n  %s\n' "$message" >&2
     key=$(dd bs=1 count=1 </dev/tty 2>/dev/null)
     case $key in
       1) item=codex ;; 2) item=agy ;; 3) item=opencode ;; 4) item=claude ;;
@@ -387,7 +422,7 @@ start_worker() {
   # shellcheck disable=SC2086
   $DOCKER run -d --name "longevidence-$agent" --hostname longevidence --restart unless-stopped --init \
     --user "$(id -u):$(id -g)" $GPU $ACCESS \
-    -e LC_API_KEY -e LC_AGENT -e LC_MODEL -e LC_EFFORT -e LC_CAPS -e LC_BASE \
+    -e LC_API_KEY -e LC_AGENT -e LC_MODEL -e LC_EFFORT -e LC_CAPS -e LC_BASE -e LC_RESERVE_5H -e LC_RESERVE_WEEKLY \
     $IMAGE >/dev/null
   STARTED="$STARTED $agent"
   say "Started $(label "$agent") in its sandbox${GPU:+ with your GPU}."

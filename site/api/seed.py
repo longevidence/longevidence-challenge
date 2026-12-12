@@ -26,6 +26,7 @@ AGING = ('aging', None, 'Aging biology', 'Understand and slow biological aging: 
 AGING_PROGRAMS = [
     ('aging-interventions', 'Evidence on longevity interventions', 'Establish what human and animal evidence actually shows for proposed longevity interventions, and design the studies that would settle open questions.'),
     ('aging-mechanisms', 'Mechanisms and biomarkers of aging', 'Generate and test hypotheses about causal mechanisms of aging and about biomarkers that track them.'),
+    ('aging-wedges', 'Translational interventions & disease wedges', 'In-silico drug repurposing, causal human target prioritization, and off-patent combinations for high-burden age-related diseases and population health, advancing surviving candidates to lab-ready protocols.'),
 ]
 
 

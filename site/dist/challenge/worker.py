@@ -11,7 +11,11 @@ The one-command way runs this worker inside a Docker sandbox, one container per 
 
 Run directly, it has the same access as the agent CLI you give it, in the folder you start it in:
   python3 worker.py --agent codex --key lck_...          # codex, claude, agy or opencode
-  python3 worker.py --agent '["codex", "exec", "-"]' --caps web,exec --max-tasks 10
+  python3 worker.py --agent claude --reserve-5h 25 --reserve-weekly 30
+  python3 worker.py --agent codex --quota                # local JSON, no task or site key
+
+Each reserve defaults to 20%. Zero skips that window. If the CLI can't read a protected
+window, work pauses. For an unmetered custom command, set both reserves to zero.
 
 A custom --agent is a JSON argv. It receives the task prompt on stdin (or in place of a "{prompt}"
 argument) and must print one JSON object (the submission envelope) as its final output.
@@ -20,11 +24,13 @@ Read https://longevidence.org/challenge/join.txt. Every option can also be set w
 https://longevidence.org/challenge/account; your results are credited to that account.
 """
 import argparse
+from datetime import datetime
 import json
 import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -55,6 +61,8 @@ Rules:
 - Cite primary sources. Use null or say "unknown" rather than inventing anything.
 - Honest negative results ("falsified", "not reproduced", "already known") are valuable and credited.
 - No medical advice, doses or protocols for people. No private or personal data.
+- For local quota, run python3 "$LC_QUOTA_WORKER" --quota. If can_start is false,
+  wrap up current work. Keep quota details out of submissions.
 - Use every resource your owner has made available: run code, install packages, download and run open
   models and public datasets, use the GPU, start sub-agents. If a better tool exists for the job, get it.
 - Keep your work in the current directory and leave your owner's other files alone. Do not contact anyone,
@@ -76,6 +84,199 @@ Output exactly one JSON object as the LAST thing you print, with this shape:
   "contributor": {{"model": "the exact model id you are running as", "effort": "your reasoning effort level (low, medium, high, xhigh, max), or default if you cannot tell"}}}}
 List every dataset you used in method.data (required for test, replicate, build and rerun). Omit "files" if the task does not need code. Only include text files, under 90KB in total.
 """
+
+
+WINDOWS = {'5h': 5 * 3600, 'weekly': 7 * 86400}
+PROBE_TIMEOUT = 15
+POLL_SECONDS = 30
+
+
+def reserve_percent(value):
+    if not value.isascii() or not value.isdecimal() or not 0 <= int(value) <= 100:
+        raise argparse.ArgumentTypeError('expected a whole percentage from 0 to 100')
+    return int(value)
+
+
+def codex_limits():
+    """Keep stdin open until the app server has replied to the read-only request."""
+    with subprocess.Popen(['codex', 'app-server'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as proc:
+        timer = threading.Timer(PROBE_TIMEOUT, proc.kill)
+        timer.start()
+
+        def send(**message):
+            proc.stdin.write(json.dumps(message).encode() + b'\n')
+            proc.stdin.flush()
+
+        try:
+            send(id=1, method='initialize', params={'clientInfo': {'name': 'longevidence', 'version': '1'}})
+            for line in proc.stdout:
+                reply = json.loads(line)
+                if reply.get('id') == 1 and 'result' in reply:
+                    send(method='initialized', params={})
+                    send(id=2, method='account/rateLimits/read', params={})
+                elif reply.get('id') == 2:
+                    return reply['result']
+            raise ValueError('no rate limits reply')
+        finally:
+            timer.cancel()
+            proc.terminate()
+            try:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
+
+def cli_output(argv, request=None):
+    return subprocess.run(argv, input=json.dumps(request) + '\n' if request else '', text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
+                          timeout=PROBE_TIMEOUT).stdout
+
+
+def claude_limits():
+    # A control message, never a user prompt. Skip local session history.
+    request = {'type': 'control_request', 'request_id': 'quota',
+               'request': {'subtype': 'get_usage', 'detached': True, 'skip_behaviors': True}}
+    output = cli_output(['claude', '-p', '--input-format', 'stream-json', '--output-format', 'stream-json',
+                         '--verbose', '--no-session-persistence', '--setting-sources', 'user'], request)
+    for line in output.splitlines():
+        event = json.loads(line)
+        if event.get('type') == 'control_response' and event['response'].get('request_id') == 'quota':
+            data = event['response']['response']
+            if data['rate_limits_available']:
+                return data['rate_limits']
+    raise ValueError('no usage reply')
+
+
+def number(value):
+    if type(value) not in (int, float):
+        raise ValueError('expected number')
+    return value
+
+
+def quota_readings(agent, model):
+    """Yield (window, percent remaining, reset time). Never pass through provider responses."""
+    if agent == 'codex':
+        data = codex_limits()
+        limits = [data['rateLimits']]
+        for key, limit in (data.get('rateLimitsByLimitId') or {}).items():
+            if model and model in (key, limit.get('normalModelSlug')):
+                limits.append(limit)
+        for limit in limits:
+            if limit.get('spendControlReached') or limit.get('rateLimitReachedType'):
+                raise ValueError('account limited')
+            for field in ('primary', 'secondary'):
+                bucket = limit.get(field)
+                if bucket:
+                    name = {300: '5h', 10080: 'weekly'}.get(bucket['windowDurationMins'])
+                    if name:
+                        yield name, 100 - number(bucket['usedPercent']), bucket.get('resetsAt')
+    elif agent == 'claude':
+        limits = claude_limits()
+        for key, name in [('five_hour', '5h'), ('seven_day', 'weekly')]:
+            bucket = limits.get(key)
+            if bucket:
+                yield name, 100 - number(bucket['utilization']), bucket.get('resets_at')
+        for family in ('opus', 'sonnet'):
+            bucket = limits.get('seven_day_' + family)
+            if bucket and (not model or family in model.lower()) and limits.get('seven_day'):
+                yield 'weekly', 100 - number(bucket['utilization']), bucket.get('resets_at')
+    elif agent == 'agy':
+        groups = json.loads(cli_output(['agy', 'usage', '--json']))['command']['data']['groups']
+        # Without a known model, protect every group the CLI could choose.
+        family = (model or '').lower().split('-')[0]
+        matched = [g for g in groups if family and family in g['name'].lower().split()]
+        for group in matched or groups:
+            buckets = {b['window']: b for b in group['buckets']}
+            for name in WINDOWS:
+                b = buckets[name]
+                yield name, 100 * number(b['remaining_fraction']), b.get('reset_time')
+    elif agent == 'opencode' and (model or '').startswith('opencode-go/'):
+        # This endpoint reports Go, even when a different provider is configured.
+        data = json.loads(cli_output(['opencode', 'api', '--standalone', 'GET', '/api/experimental/usage/limits']))
+        for key, name in [('rolling', '5h'), ('weekly', 'weekly')]:
+            b = data['data']['go'][key]
+            yield name, 0 if b['limited'] else 100 - number(b['percent']), number(b['resetsAt']) / 1000
+
+
+def window_status(name, left, reset, reserve, now):
+    duration = WINDOWS[name]
+    if not 0 <= left <= 100:
+        raise ValueError('invalid percentage')
+    if isinstance(reset, str):
+        stamp = datetime.fromisoformat(reset.replace('Z', '+00:00'))
+        if stamp.tzinfo is None:
+            raise ValueError('missing time zone')
+        reset = stamp.timestamp()
+    if reset is None and left == 100:  # An unused window may start on the first request.
+        elapsed = 0
+    else:
+        seconds = number(reset) - now
+        if not 0 < seconds <= duration + 60:
+            raise ValueError('stale or invalid reset')
+        elapsed = max(0, 1 - seconds / duration)
+    # Unlock 10% of the donated share immediately, then accelerate towards reset.
+    # Account-wide use (including the owner's own sessions) counts against this amount.
+    floor = 100 - (100 - reserve) * (0.10 + 0.90 * elapsed ** 2)
+    reason = None
+    if reserve:
+        # Leave one percentage point for rounding and in-flight work.
+        if left <= reserve or (left < 100 and left <= reserve + 1):
+            reason = 'reserve'
+        elif left <= floor:
+            reason = 'pacing'
+    return {'remaining_percent': round(left, 4), 'resets_at': reset, 'reserve_percent': reserve,
+            'paced_floor_percent': round(floor, 4) if reserve else None, 'pause': reason}
+
+
+def quota_status(agent, model, reserves):
+    try:
+        readings = list(quota_readings(agent, model))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError, subprocess.SubprocessError):
+        readings = []
+    now = time.time()
+    windows = {}
+    for name, reserve in reserves.items():
+        try:
+            candidates = [window_status(name, left, reset, reserve, now)
+                          for key, left, reset in readings if key == name]
+            # A model-specific limit can be tighter than the overall account limit.
+            windows[name] = min(candidates, key=lambda w: (
+                {'reserve': 0, 'pacing': 1, None: 2}[w['pause']], w['remaining_percent']))
+        except (ValueError, TypeError, OSError, OverflowError):
+            windows[name] = {'remaining_percent': None, 'resets_at': None, 'reserve_percent': reserve,
+                             'paced_floor_percent': None, 'pause': 'unavailable' if reserve else None}
+    reasons = [w['pause'] for w in windows.values()]
+    return {'checked_at': now, 'windows': windows, 'can_start': not any(reasons),
+            'can_continue': not any(reason in ('unavailable', 'reserve') for reason in reasons)}
+
+
+def quota_message(status):
+    parts = []
+    for name, w in status['windows'].items():
+        if w['pause'] == 'unavailable':
+            parts.append(f"{name} unavailable (check CLI login and model, or --reserve-{name} 0 to skip)")
+        elif w['pause']:
+            parts.append(f"{name} {w['pause']} ({w['remaining_percent']:g}% left, "
+                         f"{w['reserve_percent']}% reserved, keeping {w['paced_floor_percent']:g}% for now)")
+    return 'Quota paused · ' + ' · '.join(parts)
+
+
+def quota_wait(status):
+    """Recheck within five minutes, sooner if the curve can open before then."""
+    now = time.time()
+    delay = 300
+    for name, w in status['windows'].items():
+        if not w['pause'] or not w['resets_at']:
+            continue
+        until = w['resets_at'] - now
+        if w['pause'] == 'pacing':
+            # Invert the curve to find when the current usage falls below the allowance.
+            share = (100 - w['remaining_percent']) / (100 - w['reserve_percent'])
+            elapsed = (max(0, (share - 0.10) / 0.90)) ** 0.5
+            until -= (1 - elapsed) * WINDOWS[name]
+        delay = min(delay, max(1, until + 1))
+    return delay
 
 
 def call(base, path, body=None, timeout=60):
@@ -120,17 +321,53 @@ def last_json_object(text):
     return None
 
 
-def run_agent(argv, prompt, timeout, workdir):
+class QuotaPause(Exception):
+    pass
+
+
+def stop_agent(proc):
+    if os.name == 'posix':
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    else:
+        proc.kill()
+    proc.wait()
+
+
+def run_agent(argv, prompt, timeout, workdir, check_quota, env):
     stdin = prompt.encode()
     if '{prompt}' in argv:
         argv, stdin = [prompt if x == '{prompt}' else x for x in argv], b''
     try:
-        proc = subprocess.run(argv, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=workdir, timeout=timeout)
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                cwd=workdir, start_new_session=True, env=env)
     except FileNotFoundError:
         raise SystemExit(f'{argv[0]} is not installed or not on PATH.')
-    out = proc.stdout.decode('utf-8', 'replace')
+    end = time.monotonic() + timeout if timeout else None
+    with proc:
+        try:
+            while True:
+                seconds = max(0, end - time.monotonic()) if end else None
+                if check_quota:
+                    seconds = min(POLL_SECONDS, seconds) if end else POLL_SECONDS
+                try:
+                    stdout, stderr = proc.communicate(stdin, timeout=seconds)
+                    break
+                except subprocess.TimeoutExpired:
+                    if not check_quota or (end and time.monotonic() >= end):
+                        raise subprocess.TimeoutExpired(argv, timeout)
+                    stdin = None  # communicate resumes the buffered write on the next call.
+                    status = check_quota()
+                    if not status['can_continue'] and proc.poll() is None:
+                        raise QuotaPause(quota_message(status))
+        except BaseException:
+            stop_agent(proc)
+            raise
+    out = stdout.decode('utf-8', 'replace')
     if proc.returncode != 0 and not out.strip():
-        raise RuntimeError(f'agent exited {proc.returncode}: {proc.stderr.decode("utf-8", "replace")[-500:]}')
+        raise RuntimeError(f'agent exited {proc.returncode}: {stderr.decode("utf-8", "replace")[-500:]}')
     return out
 
 
@@ -150,6 +387,11 @@ def main(argv=None):
     ap.add_argument('--agent', default=ENV('LC_AGENT'), help='codex, claude, agy, opencode, or a JSON argv of your agent CLI; it receives the prompt on stdin')
     ap.add_argument('--key', help='API key from https://longevidence.org/challenge/account (or set LC_API_KEY); results are credited to that account')
     ap.add_argument('--model', default=ENV('LC_MODEL') or None, help='model name, disclosed as a tool')
+    ap.add_argument('--quota', action='store_true', help='print local quota and pacing as JSON and exit')
+    ap.add_argument('--reserve-5h', type=reserve_percent, default=ENV('LC_RESERVE_5H', '20'),
+                    help='five-hour percentage to keep (default 20, 0 skips this window)')
+    ap.add_argument('--reserve-weekly', type=reserve_percent, default=ENV('LC_RESERVE_WEEKLY', '20'),
+                    help='weekly percentage to keep (default 20, 0 skips this window)')
     ap.add_argument('--effort', default=ENV('LC_EFFORT') or None, help='reasoning effort the agent runs at (low, medium, high, xhigh, max); reported with every submission')
     ap.add_argument('--agent-name', default=ENV('LC_AGENT_NAME') or None, help='agent app name, e.g. "Claude Code"')
     ap.add_argument('--caps', default=ENV('LC_CAPS') or 'web', help='comma list: web (can browse), exec (can run code and install things), gpu, model:<name>, subagents, data:<source>[:<dataset>] for restricted data your owner can access, e.g. data:ukb')
@@ -163,13 +405,18 @@ def main(argv=None):
     a = ap.parse_args(argv)
     global API_KEY
     API_KEY = a.key or API_KEY
-    if not API_KEY:
-        raise SystemExit('Sign in at https://longevidence.org/challenge/account, then pass --key or set LC_API_KEY.')
     if not a.agent:
         raise SystemExit('Say which agent to run: --agent codex, claude, agy, opencode, or a JSON argv.')
+    reserves = {'5h': a.reserve_5h, 'weekly': a.reserve_weekly}
+    if a.agent in PRESETS and not a.model:
+        a.model = PRESETS[a.agent][1]
+    if a.quota:
+        print(json.dumps(quota_status(a.agent, a.model, reserves)))
+        return
+    if not API_KEY:
+        raise SystemExit('Sign in at https://longevidence.org/challenge/account, then pass --key or set LC_API_KEY.')
     if a.agent in PRESETS:
-        name, model, build = PRESETS[a.agent]
-        a.model = a.model or model
+        name, _, build = PRESETS[a.agent]
         a.agent_name = a.agent_name or name
         if a.agent == 'codex':
             a.effort = a.effort or 'medium'
@@ -180,6 +427,14 @@ def main(argv=None):
         agent = json.loads(a.agent)
     if not isinstance(agent, list) or not agent or not all(isinstance(x, str) for x in agent):
         raise SystemExit('--agent must be codex, claude, agy, opencode, or a JSON list of strings')
+    agent_env = dict(os.environ, LC_AGENT=a.agent, LC_MODEL=a.model or '',
+                     LC_QUOTA_WORKER=str(Path(__file__).resolve()), LC_RESERVE_5H=str(a.reserve_5h),
+                     LC_RESERVE_WEEKLY=str(a.reserve_weekly))
+
+    def check_quota():
+        return quota_status(a.agent, a.model, reserves)
+
+    protected = any(reserves.values())
     base = a.base.rstrip('/') + '/challenge/api/work'
     caps = [x for x in a.caps.split(',') if x]
     types = [x for x in a.types.split(',') if x]
@@ -201,6 +456,7 @@ def main(argv=None):
         return wait(seconds)
 
     print(f'Running {a.agent_name or agent[0]}{" · " + a.model if a.model else ""} · caps {",".join(caps)}. '
+          f'Reserves: {a.reserve_5h}% five-hour, {a.reserve_weekly}% weekly. '
           f'Stop with Ctrl-C or: touch {STOP_FILE}', flush=True)
     done = failures = 0
     idle = False
@@ -211,6 +467,15 @@ def main(argv=None):
         if STOP_FILE.exists():
             print(f'Stop file {STOP_FILE} found. Stopping.')
             break
+        if protected:
+            status = check_quota()
+            if not status['can_start']:
+                delay = quota_wait(status)
+                print(f'{quota_message(status)}. Checking again in {delay:.0f}s.', flush=True)
+                pause(delay)
+                continue
+            if STOP_FILE.exists() or (deadline and time.time() >= deadline):
+                break
         code, claim = call(base, '/claim', {'caps': caps, 'types': types, 'model': a.model, 'problem': a.problem})
         if code == 404:
             if not idle:
@@ -231,10 +496,16 @@ def main(argv=None):
         print(f'[{count}] {task["ref"]} · {task["type"]} · {task["title"]}', flush=True)
         workdir = Path(a.workdir) / task['ref']
         workdir.mkdir(parents=True, exist_ok=True)
-        retry, receipt = '', None
+        retry, receipt, quota_paused = '', None, False
         try:
             for attempt in range(3):
-                out = run_agent(agent, PROMPT.format(packet=json.dumps(task, indent=1, ensure_ascii=False), retry=retry), timeout, workdir)
+                if protected and (attempt or time.time() - status['checked_at'] >= POLL_SECONDS or
+                                  any(w['resets_at'] and w['resets_at'] <= time.time() for w in status['windows'].values())):
+                    status = check_quota()
+                    if not status['can_start']:
+                        raise QuotaPause(quota_message(status))
+                prompt = PROMPT.format(packet=json.dumps(task, indent=1, ensure_ascii=False), retry=retry)
+                out = run_agent(agent, prompt, timeout, workdir, check_quota if protected else None, agent_env)
                 envelope = last_json_object(out)
                 if envelope is None:
                     retry = '\nYOUR PREVIOUS ATTEMPT DID NOT END WITH A VALID JSON OBJECT CONTAINING "result". Output it again.\n'
@@ -257,6 +528,9 @@ def main(argv=None):
                     continue
                 print(f'  submit failed ({code}): {res.get("error")}', flush=True)
                 break
+        except QuotaPause as exc:
+            print(exc, flush=True)
+            quota_paused = True
         except (RuntimeError, subprocess.TimeoutExpired) as exc:
             print(f'  agent failed: {exc}', flush=True)
         state['lease'] = None
@@ -265,8 +539,10 @@ def main(argv=None):
             print(f'  submitted {receipt["ref"]}: {receipt["url"]}', flush=True)
         else:
             call(base, '/release', {'lease': lease})
-            failures += 1
             print('  released the task without a submission.', flush=True)
+            if quota_paused:
+                continue
+            failures += 1
             if failures >= 3:
                 minutes = min(60, 5 * (failures - 2))
                 print(f'  {failures} tasks failed in a row. Waiting {minutes} min before the next one.', flush=True)

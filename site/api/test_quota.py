@@ -1,0 +1,185 @@
+"""Local quota contracts. No sign-ins, provider calls, or paid model requests."""
+from contextlib import redirect_stdout
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+WORKER = Path(__file__).resolve().parents[1] / 'dist/challenge/worker.py'
+spec = importlib.util.spec_from_file_location('worker', WORKER)
+worker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(worker)
+
+RESERVES = {'5h': 20, 'weekly': 20}
+NOW = 1800000000
+
+
+def status(readings, reserves=RESERVES):
+    with patch.object(worker, 'quota_readings', return_value=readings), patch.object(worker.time, 'time', return_value=NOW):
+        return worker.quota_status('codex', None, reserves)
+
+
+class PacingTests(unittest.TestCase):
+    def test_accelerating_curve_counts_other_sessions(self):
+        for name, duration in worker.WINDOWS.items():
+            floors = [worker.window_status(name, 70, NOW + duration * fraction, 20, NOW)['paced_floor_percent']
+                      for fraction in (1, .75, .5, .25, .01)]
+            self.assertEqual(floors[:4], [92, 87.5, 74, 51.5])
+            self.assertAlmostEqual(floors[-1], 21.4328)
+            self.assertEqual(worker.window_status(name, 70, NOW + duration / 2, 20, NOW)['pause'], 'pacing')
+            self.assertIsNone(worker.window_status(name, 70, NOW + duration / 4, 20, NOW)['pause'])
+
+    def test_either_window_can_pause_and_neither_spends_the_reserve(self):
+        for near, other in [('weekly', '5h'), ('5h', 'weekly')]:
+            readings = [(near, 50, NOW + 1), (other, 25, NOW + worker.WINDOWS[other] / 2)]
+            report = status(readings)
+            self.assertFalse(report['can_start'])
+            self.assertTrue(report['can_continue'])
+            self.assertEqual(report['windows'][other]['pause'], 'pacing')
+            self.assertTrue(status([(near, 50, NOW + 1), (other, 25, NOW + 1)])['can_start'])
+            for left in (0, 20, 20.5, 21):
+                self.assertFalse(status([(near, left, NOW + 1), (other, 100, None)])['can_continue'])
+
+    def test_wakes_at_pacing_boundary_or_reset(self):
+        half = worker.WINDOWS['5h'] / 2
+        with patch.object(worker.time, 'time', return_value=NOW):
+            report = status([('5h', 74, NOW + half + 20), ('weekly', 100, None)])
+            self.assertAlmostEqual(worker.quota_wait(report), 21)
+            report = status([('5h', 100, None), ('weekly', 20, NOW + 30)])
+            self.assertEqual(worker.quota_wait(report), 31)
+            self.assertEqual(worker.quota_wait(status([])), 300)
+
+    def test_unknown_stale_and_malformed_do_not_grant_capacity(self):
+        for left, reset in [(60, None), (100, NOW), (100, NOW - 5), (90, NOW + 19000), (100, 'bad'),
+                            (110, NOW + 1), (-1, NOW + 1), (float('nan'), NOW + 1), (50, float('nan'))]:
+            report = status([('5h', left, reset), ('weekly', 100, None)])
+            self.assertFalse(report['can_continue'])
+            self.assertEqual(report['windows']['5h']['pause'], 'unavailable')
+        self.assertTrue(status([('5h', 100, None), ('weekly', 100, None)])['can_start'])
+
+    def test_zero_skips_only_that_window_and_100_blocks(self):
+        readings = [('weekly', 100, NOW + 600)]
+        self.assertFalse(status(readings)['can_start'])
+        self.assertTrue(status(readings, {'5h': 0, 'weekly': 20})['can_start'])
+        self.assertFalse(status(readings, {'5h': 0, 'weekly': 100})['can_start'])
+        self.assertTrue(status([], {'5h': 0, 'weekly': 0})['can_start'])
+
+
+class AdapterTests(unittest.TestCase):
+    def test_codex_uses_durations_even_for_weekly_primary(self):
+        limits = {'primary': {'windowDurationMins': 10080, 'usedPercent': 75, 'resetsAt': NOW + 70},
+                  'secondary': {'windowDurationMins': 300, 'usedPercent': 15, 'resetsAt': NOW + 60}}
+        with patch.object(worker, 'codex_limits', return_value={'rateLimits': limits}):
+            self.assertEqual(list(worker.quota_readings('codex', None)),
+                             [('weekly', 25, NOW + 70), ('5h', 85, NOW + 60)])
+            limits['secondary'] = None
+            self.assertEqual(list(worker.quota_readings('codex', None)), [('weekly', 25, NOW + 70)])
+
+    def test_claude_control_protocol_and_private_fields(self):
+        limits = {'five_hour': {'utilization': 5, 'resets_at': '2027-01-15T08:01:00Z'},
+                  'seven_day': {'utilization': 30, 'resets_at': '2027-01-15T09:00:00+00:00'},
+                  'seven_day_sonnet': {'utilization': 90, 'resets_at': '2027-01-15T09:00:00+00:00'}}
+        data = {'rate_limits_available': True, 'rate_limits': limits, 'session': 'private'}
+        reply = {'type': 'control_response', 'response': {'request_id': 'quota', 'response': data}}
+        with patch.object(worker, 'cli_output', return_value='{}\n' + json.dumps(reply)) as cli, \
+                patch.object(worker.time, 'time', return_value=NOW):
+            report = worker.quota_status('claude', 'sonnet', RESERVES)
+            self.assertEqual(cli.call_args.args[1]['request']['subtype'], 'get_usage')
+            self.assertNotIn('private', json.dumps(report))
+            self.assertEqual(report['windows']['5h']['remaining_percent'], 95)
+            self.assertEqual(report['windows']['weekly']['remaining_percent'], 10)
+            self.assertFalse(report['can_continue'])
+            self.assertTrue(worker.quota_status('claude', 'opus', RESERVES)['can_start'])
+
+    def test_antigravity_fractions_and_unused_buckets(self):
+        def group(name, fraction):
+            return {'name': name, 'buckets': [{'window': key, 'remaining_fraction': fraction,
+                                                'reset_time': None if fraction == 1 else NOW + 60}
+                                               for key in RESERVES]}
+        data = {'groups': [group('Gemini Models', 1), group('Claude and GPT models', .17)]}
+        with patch.object(worker, 'cli_output', return_value=json.dumps({'command': {'data': data}})), \
+                patch.object(worker.time, 'time', return_value=NOW):
+            self.assertTrue(worker.quota_status('agy', 'gemini-4-neon', RESERVES)['can_start'])
+            self.assertFalse(worker.quota_status('agy', None, RESERVES)['can_continue'])
+            self.assertEqual(worker.quota_status('agy', 'claude-opus', RESERVES)['windows']['5h']['remaining_percent'], 17)
+
+    def test_opencode_go_only_for_matching_provider(self):
+        meter = {'percent': 50, 'resetsAt': (NOW + 100) * 1000, 'limited': False}
+        reply = {'data': {'go': {'rolling': meter, 'weekly': {**meter, 'percent': 90}}}}
+        with patch.object(worker, 'cli_output', return_value=json.dumps(reply)) as cli:
+            self.assertEqual(list(worker.quota_readings('opencode', 'openai/model')), [])
+            cli.assert_not_called()
+            self.assertEqual(list(worker.quota_readings('opencode', 'opencode-go/model')),
+                             [('5h', 50, NOW + 100), ('weekly', 10, NOW + 100)])
+
+    def test_quota_command_reads_cli_without_site_key_or_model_turn(self):
+        with tempfile.TemporaryDirectory() as work:
+            cli = Path(work) / 'codex'
+            cli.write_text(f'''#!{sys.executable}
+import json,sys,time
+assert json.loads(input())['method'] == 'initialize'
+print(json.dumps(dict(id=1,result={{}})), flush=True)
+assert json.loads(input())['method'] == 'initialized'
+assert json.loads(input())['method'] == 'account/rateLimits/read'
+bucket = dict(windowDurationMins=10080, usedPercent=8, resetsAt=time.time()+180)
+print(json.dumps(dict(id=2,result=dict(rateLimits=dict(primary=bucket), private="secret"))), flush=True)
+''')
+            cli.chmod(0o700)
+            r = subprocess.run([sys.executable, str(WORKER), '--agent', 'codex', '--quota', '--reserve-5h', '0'],
+                               env={'PATH': work, 'HOME': work}, text=True, capture_output=True, timeout=5, check=True)
+            self.assertNotIn('secret', r.stdout)
+            self.assertTrue(json.loads(r.stdout)['can_start'])
+
+    def test_probe_errors_fail_closed_without_raw_diagnostics(self):
+        for exc in (FileNotFoundError(), subprocess.TimeoutExpired('secret', 1), ValueError('secret')):
+            with patch.object(worker, 'codex_limits', side_effect=exc):
+                report = worker.quota_status('codex', None, RESERVES)
+                self.assertFalse(report['can_start'])
+                self.assertNotIn('secret', json.dumps(report))
+
+
+class WorkerTests(unittest.TestCase):
+    def test_interrupt_running_cli_at_reserve(self):
+        blocked = status([('5h', 15, NOW + 100), ('weekly', 100, None)])
+        with patch.object(worker, 'POLL_SECONDS', .05), self.assertRaises(worker.QuotaPause):
+            worker.run_agent([sys.executable, '-c', 'import time; time.sleep(10)'], 'task', 2, None,
+                             lambda: blocked, os.environ)
+
+    def test_long_task_can_finish_while_new_starts_are_paced(self):
+        paced = status([('5h', 50, NOW + 17000), ('weekly', 100, None)])
+        with patch.object(worker, 'POLL_SECONDS', .05):
+            out = worker.run_agent([sys.executable, '-c', 'import time; time.sleep(.15); print(input())'],
+                                   'task', 2, None, lambda: paced, os.environ)
+        self.assertEqual(out, 'task\n')
+
+    def test_pause_before_claim_then_release_instead_of_retry(self):
+        ok = [('5h', 100, None), ('weekly', 100, None)]
+        paused = [('5h', 100, None), ('weekly', 10, time.time() + 200)]
+        task = {'ref': 'test', 'title': 'test', 'type': 'test'}
+        with tempfile.TemporaryDirectory() as work, patch.object(worker, 'STOP_FILE', Path(work) / 'stop'), \
+                patch.object(worker, 'API_KEY', 'test'), patch.object(worker.signal, 'signal'), \
+                patch.object(worker, 'quota_readings', side_effect=[paused, ok, paused, ok]), \
+                patch.object(worker, 'wait', return_value=False) as wait, \
+                patch.object(worker, 'call', side_effect=[(201, {'task': task, 'lease': 'a'}), (200, {}),
+                             (201, {'task': task, 'lease': 'b'}), (201, {'ref': 'r', 'url': 'u'})]) as call, \
+                patch.object(worker, 'run_agent', side_effect=['bad', '{"result":{}}']) as run, redirect_stdout(io.StringIO()):
+            worker.main(['--agent', 'codex', '--workdir', work, '--max-tasks', '1',
+                         '--reserve-5h', '25', '--reserve-weekly', '30'])
+            wait.assert_called_once()
+            self.assertEqual([c.args[1] for c in call.call_args_list], ['/claim', '/release', '/claim', '/submit'])
+            self.assertEqual(run.call_count, 2)
+            env = run.call_args.args[-1]
+            self.assertEqual(env['LC_RESERVE_WEEKLY'], '30')
+            self.assertEqual(env['LC_QUOTA_WORKER'], str(WORKER))
+            self.assertNotIn('remaining_percent', json.dumps(call.call_args.args))
+
+
+if __name__ == '__main__':
+    unittest.main()
