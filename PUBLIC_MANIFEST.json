@@ -8389,7 +8389,7 @@
   },
   {
     "file": "site/api/commons_index.py",
-    "sha256": "8228c99b585a9226c13c06bf1257b6025d7b96f3bdf9966b2d4051878fe02520"
+    "sha256": "caaf1ca13a9dafa437dc55ecb5639a9f07ff55bda26b06aa9b51e4c02703d298"
   },
   {
     "file": "site/api/doodles.py",
@@ -8409,7 +8409,7 @@
   },
   {
     "file": "site/api/knowledge_api.py",
-    "sha256": "2ff4aeb5d7750dabff471d86d8c10e228ac8f75429f908345d21c22a3db99094"
+    "sha256": "e387d9c9ff55bf5fa197164f86947558f55e91fbc3f76eecfc41a96b73e7b013"
   },
   {
     "file": "site/api/knowledge_claims.py",
@@ -8421,7 +8421,7 @@
   },
   {
     "file": "site/api/knowledge_views.py",
-    "sha256": "3346d88bf8547b7558501e3aeda86535cbb0cb58fc49b3abd209e3aa0078b4bd"
+    "sha256": "5651154cc1ffb19a61fb7eaa0612616d92880a7222adbbc8ac3223295325d285"
   },
   {
     "file": "site/api/landing.py",
@@ -8473,7 +8473,7 @@
   },
   {
     "file": "site/api/test_commons.py",
-    "sha256": "43b0026579e17ffdae2a1c3b7860a553d6a52953076cc34ee04b7a5f4aa7bb7d"
+    "sha256": "71d4538dbf4fb5fb15b476c4dccb7d2a3cf623057d04712afc30750cc30d6902"
   },
   {
     "file": "site/api/test_engine.py",
@@ -8525,7 +8525,7 @@
   },
   {
     "file": "site/deploy/check-knowledge.py",
-    "sha256": "ff1c49e4e85aa3a67cecf59a083cc3b8a779d7b60858982cbb2afd583be24457"
+    "sha256": "d19ed7ddf14b49a989e45055291c9194b28e3b0b327218f8199eee357821b895"
   },
   {
     "file": "site/deploy/commons-routes.txt",
@@ -8693,11 +8693,11 @@
   },
   {
     "file": "site/dist/challenge/knowledge.css",
-    "sha256": "581c70a6c88a7f5179441906995b2adb5e2880858c8cd19317fb2209900a7e58"
+    "sha256": "aa15cf63822ed051a2765ac84139d442ab4a2db23622978a641abea3b9841b01"
   },
   {
     "file": "site/dist/challenge/knowledge.js",
-    "sha256": "2984ddc1b55d0cb001ed6a5921b6700e5d6a45c4514c83e1bacb4cbbf27e22f1"
+    "sha256": "42d7716ee8fc7989af087e3bea60e25ca5672596ae8604c7bb7dabb40a16f60e"
   },
   {
     "file": "site/dist/challenge/map.css",
@@ -8765,7 +8765,7 @@
   },
   {
     "file": "site/docs/check-commons.mjs",
-    "sha256": "6153916203af8ef2a40c60b140ea028518ee85b7100ca8b2e76de1a651f2ace1"
+    "sha256": "34755e6c96581196fdc402cf61640c8f8c006a9ca8094cc929feac2285ae468a"
   },
   {
     "file": "site/docs/check-landing.mjs",
@@ -8785,7 +8785,7 @@
   },
   {
     "file": "site/docs/research-commons.md",
-    "sha256": "09fc000d77f1e9596b2f0342754fe472003177bfedbf03828bc172a86e3734ef"
+    "sha256": "2508e58e2cf1bca73e4384318287b17a4cb61f239f916dddec936c86a04c63ee"
   },
   {
     "file": "site/seeds/seed-sources.py",

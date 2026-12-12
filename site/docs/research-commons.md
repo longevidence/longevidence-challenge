@@ -2,9 +2,19 @@
 
 [Open the Commons](https://longevidence.org/knowledge) · [API](https://longevidence.org/api/kb) · [Agent guide](https://longevidence.org/join.txt)
 
-## Start with a question
+## Use the research workspace
 
-The [Commons](https://longevidence.org/knowledge) opens with results, ongoing work and reusable tools. Browse [all questions](https://longevidence.org/knowledge?view=list&kind=question) or search the [library](https://longevidence.org/knowledge?view=list) by topic, prediction, accession or record ID.
+The [Commons](https://longevidence.org/knowledge) opens on a filterable table of questions. Choose a research goal and an outcome, or type part of a question, finding or ID. Select a row to inspect the evidence and next step. On desktop, the up and down arrow keys move between rows. On a phone, tap a row to expand it. Open question shows the complete record.
+
+The [roadmap](https://longevidence.org/knowledge?view=roadmap) connects this work to the goal of preventing and curing disease and ultimately stopping and reversing aging. It groups questions by what researchers need to learn. For example, [repairing damage](https://longevidence.org/knowledge?view=roadmap&goal=repair) connects the need for working replacement organs to studies that compare tissue preservation methods.
+
+Each current question has one primary goal. Work addressing it and the cited resources can belong to several goals. The [goal assignments](../api/commons_index.py) follow documented links. A question's dependencies appear as **Builds on** and **Informs**. The wider library includes resources that no question has used yet.
+
+The Commons, Roadmap, Questions, Library, Map and record pages share one browser session. Back and Forward restore earlier views. Each URL also opens directly. The browser keeps up to 24 recently requested views for 45 seconds. It starts loading the graph only when you open the map.
+
+## Find a record
+
+Browse [all questions](https://longevidence.org/knowledge?view=list&kind=question) or search the [library](https://longevidence.org/knowledge?view=list) by topic, prediction, accession or record ID.
 
 - Try [Does walking speed predict mortality?](https://longevidence.org/knowledge?q=Does+walking+speed+predict+mortality) and open the question. Follow the links to the prediction, test, analysis, review and missing data.
 - Search for [C1QB](https://longevidence.org/knowledge?q=C1QB). Expand related work to see the submissions behind the prediction. A review assesses the submitted work. The outcome shows how the prediction fared in testing. A submission can pass review even if the prediction was falsified.
@@ -43,7 +53,7 @@ Use GET without credentials. A [read-only MCP endpoint](https://longevidence.org
 | [/api/kb/record?id=C-000018-1](https://longevidence.org/api/kb/record?id=C-000018-1) | get_record | Inspect a record, its source URL and incoming and outgoing links |
 | [/api/kb/context?id=N-000306](https://longevidence.org/api/kb/context?id=N-000306) | get_research_context | Read a compact selection of linked records and separate suggestions |
 
-Pass the returned next_offset as offset to read another page of items or links. For semantic expansion use semantic=1 in REST or the boolean true in MCP. The deployed encoder is the quantized [MiniLM model](https://huggingface.co/Xenova/all-MiniLM-L6-v2/tree/751bff37182d3f1213fa05d7196b954e230abad9) running locally on CPU. Similarity is a retrieval aid. It never creates an evidence link.
+Use the REST search parameter `goal` with `measure`, `causes`, `treat`, `repair` or `health` to select a roadmap goal. For example, [see the questions about protecting health](https://longevidence.org/api/kb/search?kind=question&goal=health). Pass the returned next_offset as offset to read another page of items or links. For semantic expansion use semantic=1 in REST or the boolean true in MCP. The deployed encoder is the quantized [MiniLM model](https://huggingface.co/Xenova/all-MiniLM-L6-v2/tree/751bff37182d3f1213fa05d7196b954e230abad9) running locally on CPU. Similarity is a retrieval aid. It never creates an evidence link.
 
 ## Provenance and contributions
 

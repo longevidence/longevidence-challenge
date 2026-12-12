@@ -130,3 +130,54 @@ class Commons(unittest.TestCase):
         self.assertIn('Submission review',page)
         self.assertNotIn('<script>',page)
         self.assertIn('/knowledge?id=N-2',page)
+
+    def test_roadmap_follows_evidence_without_crossing_between_questions(self):
+        for key in ('N-000306','N-000327'):
+            self.add(key,'question')
+        self.add('N-900000','question',program='aging-interventions')
+        self.add('W-1','submission')
+        self.add('D-1','dataset')
+        self.add('D-2','dataset')
+        self.g.link('N-000306','depends_on','N-000327')
+        self.g.link('W-1','addresses','N-000306')
+        self.g.link('W-1','used','D-1')
+        self.g.link('N-000327','related_dataset','D-1')
+        self.g.finish()
+        def goals(key):
+            return self.g.records[key][5].get('goals',[])
+        self.assertEqual(goals('N-000306'),['measure'])
+        self.assertEqual(goals('N-000327'),['causes'])
+        self.assertEqual(goals('N-900000'),['treat'])
+        self.assertEqual(goals('W-1'),['measure'])
+        self.assertEqual(sorted(goals('D-1')),['causes','measure'])
+        self.assertEqual(goals('D-2'),[])
+
+    def test_roadmap_separates_evidence_from_next_decision(self):
+        import knowledge_views as views
+        rows=[dict(id='N-000306',title='Walking speed',goal='measure',
+                   guide=dict(topic='Gait',label='Inconclusive',result='No clear winner.',next_step='Repeat in another cohort.'))]
+        page=views.roadmap(rows,'measure')
+        self.assertIn('No clear winner.',page)
+        self.assertIn('Repeat in another cohort.',page)
+        self.assertIn('id=N-000306',page)
+        self.assertIn('view=map&amp;goal=measure',page)
+        rows[0]['guide']=None
+        self.assertNotIn('No clear winner.',views.roadmap(rows,'measure'))
+
+    def test_compressed_views_preserve_html_and_fragment_data(self):
+        import gzip
+        import json
+        from unittest.mock import Mock
+        handler=Mock()
+        body='<p>Research → trials</p>'*100
+        for encoding,compress in [('gzip, br',True),('gzip;q=0',False),('',False)]:
+            handler.headers={'Accept-Encoding':encoding}
+            for partial in [True,False]:
+                api.send_view(handler,body,partial)
+                code,data,mime,headers=handler.send.call_args.args
+                self.assertEqual(headers['Vary'],'Accept-Encoding')
+                self.assertEqual(headers.get('Content-Encoding')=='gzip',compress)
+                self.assertEqual(code,200)
+                self.assertTrue(mime.startswith('application/json' if partial else 'text/html'))
+                raw=(gzip.decompress(data) if compress else data).decode()
+                self.assertEqual(json.loads(raw)['html'] if partial else raw,body)

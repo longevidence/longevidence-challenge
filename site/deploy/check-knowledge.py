@@ -67,3 +67,15 @@ assert all(n['summary'].strip() and n['title'].strip() and not n['title'].lower(
 assert all(nodes[i]['status']!='index_only' for a,_,b in graph['links'] for i in (a,b))
 assert get('kb/record',id='N-000308')['record']['metadata']['decides']
 print('Outcomes, natural-language rankings, exact identifiers, files and reading paths OK')
+questions=[n for n in nodes if n['kind']=='question']
+assert all(len(n.get('goals') or [])==1 for n in questions)
+for goal in ['measure','causes','treat','repair','health']:
+    expected={n['id'] for n in questions if goal in n['goals']}
+    found=set()
+    offset=0
+    while offset is not None:
+        result=get('kb/search',kind='question',goal=goal,offset=offset)
+        found.update(r['id'] for r in result['items'])
+        offset=result['next_offset']
+    assert expected and found==expected,goal
+print(len(questions),'questions mapped to five research goals. Map and list agree.')

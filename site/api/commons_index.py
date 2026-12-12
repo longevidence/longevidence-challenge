@@ -314,6 +314,7 @@ def project(g,titles=()):
     consolidate(g,titles)
     pathways(g)
     decisions(g)
+    assign_goals(g)
     # Catalogue import precedes the reader guides and citation merges.
     for a,_,b in g.edges:
         if a in g.records and b in g.records:
@@ -321,3 +322,57 @@ def project(g,titles=()):
                 row=g.records[key]
                 if row[4]=='index_only':
                     g.records[key]=(*row[:4],'catalogued',row[5])
+
+
+# Each question has one primary goal. Shared evidence may serve several goals.
+# The reading order here is editorial. Only recorded dependencies become edges.
+GOALS = {
+    'measure': dict(name='Measure aging', aim='Find early signs that predict future health',
+        why='An aging trial could finish sooner if an early measurement reliably predicted who would stay healthy. Comparing measurements in the same people helps researchers decide which ones deserve a trial.',
+        decision='Does a change in the measure during treatment predict a change in survival or independence?',
+        example=306, questions=(305,306,307,309,316,324,1066,1071,1074,1075,1079,1080)),
+    'causes': dict(name='Find causes', aim='Separate causes of aging from signs of aging',
+        why='Tissue samples, long-term studies and comparisons across species can show which changes come before a loss of function. Those clues help researchers choose what to try changing.',
+        decision='If we change the suspected cause, does the tissue regain function?',
+        example=317, questions=(308,310,315,317,318,319,320,322,323,325,326,327,330,333,334,335,1063,1064,1067,1072,1073)),
+    'treat': dict(name='Test treatments', aim='Choose which treatments to investigate',
+        why='Researchers compare proposed treatments with existing experiments and human genetic evidence. A failed prediction can rule out a reason to pursue a drug and point to a better test.',
+        decision='Which candidates produce a repeatable benefit large enough to justify a human study?',
+        example=1391, questions=(332,336,337,338,339,1065,1390,1391,1392,1393,1394,1395)),
+    'repair': dict(name='Repair damage', aim='Restore the function of aging tissues and organs',
+        why='Reversing damage means getting a tissue to work again. Comparing how tissues survive preservation can help researchers choose ways to bank organs for people who need a transplant.',
+        decision='After repair or replacement, does the organ keep working over time?',
+        example=313, questions=(311,312,313,314,331)),
+    'health': dict(name='Protect health', aim='Find out what helps people stay healthy',
+        why='Trial registrations show what researchers planned to measure. Comparing them with published results tells us whether an intervention helped people walk, live independently or avoid disease.',
+        decision='Do the benefits last, and which groups of people experience them?',
+        example=329, questions=(321,328,329,1068,1069,1070,1076,1077,1078,1081,1082)),
+}
+
+
+def assign_goals(g):
+    primary = {f'N-{i:06}':goal for goal,info in GOALS.items() for i in info['questions']}
+    defaults = {'aging-mechanisms':'causes','aging-interventions':'treat','aging-wedges':'treat',
+                'mp-02-frontier':'repair','mp-06-frontier':'repair'}
+    goals = defaultdict(set)
+    for key,(kind,_,_,_,_,meta) in g.records.items():
+        if kind=='question':
+            goal=primary.get(key) or defaults.get(meta.get('program')) or {
+                'measurement':'measure','mechanism':'causes','intervention':'treat'}.get(meta.get('layer'))
+            if goal:
+                goals[key].add(goal)
+    # First collect the work addressing each question, then its actual sources.
+    # A shared citation must not convey its other topics back to the citing work.
+    for a,relation,b in g.edges:
+        if relation=='addresses' and b in goals and g.records[b][0]=='question' and a in g.records:
+            if g.records[a][0]!='question':
+                goals[a].update(goals[b])
+    sources=defaultdict(set)
+    for a,relation,b in g.edges:
+        if a in goals and b in g.records and g.records[b][0] not in ('question','program') and (
+                relation.startswith('related_') or relation in ('cites','used','requires','describes','catalogues')):
+            sources[b].update(goals[a])
+    for key,items in sources.items():
+        goals[key].update(items)
+    for key,items in goals.items():
+        g.records[key][5]['goals']=[goal for goal in GOALS if goal in items]

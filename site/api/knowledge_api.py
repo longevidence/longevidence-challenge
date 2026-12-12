@@ -26,7 +26,7 @@ def graph_snapshot(c, compressed):
         c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
         digest = c.execute('SELECT digest FROM kb_refresh').fetchone()['digest']
         if not _map_cache or _map_cache[0] != digest:
-            nodes = c.execute("""SELECT id,kind,title,status,metadata->>'catalog' AS catalog,
+            nodes = c.execute("""SELECT id,kind,title,status,metadata->>'catalog' AS catalog,metadata->'goals' AS goals,
                 metadata->>'outcome' AS outcome,metadata->'guide'->>'label' AS stage,
                 left(summary,280) AS summary,coalesce(metadata->'fields'->>'organism',
                     metadata->'fields'->>'organisms') AS organism
@@ -64,14 +64,17 @@ def scope(c, filters):
     rel = filters.get('rel','all')
     linked = filters.get('linked')=='1'
     kind = filters.get('kind','')
+    goal = filters.get('goal','')
     if not (layers or linked or species!='all' or rel!='all'):
+        if goal:
+            return [r['id'] for r in c.execute("SELECT id FROM kb_record WHERE metadata->'goals' ? %s",(goal,))]
         return None
     enabled=set(layers.split(',')) if layers else None
     if rel not in ('all','paper','catalog','evidence') or species not in ('all','human','mouse','other'):
         raise ValueError('Invalid filter')
     rows = c.execute("""SELECT id,kind,metadata->>'catalog' AS catalog,
         coalesce(metadata->'fields'->>'organism',metadata->'fields'->>'organisms','') AS organism
-        FROM kb_record""").fetchall()
+        FROM kb_record WHERE %s='' OR metadata->'goals' ? %s""",(goal,goal)).fetchall()
     def layer(row):
         return {'GEO':'0','annotate.bio':'4','CELLxGENE':'5'}.get(row['catalog'],
             {'paper':'1','study':'2','source':'3','collection':'6','dataset':'6',
@@ -108,6 +111,16 @@ def scope(c, filters):
 def search(c, q='', kind='', offset=0, semantic=False, filters=None):
     vec = kb.embedding(q) if semantic and kb.MODEL and q else None
     allowed = scope(c, filters or {})
+    if not q:
+        # Browsing the library doesn't need full-text or vector scoring.
+        data=c.execute(f"""SELECT {FIELDS},'browse' AS match FROM kb_record r
+            WHERE (%s='' OR r.kind=%s) AND (%s::text[] IS NULL OR r.id=ANY(%s::text[]))
+            ORDER BY CASE r.kind WHEN 'asset' THEN 0 WHEN 'test' THEN 1 WHEN 'hypothesis' THEN 2
+                WHEN 'question' THEN 4 WHEN 'claim' THEN 5 WHEN 'submission' THEN 8 WHEN 'source' THEN 9
+                ELSE CASE WHEN r.metadata ? 'goals' THEN 3 ELSE 6 END END,
+                (r.metadata ? 'guide') DESC,r.title,r.id LIMIT %s OFFSET %s""",
+            (kind,kind,allowed,allowed,PAGE_SIZE+1,offset)).fetchall()
+        return page(data,offset)
     data = c.execute(f"""WITH hits AS (
         SELECT {FIELDS},lower(r.id)=lower(%(q)s) OR coalesce(r.metadata->'aliases' ? upper_id,false) AS exact_id,
           lower(coalesce(r.metadata->>'accession',''))=lower(%(q)s) AND %(q)s<>'' AS accession,
@@ -251,6 +264,17 @@ def query(c, route, args):
     raise LookupError('Unknown knowledge route')
 
 
+def send_view(handler, body, partial):
+    headers={'Vary':'Accept-Encoding'}
+    mime='application/json' if partial else 'text/html'
+    data=(json.dumps({'html':body},ensure_ascii=False) if partial else body).encode()
+    encodings=handler.headers.get('Accept-Encoding','').lower().split(',')
+    if any(re.fullmatch(r'\s*gzip\s*(?:;\s*q\s*=\s*(?:1(?:\.0*)?|0?\.\d*[1-9]\d*)\s*)?',e) for e in encodings):
+        data=gzip.compress(data,compresslevel=4)
+        headers['Content-Encoding']='gzip'
+    return handler.send(200,data,mime+'; charset=utf-8',headers)
+
+
 def handle(handler, path, args, base, render, post=False):
     path = path.rstrip('/')
     if path == kb.API+'/sources' and not post:
@@ -291,9 +315,11 @@ def handle(handler, path, args, base, render, post=False):
             if path == kb.PAGE:
                 import knowledge_views
                 body = knowledge_views.browser(c,args,base)
-                return handler.html(200,render('Research Commons',body,
-                    'Explore research questions, claims, source records and the evidence connecting them.',
-                    commons=True,head='<link rel="stylesheet" href="/challenge/knowledge.css?v=20261212brief2"><script defer src="/challenge/knowledge.js?v=20261212brief2"></script>'))
+                if args.get('fragment')=='1':
+                    return send_view(handler,body,True)
+                return send_view(handler,render('Research Commons',f'<div id="commons">{body}</div>',
+                    'Explore the roadmap for preventing disease and reversing aging. Follow questions to their data, tests and results.',
+                    commons=True,head='<link rel="stylesheet" href="/challenge/knowledge.css?v=20261212road1"><script defer src="/challenge/knowledge.js?v=20261212road2"></script>'),False)
             if path == kb.API:
                 return handler.send(200,dict(stats=stats(c),browse=base+kb.PAGE,mcp=base+'/mcp',
                      routes=[base+kb.API+'/'+x for x in ('search?q=aging','record?id=N-000001','context?id=N-000001','stats','graph','sources')],
