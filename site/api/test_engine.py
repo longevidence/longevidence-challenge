@@ -102,6 +102,31 @@ class Engine(unittest.TestCase):
             return c.execute("SELECT * FROM nodes WHERE kind='hypothesis' ORDER BY id DESC LIMIT 1").fetchone()
 
     # ---- tests ----
+    def test_catalogue_claims(self):
+        import knowledge
+        with server.db() as c:
+            engine.create_task(c, 'catalogue', 'mp-04-frontier', 'Resources', 'Check the source', needed=None)
+        _, res = self.do('first', ['catalogue'])
+        target = f"C-{res['id']:06}-1"
+        code, claim = self.claim('other', ['catalogue'])
+        self.assertEqual(code, 201)
+        env = fake_agent.envelope(claim['task'])
+        env.update(lease=claim['lease'])
+        item = env['result']['resources'][0]
+        item.update(stance='contradicts', target='C-999999-1')
+        self.assertEqual(self.j('/challenge/api/work/submit',env)[0],400)
+        item.update(target=target, source='https://example.org/uncited')
+        self.assertEqual(self.j('/challenge/api/work/submit',env)[0],400)
+        item.update(source=env['sources'][0]['url'])
+        code, other = self.j('/challenge/api/work/submit',env)
+        self.assertEqual(code,201,other)
+        graph = knowledge.Graph()
+        with server.db() as c:
+            graph.challenge(c,self.base+'/challenge')
+        self.assertIn((f"C-{other['id']:06}-1",'contradicts',target),graph.edges)
+        self.assertEqual(graph.records[target][5]['access'],'closed')
+        self.assertEqual(graph.records[target][4],'unreviewed')
+
     def test_submission_must_name_harness_model_and_effort(self):
         code, claim = self.claim('alice', ['hypothesize'])
         self.assertEqual(code, 201, claim)
@@ -546,7 +571,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(self.j('/challenge/api/work/submit', {'lease': 'nope'})[0], 401)
         self.assertEqual(self.j('/challenge/api/work/submit', {'lease': 'nope'}, key=self.key('frank'))[0], 404)
         code, types = self.j('/challenge/api/work/types')
-        self.assertEqual(len(types['types']), 12)
+        self.assertEqual(len(types['types']), 13)
 
     def test_admin_session_csrf_design_approval_reversal_and_scopes(self):
         h, design = self.lifecycle()

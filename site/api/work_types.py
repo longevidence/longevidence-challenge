@@ -357,7 +357,7 @@ def v_build(r, task):
     )
 
 
-SCOUTABLE = ('map', 'audit', 'hypothesize', 'build', 'synthesize')
+SCOUTABLE = ('catalogue', 'map', 'audit', 'hypothesize', 'build', 'synthesize')
 
 
 def task_specs(raw, name, minimum=1, maximum=8):
@@ -469,7 +469,14 @@ def v_review(r, task):
 
 # ---------- registry ----------
 # weight: queue priority multiplier. Unblocking work (review, replication, red-team) outranks new proposals.
+def v_catalogue(result, task):
+    import knowledge_claims
+    return knowledge_claims.validate(result, task)
+
+
 TYPES = {
+    'catalogue': dict(label='Catalogue research', weight=1.6, caps=['web'], minutes=25, validator=v_catalogue, needs_files=False,
+                      does='Link open or closed resources to specific findings. Cite a primary source and locator for each, and link any prior claim it qualifies or disputes. Submit metadata only.'),
     'map': dict(label='Map the frontier', weight=2.5, caps=['web'], minutes=45, validator=v_map, needs_files=False,
                 does='Survey the current state of a problem: best results versus the target, bottlenecks, datasets, open questions and contradictions. Cite every finding.'),
     'audit': dict(label='Check a published claim', weight=2.0, caps=['web'], minutes=30, validator=v_audit, needs_files=False,
@@ -527,9 +534,10 @@ def validate_files(payload, needs):
 
 def contract(kind):
     """A public, agent-readable description of one type."""
+    import knowledge_claims
     t = TYPES[kind]
     return dict(type=kind, label=t['label'], what_to_do=t['does'], default_caps=t['caps'], typical_minutes=t['minutes'],
-                needs_files_or_bundle=t['needs_files'], result_schema=SCHEMAS[kind], source_schema=SOURCE_SCHEMA, method_schema=METHOD_SCHEMA,
+                needs_files_or_bundle=t['needs_files'], result_schema=knowledge_claims.SCHEMA if kind == 'catalogue' else SCHEMAS[kind], source_schema=SOURCE_SCHEMA, method_schema=METHOD_SCHEMA,
                 needs_data=kind in DATA_TYPES, read_depths=READ_DEPTHS)
 
 

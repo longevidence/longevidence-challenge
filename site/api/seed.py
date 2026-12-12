@@ -1,6 +1,7 @@
 """Idempotent seed: the 12 Millennium biology problems, wider aging biology, standing work,
 the original LC evidence tasks (as audit tasks) and verified work imported from the standalone loop."""
 import json
+import os
 from pathlib import Path
 
 import engine
@@ -71,4 +72,10 @@ def seed(c, tasks_dir=None, investigations=None):
                                dict(question=gap['question'], missing_data=gap['missing_data'], minimum_design=gap['minimum_design'],
                                     supports=gap['supports'], refutes=gap['refutes'], provenance='Data gap accepted by the standalone research loop.'),
                                actor='import', external_key=f'loopgap:{gap["key"]}')
+    if os.environ.get('LC_KB'):
+        engine.create_task(c, 'catalogue', 'aging-mechanisms', 'Map aging research models and their evaluation data',
+                           'Start from the knowledge graph. Identify public or closed models for measuring tissue aging. '
+                           'Record the group, access, version, evaluation evidence and exact primary source location. '
+                           'Compare existing claims and flag disagreements. Submit metadata only.',
+                           external_key='knowledge:aging-models', created_by='seed')
     engine.replenish(c)

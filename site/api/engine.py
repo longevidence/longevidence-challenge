@@ -546,7 +546,7 @@ def update_question_meta(c, qid, payload, actor):
 
 # ---------- submit ----------
 
-SOURCE_TYPES = ('map', 'audit', 'hypothesize', 'redteam', 'design')
+SOURCE_TYPES = ('catalogue', 'map', 'audit', 'hypothesize', 'redteam', 'design')
 
 
 def contributor(payload):
@@ -588,6 +588,9 @@ def submit(c, payload, ip_hash, base, account_id=None):
     if task['type'] in SOURCE_TYPES and not payload.get('sources'):
         raise wt.Invalid('This task type needs at least one source {url, note, read}')
     sources = wt.sources(payload.get('sources'))
+    if task['type'] == 'catalogue':
+        import knowledge_claims
+        knowledge_claims.check_links(c, clean['resources'], sources)
     method = wt.method(payload.get('method'), task['type'])
     files, bundle = wt.validate_files(payload, wt.TYPES[task['type']]['needs_files'])
     if task['type'] == 'hypothesize' and clean['revises']:

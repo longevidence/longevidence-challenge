@@ -27,14 +27,14 @@ class Index(unittest.TestCase):
         self.assertIn(('W-000001','addresses','N-000002'), g.edges)
         resources = [k for k in g.records if k.startswith('R-')]
         self.assertEqual(len(resources), 1)
-        self.assertEqual(g.records[resources[0]][:2], ('dataset','Study'))
+        self.assertEqual(g.records[resources[0]][:2], ('source','example.org/study?v=2'))
         self.assertEqual(g.edges['W-000001','used',resources[0]], [item])
         self.assertNotIn('private', str(g.records))
         self.assertNotIn('hidden', str(g.records))
         db.execute("UPDATE work_submissions SET status='rejected'")
         changed = kb.Graph()
         changed.challenge(db, 'https://example.org')
-        self.assertNotIn('W-000001', changed.records)
+        self.assertEqual(changed.records['W-000001'][4], 'rejected')
         self.assertEqual(changed.records[resources[0]][0], 'source')
 
     def test_source_identity(self):
@@ -48,3 +48,12 @@ class Index(unittest.TestCase):
         g.annotate({'dataset':[dict(id='d',name='Study',assay='A',url='https://annotate.bio/datasets/d')],
                     'assay':[dict(id='a',name='A',url='https://annotate.bio/assays/a')]})
         self.assertIn(('A-dataset-d','uses_assay','A-assay-a'), g.edges)
+
+    def test_identifiers(self):
+        from catalog_links import resource_id
+        self.assertEqual(resource_id('https://doi.org/10.1111/U'),
+                         resource_id('http://dx.doi.org/10.1111/u'))
+        self.assertNotEqual(resource_id('https://arxiv.org/abs/1234.56789v1'),
+                            resource_id('https://arxiv.org/abs/1234.56789v2'))
+        self.assertNotEqual(resource_id('https://pmc.ncbi.nlm.nih.gov/articles/PMC123/'),
+                            resource_id('https://pmc.ncbi.nlm.nih.gov/articles/PMC123/bin/table.xls'))

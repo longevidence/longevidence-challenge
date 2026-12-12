@@ -13,6 +13,10 @@ DATA = [{'name': 'Released kinetics', 'url': 'https://example.org/data', 'versio
 def result_for(task, outcome='pass', serial=0):
     t = task['type']
     tag = f' (fixture {serial})'
+    if t == 'catalogue':
+        return dict(summary='A model with restricted access', resources=[dict(kind='model', name='Example',
+                    url='https://example.org/model', access='closed', source=SRC[0]['url'],
+                    finding='Only aggregate results have been published.', locator='Availability, p. 8')])
     if t == 'map':
         return dict(summary='Best published result is far from the target; the main limit is measurement coverage.' + tag,
                     target_gap='About a factor of three from the organizers target on the main metric.',

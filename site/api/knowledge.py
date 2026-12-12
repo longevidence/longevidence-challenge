@@ -1,4 +1,6 @@
 """Public research index. SQLite owns workflow state. PostgreSQL owns search and graph traversal."""
+import catalog_links
+import knowledge_claims
 import hashlib
 import json
 import os
@@ -77,7 +79,7 @@ def url_key(raw):
             return None
         # Preserve query parameters and fragments. They can identify different datasets.
         return u._replace(netloc=u.netloc.lower(), path=u.path or '/').geturl()
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, TypeError):
         return None
 
 
@@ -104,19 +106,45 @@ class Graph:
         url = url_key(item.get('url'))
         if not url:
             return
-        key = 'R-' + hashlib.sha256(url.encode()).hexdigest()[:24]
-        kind = 'source' if relation == 'cites' else 'dataset'
-        previous = self.records.get(key)
-        if not previous or (previous[0] == 'source' and kind == 'dataset'):
-            title = item.get('name') or urllib.parse.unquote(url.split('://', 1)[1])
-            note = item.get('what') or item.get('note') or (previous and previous[2])
-            self.add(key, kind, title[:300], note, url, 'referenced')
+        key = catalog_links.resource_id(url)
+        identifier = catalog_links.identifier(url)
+        # User descriptions and version information belong to the citation, never the canonical source.
+        if key not in self.records:
+            title = identifier or urllib.parse.unquote(url.split('://', 1)[1])
+            self.add(key, 'source', title[:300], '', url, 'referenced', identifier=identifier)
         self.link(src, relation, key, item)
+        return key
+
+    def claims(self, s, r, work, base):
+        for i, a in enumerate(knowledge_claims.assertions(s['type'], r), 1):
+            claim = ref('C', s['id'])+'-'+str(i)
+            statement = a['finding']
+            self.add(claim, 'claim', statement[:180], statement, base+'/w/'+str(s['id']), s['status'],
+                     task_type=s['type'], program=s['program_id'], submission=work,
+                     locator=a.get('locator'), uncertainty=a.get('uncertainty'), number=a.get('number'))
+            self.link(claim, 'from_submission', work)
+            self.link(claim, 'addresses', ref('N', s['question_id']))
+            if a.get('source'):
+                src = a['source']
+                if src.startswith('10.'):
+                    src = 'https://doi.org/'+src
+                self.citation(claim, 'cites', dict(url=src,locator=a.get('locator')))
+            if a.get('kind'):
+                u = url_key(a['url'])
+                if u:
+                    key = 'E-'+a['kind']+'-'+catalog_links.resource_id(u)[2:]
+                    # A contributor's name, access and version are attributed to this claim.
+                    self.add(key, a['kind'], u.split('://',1)[1][:240], '', u, 'referenced')
+                    self.link(claim,'describes',key,{k:a.get(k) for k in ('name','organization','version','access')})
+                    self.link(claim,a.get('stance'),a.get('target'))
+                    self.citation(key,'located_at',dict(url=u))
+                    self.records[claim][5].update(resource=a['name'], organization=a.get('organization'),
+                                                 version=a.get('version'), access=a.get('access'))
 
     def challenge(self, db, base):
         for p in db.execute('SELECT id,title,goal FROM programs'):
             self.add('P-' + p['id'], 'program', p['title'], p['goal'], base+'/p/'+p['id'], 'listed')
-        for n in db.execute("SELECT * FROM nodes WHERE status <> 'withdrawn' ORDER BY id"):
+        for n in db.execute("SELECT * FROM nodes ORDER BY id"):
             key, body = ref('N', n['id']), json.loads(n['body_json'])
             summary = next((body.get(k) for k in ('summary','why','claim','description','statement','decisive_result')
                             if isinstance(body.get(k), str)), '')
@@ -124,7 +152,7 @@ class Graph:
                      program=n['program_id'], **{k: body[k] for k in ('layer','wedge','oracle_tier','license') if k in body})
             self.link(key, 'in_program', 'P-'+n['program_id'])
             self.link(key, 'from_submission', ref('W', n['origin_submission']))
-            self.link(key, 'parent', ref('N', n['parent_node']))
+            self.link(key, 'revises' if body.get('revises') else 'parent', ref('N', n['parent_node']))
             self.link(key, 'addresses', ref('N', n['question_id']))
             for upstream in body.get('depends_on') or []:
                 self.link(key, 'depends_on', ref('N', upstream))
@@ -132,9 +160,9 @@ class Graph:
                 self.citation(key, 'cites', s)
         # Explicit projection. No leases, account details, private logs, file bodies or drafts.
         rows = db.execute("""SELECT s.id,s.status,s.type,s.program_id,s.result_json,s.sources_json,s.method_json,
-                 s.created_at,s.files_json,s.bundle_json,t.title,t.node_id,t.question_id,t.target_submission
+                 s.created_at,s.handle,s.model,s.agent,s.bundle_json,t.title,t.node_id,t.question_id,t.target_submission
                  FROM work_submissions s JOIN work_tasks t ON t.id=s.task_id
-                 WHERE s.status NOT IN ('rejected','withdrawn') ORDER BY s.id""")
+                 ORDER BY s.id""")
         for s in rows:
             key = ref('W', s['id'])
             r = json.loads(s['result_json'])
@@ -142,11 +170,16 @@ class Graph:
                             if isinstance(r.get(k), str)), '')
             self.add(key, 'submission', r.get('name') or s['title'], summary, base+'/w/'+str(s['id']),
                      s['status'], program=s['program_id'], task_type=s['type'], created=s['created_at'],
-                     files=list(json.loads(s['files_json'])), bundle=json.loads(s['bundle_json'] or 'null'))
+                     contributor=s['handle'], model=s['model'], harness=s['agent'],
+                     decision=r.get('verdict') or r.get('outcome') or r.get('conclusion'),
+                     bundle=json.loads(s['bundle_json'] or 'null'))
+            self.claims(s,r,key,base)
             self.link(key, 'in_program', 'P-'+s['program_id'])
             self.link(key, 'addresses', ref('N', s['question_id']))
             self.link(key, 'examines', ref('N', s['node_id']))
-            self.link(key, s['type'], ref('W', s['target_submission']))
+            self.link(key, s['type'], ref('W', s['target_submission']),
+                      dict(decision=r.get('verdict') or r.get('outcome') or r.get('conclusion')))
+            self.link(key, 'revises', ref('N',r.get('revises')))
             for item in json.loads(s['sources_json']):
                 self.citation(key, 'cites', item)
             for item in (json.loads(s['method_json'] or 'null') or {}).get('data', []):
@@ -155,6 +188,13 @@ class Graph:
                 for item in r.get(field) or []:
                     self.citation(key, role, item)
 
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='submissions'").fetchone():
+            for row in db.execute('SELECT id,card_json,status FROM submissions ORDER BY id'):
+                card = json.loads(row['card_json'])
+                key = ref('L',row['id'])
+                self.add(key,'card',card['source']['title'],card['summary'],base+'/c/'+str(row['id']),row['status'])
+                self.citation(key,'cites',card['source'])
+
     def annotate(self, catalog):
         assays = {a['name']: 'A-assay-'+a['id'] for a in catalog.get('assay', [])}
         for kind, items in catalog.items():
@@ -162,15 +202,24 @@ class Graph:
                 key = 'A-'+kind+'-'+a['id']
                 info = [a.get(k) for k in ('assay','perturbation','context','organizer','format','year')]
                 info.extend(a.get('tasks') or a.get('readout') or [])
+                links = a.get('links', {})
                 self.add(key, kind, a['name'], ' · '.join(str(x) for x in info if x), a['url'],
-                         'catalogued', catalog='annotate.bio', **{k:v for k,v in a.items() if k not in ('id','name','url','status')})
-                self.link(key, 'uses_assay', assays.get(a.get('assay')))
-                rid = 'R-'+hashlib.sha256(a['url'].encode()).hexdigest()[:24]
+                         'catalogued', catalog='annotate.bio', fields={k:a[k] for k in
+                         ('organisms','cells','year','targets','status','assay','screens') if k in a})
+                self.link(key, 'uses_assay', 'A-assay-'+links['assay'] if links.get('assay') else assays.get(a.get('assay')))
+                for benchmark in links.get('benchmarks', []):
+                    self.link('A-benchmark-'+benchmark,'benchmarks',key)
+                if links.get('doi'):
+                    self.citation(key, 'described_by', dict(url='https://doi.org/'+links['doi']))
+                for field in ('raw','processed'):
+                    if isinstance(links.get(field),str):
+                        self.citation(key, field+'_location',dict(url=links[field]))
+                rid = catalog_links.resource_id(a['url'])
                 if rid in self.records:
                     self.link(rid, 'listed_as', key)
 
 
-def get_catalog():
+def get_catalog(previous):
     result = {}
     for kind in ('dataset','benchmark','assay'):
         with urllib.request.urlopen('https://annotate.bio/api/v1/'+kind+'s', timeout=20) as response:
@@ -179,6 +228,8 @@ def get_catalog():
                 isinstance(x.get('id'), str) and x.get('name') and
                 (url_key(x.get('url')) or '').startswith('https://annotate.bio/') for x in items):
             raise ValueError('Invalid annotate.bio response')
+        if kind == 'dataset':
+            catalog_links.enrich(items, previous)
         result[kind] = items
     return result
 
@@ -222,11 +273,17 @@ def sync(c, graph):
 def refresh():
     import sys
     from psycopg.types.json import Jsonb
+    catalog = {}
+    if '--catalog' in sys.argv:
+        with connect(write=True) as c:
+            c.execute(SCHEMA)
+            prior = c.execute("SELECT items FROM kb_catalog WHERE kind='dataset'").fetchone()
+        catalog = get_catalog(prior['items'] if prior else [])
     with connect(write=True) as c:
         c.execute('SELECT pg_advisory_xact_lock(761410)')
         c.execute(SCHEMA)
-        if '--catalog' in sys.argv:
-            for kind, items in get_catalog().items():
+        if catalog:
+            for kind, items in catalog.items():
                 c.execute("""INSERT INTO kb_catalog(kind,items) VALUES(%s,%s) ON CONFLICT(kind)
                     DO UPDATE SET items=excluded.items,fetched=now()""", (kind, Jsonb(items)))
         graph = Graph()

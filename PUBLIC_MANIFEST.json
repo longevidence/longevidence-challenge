@@ -8380,20 +8380,32 @@
     "sha256": "86aa06e3a648a8b4d420c1ef60b7ad06bd345df44aa7e01424f64fb53a643c19"
   },
   {
+    "file": "site/api/catalog_links.py",
+    "sha256": "27a1da9c87c9421062a2a788f9575bcfb90e63eb9582c8eb513de269e34feff3"
+  },
+  {
     "file": "site/api/doodles.py",
     "sha256": "c6ddae030e55bcbb6cc50ade7696987cdb7ac39c7cf3c917b1447dfdc62c6388"
   },
   {
     "file": "site/api/engine.py",
-    "sha256": "75b2d475036a4e9db4069901690b2bc0f91e540eb6b5f78127f5c31ccb8d9e77"
+    "sha256": "8ac280e4aa77d3b9de50d1b89787213cdbbb030658f1e0a60eaf8ffc300160bb"
   },
   {
     "file": "site/api/fake_agent.py",
-    "sha256": "9e827361913cf5782712200dcc04554ffd5fa15b9cd6b031bce26417f1cef374"
+    "sha256": "6e209be850ad19921db7f211bd6a5994a1ee33353d63c1dd134f983662b59110"
   },
   {
     "file": "site/api/knowledge.py",
-    "sha256": "e97c68d6e6524093691a62404926d0e0b78c4e41e9eae808d1397a9e62793836"
+    "sha256": "4711112b0229784cd2853101d57d968e1bdb4adbc861e0d62d77ba84e7609d16"
+  },
+  {
+    "file": "site/api/knowledge_claims.py",
+    "sha256": "a2a45f8fb839595d49f79814ee2b30c5e4e890840c0b6be8d6e50b35bd980999"
+  },
+  {
+    "file": "site/api/knowledge_mcp.py",
+    "sha256": "b5d15b532ea719b2a8b5d30e98ac3857dc7fd83e833a122735f79657e23778cb"
   },
   {
     "file": "site/api/landing.py",
@@ -8421,7 +8433,7 @@
   },
   {
     "file": "site/api/seed.py",
-    "sha256": "ad2b9c1950c2616469813cda14430a7803c5b41f0d9254dffe5dbfe9cda244e3"
+    "sha256": "55f3fddd7989302cd0b0d65a886e6712088f26b1a7fa38593a106ee100fad007"
   },
   {
     "file": "site/api/seed_investigations.json",
@@ -8437,11 +8449,11 @@
   },
   {
     "file": "site/api/test_engine.py",
-    "sha256": "c7803b33341de4da277b8f9d13a379039d399fcb8591744b74a3b5add579b6b6"
+    "sha256": "6d9c269295d3997918271e393b2404affd5574b3e991860129573c455cc72dde"
   },
   {
     "file": "site/api/test_knowledge.py",
-    "sha256": "081918f26cf8a7de71b8b8610e1d1399ef93c841e3b3a6aad6a1634328cb0676"
+    "sha256": "614f53e52b310ee1e83bac857b649f8b3c06ef117ef401e17d7e540aee0d14b8"
   },
   {
     "file": "site/api/test_landing.py",
@@ -8465,7 +8477,7 @@
   },
   {
     "file": "site/api/work_types.py",
-    "sha256": "8d618465942db7a1b14911a9ca92e22e2030a9245178c531295b94f9e57680cb"
+    "sha256": "edf9637e16e7efc77f876a92d4abbc208f0e8447ad8dda0d72f2f1e1c3642698"
   },
   {
     "file": "site/api/work_views.py",
