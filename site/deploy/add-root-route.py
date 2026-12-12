@@ -27,6 +27,9 @@ def update_site(text, address):
     if address.startswith('http://'):
         routes = routes.split('\thandle @researchCommons')[0] + (
             '\thandle @researchCommons {\n\t\tredir https://longevidence.org{uri} 308\n\t}\n')
+    previous = routes.replace("connect-src 'self'", "connect-src 'none'")
+    if previous in block:
+        block = block.replace(previous, routes, 1)
     if routes not in block:
         if '@researchCommons' in block or block.count('\t@longevidenceRoot {') != 1:
             raise SystemExit('Inspect existing Commons routes before updating')

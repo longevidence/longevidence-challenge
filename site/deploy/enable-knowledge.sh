@@ -12,7 +12,7 @@ install -m 755 deploy/run-index.sh "$root/kb/"
 for f in knowledge knowledge_api knowledge_views knowledge_mcp knowledge_claims aging_catalog catalog_links work_types work_views engine seed server; do
     install -m 644 "api/$f.py" "$root/api/$f.py"
 done
-install -m 644 dist/challenge/{knowledge.css,join.txt,index.html,worker.py} "$root/challenge/"
+install -m 644 dist/challenge/{knowledge.css,knowledge.js,join.txt,index.html,worker.py} "$root/challenge/"
 mkdir -p /etc/systemd/system/longevidence-challenge-api.service.d
 cat >/etc/systemd/system/longevidence-challenge-api.service.d/knowledge.conf <<'UNIT'
 [Service]

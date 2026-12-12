@@ -259,6 +259,8 @@ def page(title, body, desc='Paste one line into your AI agent and contribute to 
 <title>{E(title)} · {site_name}</title><meta name="description" content="{E(desc)}"><meta property="og:title" content="{E(title)}"><meta property="og:description" content="{E(desc)}"><meta property="og:image" content="https://longevidence.org/challenge/assets/{og}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="{E(og_alt)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://longevidence.org/challenge/assets/{og}">
 <meta name="theme-color" content="#ffffff"><link rel="icon" href="/challenge/assets/favicon.ico" sizes="16x16 32x32 48x48"><link rel="icon" href="/challenge/assets/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/challenge/assets/apple-touch-icon.png">
 <link rel="stylesheet" href="/challenge/style.css?v=20261206a">{head}</head>'''
+    if commons and body.startswith('<main class="atlas"'):
+        return top + '<body>' + body + '</body></html>'
     if commons:
         return (top + '<body><header class="top"><a class="brand" href="/knowledge">'
                 '<img src="/challenge/assets/mark.svg" width="28" height="28" alt="">Longevidence</a>'

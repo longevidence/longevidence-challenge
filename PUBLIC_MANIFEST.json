@@ -8405,7 +8405,7 @@
   },
   {
     "file": "site/api/knowledge_api.py",
-    "sha256": "5bc1528f0aed1dfed9f010d91858d980e743fd015f48834116c1c63984e92b0f"
+    "sha256": "f16ac7620fd501928291cc5fdaa109510e0103bdcbb70cae0f9baf4b7f19cf63"
   },
   {
     "file": "site/api/knowledge_claims.py",
@@ -8417,7 +8417,7 @@
   },
   {
     "file": "site/api/knowledge_views.py",
-    "sha256": "4f70bafdb237470d2dd1db76d491d87342dd4da1e2ec6b63f92f35846e3e3a32"
+    "sha256": "71822faa19a2fa0d6445317cf62f50f44d2e80ec3bb295e4a0706cd1e047b671"
   },
   {
     "file": "site/api/landing.py",
@@ -8453,7 +8453,7 @@
   },
   {
     "file": "site/api/server.py",
-    "sha256": "74479b742d7145cf16e1fdcea200810b1db23a39cdb858331a2ad99023f1dc92"
+    "sha256": "33524d7a34cbbf112312bbb6f3162ee1592a4b8fd9b2ad7800553fa90d20447c"
   },
   {
     "file": "site/api/test_accounts.py",
@@ -8505,7 +8505,7 @@
   },
   {
     "file": "site/deploy/add-root-route.py",
-    "sha256": "5358756a9b6211b7237cb4f27bebf1b707ff5862216d83d626037af8deff0c8b"
+    "sha256": "1d63b77daf69d0ab615447629b4f1b31983db710d5c7fc9322484d467fb9ab65"
   },
   {
     "file": "site/deploy/check-knowledge.py",
@@ -8513,7 +8513,7 @@
   },
   {
     "file": "site/deploy/commons-routes.txt",
-    "sha256": "d30c99a7195e02de974d2f2645fde08afb6ffe9a346c366ccb2c95cd311f7d06"
+    "sha256": "19e0fe67714aed6442a6a9f1d35668f66ed40eb19c6fb9696fb87c8522e1452e"
   },
   {
     "file": "site/deploy/deploy-api.sh",
@@ -8525,7 +8525,7 @@
   },
   {
     "file": "site/deploy/enable-knowledge.sh",
-    "sha256": "8beaf4137870d36ab7611b4afe84a2f2f2c7eea11c72af85e73fc5cbaf936917"
+    "sha256": "f598b17c574ef73e82115f86a9059084c264cbc37f0e3b26d4ea535e44bd3989"
   },
   {
     "file": "site/deploy/install-knowledge.sh",
@@ -8673,7 +8673,11 @@
   },
   {
     "file": "site/dist/challenge/knowledge.css",
-    "sha256": "fc6ef71cd2c90f4ce4b6173b069219c1f196419dbe1f715e40eee77162896ac1"
+    "sha256": "d739775dea9b794076f040502922eb33a20a0374f5656f4a70da73212ef9bcf2"
+  },
+  {
+    "file": "site/dist/challenge/knowledge.js",
+    "sha256": "dd2f3eba6c37089e5a9eee5492541d4ca4bcaea6eb67e3f4baf610f73d9befaf"
   },
   {
     "file": "site/dist/challenge/nav.js",

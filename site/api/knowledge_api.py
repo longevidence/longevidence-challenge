@@ -1,5 +1,7 @@
 """One query surface shared by agents, task packets, the public browser and MCP."""
 import logging
+import gzip
+import json
 import threading
 import knowledge as kb
 import knowledge_mcp
@@ -10,13 +12,38 @@ FIELDS = 'r.id,r.kind,r.title,r.status,r.url,left(r.summary,340) AS summary'
 STALE = ('withdrawn','rejected','superseded','changes_requested')
 
 
+_map_lock = threading.Lock()
+_map_cache = None
+
+
+def graph_snapshot(c, compressed):
+    """One consistent, cacheable projection for overview, zoom, filters and search."""
+    global _map_cache
+    with _map_lock:
+        c.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
+        digest = c.execute('SELECT digest FROM kb_refresh').fetchone()['digest']
+        if not _map_cache or _map_cache[0] != digest:
+            nodes = c.execute("""SELECT id,kind,title,status,metadata->>'catalog' AS catalog,
+                left(summary,280) AS summary,coalesce(metadata->'fields'->>'organism',
+                    metadata->'fields'->>'organisms') AS organism
+                FROM kb_record ORDER BY id""").fetchall()
+            ids = {n['id']:i for i,n in enumerate(nodes)}
+            links = [[ids[e['src']],e['relation'],ids[e['dst']]] for e in
+                     c.execute('SELECT src,relation,dst FROM kb_edge ORDER BY src,relation,dst')]
+            raw = json.dumps(dict(digest=digest,nodes=nodes,links=links),
+                             separators=(',',':'),ensure_ascii=False).encode()
+            _map_cache = (digest,raw,gzip.compress(raw,compresslevel=4))
+        return _map_cache[2 if compressed else 1]
+
+
 def stats(c):
     counts = {r['kind']:r['n'] for r in c.execute('SELECT kind,count(*) n FROM kb_record GROUP BY kind ORDER BY kind')}
     sizes = c.execute("""SELECT (SELECT count(*) FROM kb_edge) AS links,
         (SELECT count(embedding) FROM kb_record) AS vectors,
         (SELECT max(fetched)::text FROM kb_catalog) AS catalog_updated,
         checked::text,digest FROM kb_refresh""").fetchone()
-    return dict(counts=counts,total=sum(counts.values()),**(sizes or {}))
+    feeds = c.execute('SELECT name,fetched::text,jsonb_array_length(items) AS staged FROM kb_feeds ORDER BY name')
+    return dict(counts=counts,total=sum(counts.values()),feeds=feeds.fetchall(),**(sizes or {}))
 
 
 def search(c, q='', kind='', offset=0, semantic=False):
@@ -101,7 +128,7 @@ def context(c, key):
         ORDER BY a.priority,a.depth,r.id LIMIT 12""",(key,key,key,list(STALE),key,list(STALE))).fetchall()
     exclude = [key] + [e['id'] for e in edges]
     related = c.execute(f"""SELECT {FIELDS} FROM kb_record r, (SELECT embedding FROM kb_record WHERE id=%s) seed
-        WHERE r.id<>ALL(%s) AND r.status<>ALL(%s) AND r.embedding IS NOT NULL AND seed.embedding IS NOT NULL
+        WHERE r.id<>ALL(%s) AND r.status<>ALL(%s) AND r.status<>'index_only' AND r.embedding IS NOT NULL AND seed.embedding IS NOT NULL
           AND r.kind IN ('question','asset','investigation','dataset','gap','claim','hypothesis','model','benchmark','tool')
           AND 1-(r.embedding <=> seed.embedding) > 0.35
         ORDER BY r.embedding <=> seed.embedding,r.id LIMIT 4""",(key,exclude,list(STALE))).fetchall()
@@ -172,15 +199,21 @@ def handle(handler, path, args, base, render, post=False):
                 if result is None:
                     return handler.send(202,'')
                 return handler.send(200,result)
+            if path == kb.API+'/graph':
+                zipped = 'gzip' in handler.headers.get('Accept-Encoding','')
+                headers = {'Vary':'Accept-Encoding','Cache-Control':'public, max-age=90'}
+                if zipped:
+                    headers['Content-Encoding'] = 'gzip'
+                return handler.send(200,graph_snapshot(c,zipped),extra=headers)
             if path == kb.PAGE:
                 import knowledge_views
                 body = knowledge_views.browser(c,args,base)
                 return handler.html(200,render('Research Commons',body,
                     'Explore research questions, claims, source records and the evidence connecting them.',
-                    commons=True,head='<link rel="stylesheet" href="/challenge/knowledge.css?v=1">'))
+                    commons=True,head='<link rel="stylesheet" href="/challenge/knowledge.css?v=2"><script defer src="/challenge/knowledge.js?v=2"></script>'))
             if path == kb.API:
                 return handler.send(200,dict(stats=stats(c),browse=base+kb.PAGE,mcp=base+'/mcp',
-                     routes=[base+kb.API+'/'+x for x in ('search?q=aging','record?id=N-000001','context?id=N-000001','stats')],
+                     routes=[base+kb.API+'/'+x for x in ('search?q=aging','record?id=N-000001','context?id=N-000001','stats','graph')],
                      contribute=base+'/challenge/api/work/types', example_claim={'types':['catalogue'],'caps':['web']}))
             return handler.send(200,query(c,route,args))
     except LookupError:
