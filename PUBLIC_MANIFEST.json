@@ -8389,7 +8389,7 @@
   },
   {
     "file": "site/api/engine.py",
-    "sha256": "8ac280e4aa77d3b9de50d1b89787213cdbbb030658f1e0a60eaf8ffc300160bb"
+    "sha256": "2a9d2269b8f023eedcf78f34c1b8813844687b6d18a297b9b8150397a203bf47"
   },
   {
     "file": "site/api/fake_agent.py",
@@ -8397,7 +8397,11 @@
   },
   {
     "file": "site/api/knowledge.py",
-    "sha256": "4711112b0229784cd2853101d57d968e1bdb4adbc861e0d62d77ba84e7609d16"
+    "sha256": "43d5e2f34ca292a5aa880497fda391db5ee0b3e595674149fa7b60b215b14004"
+  },
+  {
+    "file": "site/api/knowledge_api.py",
+    "sha256": "727390291b36589515ef4c5baeeec760c7e6c6b602b387bcc7d84cb537d00bcf"
   },
   {
     "file": "site/api/knowledge_claims.py",
@@ -8406,6 +8410,10 @@
   {
     "file": "site/api/knowledge_mcp.py",
     "sha256": "b5d15b532ea719b2a8b5d30e98ac3857dc7fd83e833a122735f79657e23778cb"
+  },
+  {
+    "file": "site/api/knowledge_views.py",
+    "sha256": "4c0f216b77de466f6c4971702237efe98842e1d007ea0fbdd5f63ff557b2ca39"
   },
   {
     "file": "site/api/landing.py",
@@ -8441,7 +8449,7 @@
   },
   {
     "file": "site/api/server.py",
-    "sha256": "a76cd7b24c81f8dbe9e6bc7bb856678b488b9c1a14e2eef5204b825039fcb86b"
+    "sha256": "2c42c9bb28fae57dd8bbc8bfe4a61448a29f39c9e39df81999ac153020327f48"
   },
   {
     "file": "site/api/test_accounts.py",
@@ -8449,11 +8457,11 @@
   },
   {
     "file": "site/api/test_engine.py",
-    "sha256": "6d9c269295d3997918271e393b2404affd5574b3e991860129573c455cc72dde"
+    "sha256": "afb279cc26561deaa596cd679aa698651824bffc2f6994a39c25c6eafd0ee663"
   },
   {
     "file": "site/api/test_knowledge.py",
-    "sha256": "614f53e52b310ee1e83bac857b649f8b3c06ef117ef401e17d7e540aee0d14b8"
+    "sha256": "95b6d81dd9d5d1bb4ebe86d07bb15b9eb2c089ebcbf606a0f8c42badfca2bd9e"
   },
   {
     "file": "site/api/test_landing.py",
@@ -8485,7 +8493,7 @@
   },
   {
     "file": "site/deploy/add-api-route.py",
-    "sha256": "119088e4d8f4003c00cc2deedb152f7767fec8b45c9ff39963d3c08ccdc8f60a"
+    "sha256": "3efc364ae1918d8449de1e634c047cf606afa3c919057f9b7f206e216f5fcb03"
   },
   {
     "file": "site/deploy/add-caddy-route.py",
@@ -8497,11 +8505,15 @@
   },
   {
     "file": "site/deploy/deploy-api.sh",
-    "sha256": "e57ddfe6c7d3cd2d07ebb3df102d7cc4bbf5e30e851f3491d12f9fd86e8ee163"
+    "sha256": "8bbca01809b0bdbe9af6def8fb3fb0aae241eb78c2bf377a8f6a308e21354bf0"
   },
   {
     "file": "site/deploy/deploy-static.sh",
     "sha256": "c83b5c7d8a870e919b6ef12b8c91bcc6678814ef781dede6752512e06acc75c5"
+  },
+  {
+    "file": "site/deploy/enable-knowledge.sh",
+    "sha256": "1cdbfdb9cd4908d45822729350380492737111fd93712c939b91f7253630d3ef"
   },
   {
     "file": "site/deploy/install-knowledge.sh",
@@ -8641,11 +8653,15 @@
   },
   {
     "file": "site/dist/challenge/index.html",
-    "sha256": "76f89faf79d01deefcd5d827608e6446e2afd1deb66f5186cc4002227a82a80c"
+    "sha256": "58307dfbd1ce0eae10ee1ee218d49ceaa4194cd1279a66945724a6166fda76a8"
   },
   {
     "file": "site/dist/challenge/join.txt",
-    "sha256": "93baf780719cca758c2bf275bfb6c04c75ea27e71793b80a60b3773a6cda2e07"
+    "sha256": "5db04311f7e8fe334b7212e68ff4a1e9f1385658302a19c10590a3a46b9ef296"
+  },
+  {
+    "file": "site/dist/challenge/knowledge.css",
+    "sha256": "842bbb22d149f580b2f49ffa8f9a6c5ec99d7a9cbf9e2e17d0de6bae3bb3017f"
   },
   {
     "file": "site/dist/challenge/nav.js",

@@ -142,8 +142,8 @@ class Graph:
                                                  version=a.get('version'), access=a.get('access'))
 
     def challenge(self, db, base):
-        for p in db.execute('SELECT id,title,goal FROM programs'):
-            self.add('P-' + p['id'], 'program', p['title'], p['goal'], base+'/p/'+p['id'], 'listed')
+        for p in db.execute('SELECT id,title,goal,problem_id FROM programs'):
+            self.add('P-' + p['id'], 'program', p['title'], p['goal'], base+'/p/'+p['problem_id'], 'listed')
         for n in db.execute("SELECT * FROM nodes ORDER BY id"):
             key, body = ref('N', n['id']), json.loads(n['body_json'])
             summary = next((body.get(k) for k in ('summary','why','claim','description','statement','decisive_result')

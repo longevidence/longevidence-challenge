@@ -57,3 +57,14 @@ class Index(unittest.TestCase):
                             resource_id('https://arxiv.org/abs/1234.56789v2'))
         self.assertNotEqual(resource_id('https://pmc.ncbi.nlm.nih.gov/articles/PMC123/'),
                             resource_id('https://pmc.ncbi.nlm.nih.gov/articles/PMC123/bin/table.xls'))
+
+    def test_mcp(self):
+        from knowledge_mcp import rpc
+        def call(method, **params):
+            return rpc(dict(jsonrpc='2.0', id=3, method=method, params=params),lambda op,args:[op,args])
+        self.assertIn('tools',call('initialize')['result']['capabilities'])
+        self.assertIsNone(rpc(dict(jsonrpc='2.0',method='notifications/initialized'),None))
+        self.assertEqual(call('tools/call',name='get_record',arguments={})['error']['code'],-32602)
+        self.assertEqual(call('tools/call',name='search_knowledge',arguments={'offset':True})['error']['code'],-32602)
+        data = call('tools/call',name='get_record',arguments={'id':'W-000001'})
+        self.assertEqual(json.loads(data['result']['content'][0]['text']),['record',{'id':'W-000001'}])

@@ -37,9 +37,13 @@ csp_new = new.replace('header ' + policy,
                       '\n\t\theader @lcLanding ' + policy.replace("connect-src 'none'", "connect-src 'self'") +
                       '\n\t\theader @lcOther ' + policy)
 new = csp_new.replace(board + '\n', board + ' /challenge/map /challenge/map/\n')
+map_new = new
+new = map_new.replace('/challenge/map/\n', '/challenge/map/ /challenge/knowledge /challenge/knowledge/\n')
 if new in text:
     print('API route already present; no config change.'); raise SystemExit(0)
-if csp_new in text:
+if map_new in text:
+    old = map_new
+elif csp_new in text:
     old = csp_new
 elif board_new in text:
     old = board_new

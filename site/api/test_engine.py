@@ -645,6 +645,8 @@ class Engine(unittest.TestCase):
         self.assertIn(t, [x['id'] for x in listed['tasks']])
         with server.db() as c:  # standing tasks are replenished on claim, so give ours the top score instead
             c.execute("UPDATE programs SET weight=100 WHERE id='aging-mechanisms'")
+            # Also distinguish this fixture from the same programme's equally weighted standing task.
+            c.execute("UPDATE work_tasks SET created_at=? WHERE id=?", (engine.ago(hours=24), t))
         code, other = self.claim('ann', ['hypothesize'], caps=('web',), problem='aging')
         if code == 201:
             self.assertNotEqual(other['task']['id'], t)

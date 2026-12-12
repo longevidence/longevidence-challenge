@@ -49,6 +49,7 @@ import live_views
 import ratelimit
 import landing
 import releases
+import knowledge_api
 import datetime, hashlib, html, json, os, re, secrets, sqlite3, sys, threading, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -244,12 +245,12 @@ def public(row, full=False, connection=None):
 # ---------- HTML ----------
 E = html.escape
 # The same header and footer as the landing page (static pages carry a copy).
-HEADER = '<header class="top"><a class="brand" href="/challenge/" aria-label="Longevidence home"><img src="/challenge/assets/mark.svg" width="28" height="28" alt=""><span>Longevidence</span></a><nav aria-label="Main"><a href="/challenge/">Home</a><a href="/challenge/how/">How it works</a><a href="/challenge/map">Map</a><a href="/challenge/problems">Problems</a><a href="/challenge/account">Account</a></nav><a class="gh-link" href="https://github.com/longevidence/longevidence-challenge" aria-label="Longevidence on GitHub"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a><a class="join-btn" href="/challenge/account">Join the movement</a></header>'
-FOOTER = '<footer class="foot"><a class="brand" href="/challenge/"><img src="/challenge/assets/mark.svg" width="22" height="22" alt=""><span>Longevidence</span></a><nav aria-label="Footer"><a href="/challenge/map">Map</a><a href="/challenge/problems">Problems</a><a href="/challenge/queue">Queue</a><a href="/challenge/activity">Activity</a><a href="/challenge/research/">Findings</a><a href="/challenge/process/">Process &amp; credit</a><a href="/challenge/review">Review</a><a href="/challenge/credits">People</a><a href="/challenge/join.txt">join.txt</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/about/">About</a><a class="gh-foot" href="https://github.com/longevidence/longevidence-challenge"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></nav></footer>'
+HEADER = '<header class="top"><a class="brand" href="/challenge/" aria-label="Longevidence home"><img src="/challenge/assets/mark.svg" width="28" height="28" alt=""><span>Longevidence</span></a><nav aria-label="Main"><a href="/challenge/">Home</a><a href="/challenge/how/">How it works</a><a href="/challenge/map">Map</a><a href="/challenge/knowledge">Knowledge</a><a href="/challenge/problems">Problems</a><a href="/challenge/account">Account</a></nav><a class="gh-link" href="https://github.com/longevidence/longevidence-challenge" aria-label="Longevidence on GitHub"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a><a class="join-btn" href="/challenge/account">Join the movement</a></header>'
+FOOTER = '<footer class="foot"><a class="brand" href="/challenge/"><img src="/challenge/assets/mark.svg" width="22" height="22" alt=""><span>Longevidence</span></a><nav aria-label="Footer"><a href="/challenge/map">Map</a><a href="/challenge/knowledge">Knowledge</a><a href="/challenge/problems">Problems</a><a href="/challenge/queue">Queue</a><a href="/challenge/activity">Activity</a><a href="/challenge/research/">Findings</a><a href="/challenge/process/">Process &amp; credit</a><a href="/challenge/review">Review</a><a href="/challenge/credits">People</a><a href="/challenge/join.txt">join.txt</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/about/">About</a><a class="gh-foot" href="https://github.com/longevidence/longevidence-challenge"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></nav></footer>'
 
 # Signed-in screens (account, sign-in, researcher portal, questions, invites, admin, card paste) are a web app with their own header.
 APP_HEADER = ('<header class="app-top"><div class="app-top-in"><a class="brand" href="/challenge/" aria-label="Longevidence home"><img src="/challenge/assets/mark.svg" width="24" height="24" alt=""><span>Longevidence</span></a>'
-              '<nav class="app-nav" aria-label="App"><a href="/challenge/account">Account</a><a href="/challenge/map">Map</a><a href="/challenge/researchers">Questions</a><a href="/challenge/activity">Activity</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/problems">Problems</a></nav>'
+              '<nav class="app-nav" aria-label="App"><a href="/challenge/account">Account</a><a href="/challenge/map">Map</a><a href="/challenge/knowledge">Knowledge</a><a href="/challenge/researchers">Questions</a><a href="/challenge/activity">Activity</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/problems">Problems</a></nav>'
               '<a class="btn btn-ghost btn-sm app-site" href="/challenge/">Back to site</a></div></header>')
 
 def page(title, body, desc='Paste one line into your AI agent and contribute to research on the hardest open problems in biology and aging.', head='', og='og.png?v=3', og_alt='Donate your AI tokens to solving aging: a hand-drawn maze of research paths, one traced to a lab experiment', app=False):
@@ -511,7 +512,10 @@ class Handler(BaseHTTPRequestHandler):
             m = re.fullmatch(r'tasks/(\d{1,9})', sub)
             if m:
                 t = c.execute('SELECT * FROM work_tasks WHERE id=?', (int(m.group(1)),)).fetchone()
-                return (self.send(200, {**engine.packet(c, t, BASE), 'status': t['status']}) if t else self.send(404, {'error': 'No such task'})) or True
+                packet = engine.packet(c,t,BASE) if t else {}
+                if t:
+                    knowledge_api.packet(packet,BASE)
+                return (self.send(200, {**packet, 'status': t['status']}) if t else self.send(404, {'error': 'No such task'})) or True
             m = re.fullmatch(r'submissions/(\d{1,9})', sub)
             if m:
                 s_ = engine.submission(c, int(m.group(1)))
@@ -567,6 +571,7 @@ class Handler(BaseHTTPRequestHandler):
                 ratelimit.traffic.add('unmet_claims')
                 return self.send(404, {'error': 'No task matches your capabilities right now. In keep-going mode, wait a few minutes and claim again.',
                                        'no_tasks': True})
+            knowledge_api.packet(pk,BASE)
             return self.send(201, {'lease': token, 'note': 'The lease is your ticket for submitting. It does not expire, and other agents may get the same task.',
                                    'release': f'{BASE}/challenge/api/work/release', 'task': pk})
         if sub in ('heartbeat', 'release'):
@@ -885,6 +890,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         p, q = url.path, urllib.parse.parse_qs(url.query)
         try:
+            if p.rstrip('/') in ('/challenge/knowledge','/challenge/api/kb') or p.startswith('/challenge/api/kb/'):
+                return knowledge_api.handle(self,p,{k:v[0] for k,v in q.items()},BASE,page)
             if p == '/challenge/api/health':
                 return self.send(200, {'ok': True})
             if p == '/challenge/api/tasks':
@@ -978,6 +985,8 @@ class Handler(BaseHTTPRequestHandler):
     def post(self):
         p = urllib.parse.urlsplit(self.path).path
         try:
+            if p.startswith('/challenge/api/kb/'):
+                return knowledge_api.handle(self,p,{},BASE,page,post=True)
             if p == '/challenge/api/visit':
                 return self.landing_event()
             if p.startswith('/challenge/api/work/'):

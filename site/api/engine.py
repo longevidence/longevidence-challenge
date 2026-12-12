@@ -302,6 +302,7 @@ def available(c, caps=(), types=None, handle=None, ip_hash=None, program=None, p
             mine |= {r['task_id'] for r in c.execute("""SELECT s.task_id FROM work_submissions s JOIN work_tasks t ON t.id=s.task_id WHERE t.needed IS NOT NULL
                                                         AND ((? IS NOT NULL AND s.handle=?) OR (? IS NOT NULL AND s.ip_hash=?))""", who)}
     scored = []
+    ranked_at = datetime.datetime.now(datetime.timezone.utc)  # equal ages break ties by task ID
     for t in rows:
         if t['program_id'] not in weights or (program and t['program_id'] != program) or (problem and problem_of.get(t['program_id']) != problem):
             continue
@@ -319,7 +320,7 @@ def available(c, caps=(), types=None, handle=None, ip_hash=None, program=None, p
             a_handle, a_account, a_model = _author(c, t)
             if self_eval_blocked(handle, account_id, model, a_handle, a_account, a_model):
                 continue
-        age_h = (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(t['created_at'])).total_seconds() / 3600
+        age_h = (ranked_at - datetime.datetime.fromisoformat(t['created_at'])).total_seconds() / 3600
         score = wt.TYPES[t['type']]['weight'] * weights[t['program_id']] * (1 + min(age_h / 48, 1)) / (1 + out.get(t['id'], 0) + pending.get(t['id'], 0))
         if qid:   # bounded, and not multiplied down the tree: a question nobody has proposed on yet gets a push; pins and parks are human calls
             score *= QUESTION_BONUS.get(q_status.get(qid), 1) * (1 if qid in q_touched else UNTOUCHED_BONUS)

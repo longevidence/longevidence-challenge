@@ -1,0 +1,34 @@
+.kb{padding:clamp(32px,5vw,68px) 0;overflow-wrap:anywhere}
+.kb-intro,.kb-heading,.kb-pages,.kb-links,.kb-filters{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.kb-intro svg{width:19%;margin-right:3%}
+.kb-intro .mono,.kb-entry .mono{color:var(--muted)}
+.kb h1{font:900 clamp(32px,5vw,56px)/1.08 var(--display);letter-spacing:-.04em;margin:12px 0}
+.kb-search{display:grid;grid-template-columns:1fr auto auto;gap:10px;margin:32px 0 18px}
+.kb-search input[type=search],.kb-search select,.kb-search button{font:inherit;background:white;color:var(--ink);border:1px solid #cccac2;border-radius:12px;min-width:0;padding:13px 15px}
+.kb-search button{background:var(--ink);color:white;padding-inline:30px;font-weight:600}
+.kb-search label{font-size:14px;grid-column:1/-1}
+.kb-search input[type=checkbox]{accent-color:var(--ink)}
+.kb-filters,.kb-links,.kb-pages{justify-content:flex-start;font-size:14px;gap:8px}
+.kb-filters a,.kb-pages a,.kb-links a{border:1px solid var(--hair);border-radius:24px;padding:5px 14px;text-decoration:none}
+.kb-filters b{font:12px var(--mono);color:var(--muted);margin-left:4px}
+.kb-filters a:hover,.kb-pages a:hover,.kb-links a:hover{background:#e8fbee}
+.kb-heading,.kb-entry h2{margin:40px 0 14px}
+.kb-heading details{font-size:14px;cursor:pointer;text-align:right}
+.kb-list{border-top:1px solid var(--ink)}
+.kb-list li{display:grid;grid-template-columns:19% minmax(0,1fr) 16%;align-items:start;gap:20px;padding:22px 0;border-bottom:1px solid var(--hair)}
+.kb-relation,.kb-state,.kb-list small{font:12px/1.5 var(--mono)}
+.kb-relation{text-transform:uppercase}
+.kb-list small{display:block;color:var(--muted);margin-top:5px;text-transform:none;font-size:11px}
+.kb-list p,.kb-by{font-size:14px;color:var(--muted);margin-top:6px}
+.kb-name{font:600 17px/1.45 var(--sans);text-decoration:none}
+.kb-name:hover{text-decoration:underline;text-underline-offset:4px}
+.kb-state{justify-self:end;background:var(--paper-2);border-radius:6px;padding:4px 8px}
+.kb-pages,.kb-links,.kb-empty,.kb-entry .mono{margin:24px 0}
+.kb-entry h1{font-size:clamp(23px,3vw,34px);line-height:1.24;margin:20px 0}
+@media(max-width:760px){
+  .kb-intro svg{display:none}.kb-search{grid-template-columns:1fr auto}
+  .kb-search input[type=search]{grid-column:1/-1}
+  .kb-list li{grid-template-columns:1fr auto;gap:8px}
+  .kb-list li>div:nth-child(2){grid-column:1/-1;grid-row:2}
+  .kb-heading details{text-align:left}
+}
