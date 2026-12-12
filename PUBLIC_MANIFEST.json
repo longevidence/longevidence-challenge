@@ -8380,8 +8380,12 @@
     "sha256": "86aa06e3a648a8b4d420c1ef60b7ad06bd345df44aa7e01424f64fb53a643c19"
   },
   {
+    "file": "site/api/aging_catalog.py",
+    "sha256": "24585f0e2c287fb5c4f34a8f129c63b1b8a3a94c7428a1c5c2a1f329ecfbdda6"
+  },
+  {
     "file": "site/api/catalog_links.py",
-    "sha256": "27a1da9c87c9421062a2a788f9575bcfb90e63eb9582c8eb513de269e34feff3"
+    "sha256": "b9c32fbce964a143548af5cfd656498500d4bfa9ba5dca13dac2e7952e6402d6"
   },
   {
     "file": "site/api/doodles.py",
@@ -8397,7 +8401,7 @@
   },
   {
     "file": "site/api/knowledge.py",
-    "sha256": "7d1f14f3886022d40d0d1bc5efd137ffe3a1c4ce1ae4f48c6d082f764e7feda3"
+    "sha256": "ff5e904d2732d6279fdae765690107aa4404558029277b02ccff0d5ddb28495b"
   },
   {
     "file": "site/api/knowledge_api.py",
@@ -8461,7 +8465,7 @@
   },
   {
     "file": "site/api/test_knowledge.py",
-    "sha256": "e46c08ad58437812bcd99232fc60c2e474eda44e55c2f14591d87e48e2fd9694"
+    "sha256": "9db47651957f71ecd0fc05a7c0f6dd1de4af7e232718c21fb9abba419b60579f"
   },
   {
     "file": "site/api/test_landing.py",
@@ -8521,11 +8525,11 @@
   },
   {
     "file": "site/deploy/enable-knowledge.sh",
-    "sha256": "89493218219c6c0d528b5917bf7c0bcd67bbd2227d0e0b23aad6d9f153267d4f"
+    "sha256": "8beaf4137870d36ab7611b4afe84a2f2f2c7eea11c72af85e73fc5cbaf936917"
   },
   {
     "file": "site/deploy/install-knowledge.sh",
-    "sha256": "5f785fbb4c2ce47b00a9ac48210e7a29f84ac365472fe36fda5e6af457a051bc"
+    "sha256": "f116211d6535b600e4b44eeb21bca0bd3c5ee12acccce29319014e767ce67bf3"
   },
   {
     "file": "site/deploy/knowledge-env.txt",

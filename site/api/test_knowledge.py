@@ -90,3 +90,38 @@ class Index(unittest.TestCase):
             for item in (kb.PAGE,kb.API+'/search','/mcp','task.knowledge','catalogue','similar_topics'):
                 self.assertIn(item,text)
             self.assertNotIn('/challenge/api/kb',text)
+
+    def test_graph_metadata_selection(self):
+        import aging_catalog as aging
+        from catalog_links import resource_id
+        g = kb.Graph()
+        url = 'https://pubmed.ncbi.nlm.nih.gov/55/'
+        rid = g.citation('C-1', 'cites', {'url':url})
+        trial = dict(id='NCT123',title='Study',study='Interventional',sponsor='Sponsor',conditions=['Aging'],
+                     classes=['DRUG'],status='completed',pmids=['55'])
+        dataset = dict(id='GSE1',title='Dataset',organism='Mouse',assay='RNA',samples=7,date='2020',pmids=['55'])
+        aging.attach(g,{'ClinicalTrials.gov':[trial,dict(trial,id='NCT3',classes=['BEHAVIORAL'])],
+                        'GEO':[dataset,dict(dataset,id='GSE2',pmids=[])],
+                        'Biolearn':[dict(id='GSE1',title='Library entry')],
+                        'PubMed':[dict(id='55',title='Paper',journal='Journal',date='2021',doi=None)]},
+                        {'GEO':'today'})
+        self.assertIn(('D-GSE1','described_by',rid),g.edges)
+        self.assertIn(('T-NCT123','reports_results_in',rid),g.edges)
+        self.assertIn(('B-GSE1','same_accession','D-GSE1'),g.edges)
+        self.assertNotIn('T-NCT3',g.records)
+        self.assertEqual(g.records['D-GSE1'][5]['retrieved'],'today')
+        self.assertEqual(g.records['D-GSE2'][4],'index_only')
+        self.assertEqual(g.records[resource_id(url)][0:2],('paper','Paper'))
+        self.assertIn(('C-1','cites',rid),g.edges)
+
+    def test_trial_pages_and_scope(self):
+        import aging_catalog as aging
+        from unittest.mock import patch
+        def study(n,title):
+            return dict(protocolSection=dict(identificationModule=dict(nctId=n,briefTitle=title),
+                statusModule=dict(overallStatus='COMPLETED'),conditionsModule=dict(conditions=['Frailty']),
+                sponsorCollaboratorsModule=dict(leadSponsor=dict(name='Example'))))
+        pages = [dict(studies=[study('NCT2','Frailty biomarkers')],totalCount=2,nextPageToken='next'),
+                 dict(studies=[study('NCT3','Wellness retreats')])]
+        with patch.object(aging,'fetch',side_effect=pages), patch.object(aging.time,'sleep'):
+            self.assertEqual([x['id'] for x in aging.clinical([])],['NCT2'])

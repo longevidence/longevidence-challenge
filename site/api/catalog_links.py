@@ -35,13 +35,13 @@ def resource_id(url):
 
 
 def enrich(items, previous):
-    """Refresh a rotating batch of metadata cards. Preserve last known values on upstream failures."""
+    """Refresh a expired metadata cards. Preserve last known values on upstream failures."""
     old = {a['id']:a for a in previous}
     for item in items:
         if item['id'] in old:
             item['links'] = old[item['id']].get('links', {})
     pending = sorted(items, key=lambda a:a.get('links',{}).get('checked',0))
-    for item in pending[:24]:
+    for item in pending:
         if item.get('links',{}).get('checked',0) > time.time()-7*86400:
             break
         path = urllib.parse.quote(item['id'], safe='')
@@ -56,4 +56,4 @@ def enrich(items, previous):
                                  benchmarks=[b['id'] for b in card.get('benchmarks') or []])
         except (OSError,ValueError,TypeError,KeyError,AttributeError) as exc:
             print('Metadata refresh failed', path, type(exc).__name__)
-        time.sleep(0.25)
+        time.sleep(1.05)

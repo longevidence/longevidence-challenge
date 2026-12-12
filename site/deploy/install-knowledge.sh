@@ -2,7 +2,7 @@
 # Run as root on the Ubuntu 24.04 Challenge host after installing the API and lcapi user.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
-apt-get install -y --no-install-recommends postgresql-16 postgresql-16-pgvector python3-psycopg
+apt-get install -y --no-install-recommends postgresql-16 postgresql-16-pgvector python3-psycopg python3-yaml
 port=5546
 if ! test -f /etc/postgresql/16/longevidence/postgresql.conf; then
     pg_createcluster 16 longevidence --port "$port" -- --auth-local=peer --auth-host=scram-sha-256

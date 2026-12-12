@@ -1,5 +1,6 @@
 """Public research index. SQLite owns workflow state. PostgreSQL owns search and graph traversal."""
 import catalog_links
+import aging_catalog
 import knowledge_claims
 import hashlib
 import json
@@ -69,6 +70,7 @@ CREATE TABLE IF NOT EXISTS kb_edge (
 );
 CREATE INDEX IF NOT EXISTS kb_incoming ON kb_edge(dst, src);
 CREATE TABLE IF NOT EXISTS kb_catalog (kind text PRIMARY KEY, items jsonb NOT NULL, fetched timestamptz DEFAULT now());
+CREATE TABLE IF NOT EXISTS kb_feeds (name text PRIMARY KEY, items jsonb, fetched timestamptz);
 CREATE TABLE IF NOT EXISTS kb_refresh (singleton boolean PRIMARY KEY DEFAULT true, checked timestamptz, digest text);
 """
 
@@ -280,6 +282,7 @@ def refresh():
     import sys
     from psycopg.types.json import Jsonb
     catalog = {}
+    failed = aging_catalog.update(connect) if '--feeds' in sys.argv else []
     if '--catalog' in sys.argv:
         with connect(write=True) as c:
             c.execute(SCHEMA)
@@ -302,6 +305,8 @@ def refresh():
         finally:
             db.close()
         graph.annotate({x['kind']:x['items'] for x in c.execute('SELECT * FROM kb_catalog ORDER BY kind')})
+        feeds = c.execute("SELECT name,items,fetched::text FROM kb_feeds ORDER BY name").fetchall()
+        aging_catalog.attach(graph,{r['name']:r['items'] for r in feeds},{r['name']:r['fetched'] for r in feeds})
         print('records', len(graph.records), 'changed', sync(c, graph))
     if MODEL:
         with connect(write=True) as c:
@@ -314,6 +319,8 @@ def refresh():
                     vec = embedding(item['title']+' '+item['summary'])
                     c.execute('UPDATE kb_record SET embedding=%s::vector WHERE id=%s', (vec,item['id']))
                 c.commit()
+    if failed:
+        sys.exit('Failed feeds: '+', '.join(failed))
 
 
 if __name__ == '__main__':
