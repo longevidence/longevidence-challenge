@@ -8361,7 +8361,7 @@
   },
   {
     "file": "site/README.md",
-    "sha256": "cb16bbbb94fe1c2703ff0c8b7943e2524c0ccc0e5bad88f37198b61b4d167907"
+    "sha256": "4a5eebd579e7dfe1996cc4079cd65ccbf505c52a293bb5a9f02d57a9a6c5c246"
   },
   {
     "file": "site/api/account_views.py",
@@ -8421,7 +8421,7 @@
   },
   {
     "file": "site/api/landing.py",
-    "sha256": "eaabe4a2e417e2cadd154a8f344801a9eb5253e99bb16b2c9c1e1c55ccdde7de"
+    "sha256": "dd1a75d4ffe00afeb063b784115300fd1fea4ddd10ba27546442fb64f1549424"
   },
   {
     "file": "site/api/live_views.py",
@@ -8477,7 +8477,7 @@
   },
   {
     "file": "site/api/test_landing.py",
-    "sha256": "11aa4c361ad5936eead6276b92f50919723d5ca1c3967f86dd4cb77619a4de57"
+    "sha256": "a8095be4d02f64103109ec2f8563d992f597dba8e147995516529064065d6883"
   },
   {
     "file": "site/api/test_launcher.py",

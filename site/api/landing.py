@@ -85,15 +85,25 @@ def properties(data):
 def capture(event, props):
     # PostHog requires a distinct_id. A fresh value for each event cannot
     # connect two actions by the same person. Reports use total event counts.
+    now = datetime.datetime.now(datetime.timezone.utc)
     payload = {
         'api_key': TOKEN, 'event': event, 'distinct_id': str(uuid.uuid4()),
-        'timestamp': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        'timestamp': now.isoformat(),
         'properties': {
             '$process_person_profile': False, '$geoip_disable': True,
             '$current_url': 'https://longevidence.org/challenge/', '$host': 'longevidence.org',
             '$pathname': '/challenge/', **props,
         },
     }
+    if event == '$pageview':
+        # PostHog Web Analytics counts sessions. One per page load, never
+        # shared with another event or stored on the visitor's device.
+        # Python 3.12 lacks uuid7(). Keep UUIDv4's random bits and RFC variant,
+        # replacing the first 48 bits with the event time and the version with 7.
+        session = bytearray(uuid.uuid4().bytes)
+        session[:6] = int(now.timestamp() * 1000).to_bytes(6, 'big')
+        session[6] = 0x70 | (session[6] & 0x0f)
+        payload['properties']['$session_id'] = str(uuid.UUID(bytes=bytes(session)))
     try:
         pending.put_nowait(payload)
     except queue.Full:
@@ -116,7 +126,7 @@ def deliver():
             if not send(payload):
                 print('PostHog rejected event', file=sys.stderr)
             elif first:
-                print('PostHog accepted first event', file=sys.stderr)
+                print('PostHog accepted first event', payload['event'], file=sys.stderr)
                 first = False
         except Exception as exc:
             print('PostHog capture failed', type(exc).__name__, getattr(exc, 'code', ''), file=sys.stderr)

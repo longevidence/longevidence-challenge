@@ -1,10 +1,12 @@
 """First-party landing events and completed GitHub registrations."""
+import datetime
 import io
 import json
 import queue
 import unittest
 import urllib.error
 import urllib.request
+import uuid
 from unittest.mock import patch
 
 import landing
@@ -35,6 +37,24 @@ class Landing(test_accounts.Fixture):
             with error:
                 return error.code, error.headers
 
+    def test_web_analytics_session_per_pageview(self):
+        for _ in range(2):
+            status, headers = self.send(utm_source='x', **{'$session_id': self.visit})
+            self.assertEqual(status, 202)
+            self.assertNotIn('Set-Cookie', headers)
+        views = [self.events.get_nowait() for _ in range(2)]
+        sessions = set()
+        for view in views:
+            props = view['properties']
+            self.assertIn('$session_id', props)
+            session = uuid.UUID(props['$session_id'])
+            self.assertEqual(session.version, 7)
+            self.assertNotEqual(str(session), self.visit)
+            stamp = datetime.datetime.fromisoformat(view['timestamp'])
+            self.assertEqual(session.int >> 80, int(stamp.timestamp() * 1000))
+            sessions.add(session)
+        self.assertEqual(len(sessions), 2)
+
     def test_campaign_actions_and_registration(self):
         tags = dict(utm_source='telegram', utm_medium='social', utm_campaign='launch', utm_content='group-a')
         status, headers = self.send(headers={'Cookie': f'lc_visit={self.visit}'}, **tags,
@@ -59,7 +79,9 @@ class Landing(test_accounts.Fixture):
         self.assertEqual([e['event'] for e in events], ['$pageview', 'prompt_copied', 'registration_completed'])
         self.assertEqual(events[1]['properties']['mode'], 'run')
         self.assertEqual(len({e['distinct_id'] for e in events}), len(events))
-        for value in ('secret', 'octo-cat', self.visit, 'example.com', '$session_id', state):
+        for action in events[1:]:
+            self.assertNotIn('$session_id', action['properties'])
+        for value in ('secret', 'octo-cat', self.visit, 'example.com', state):
             self.assertNotIn(value, json.dumps(events))
         for event in events:
             self.assertFalse(event['properties']['$process_person_profile'])
