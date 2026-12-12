@@ -407,7 +407,10 @@
       if(!hover && (perGroup.get(g)||0) >= (level?34:portrait?1:4))continue;
       if(!level&&!p.degree)continue;
       let text=n.title.replace(/^Frontier: /,'').replace(/^Propose a hypothesis for .*?: /,'');
-      if(!level&&n.kind==='source') text=text.split('/')[0];
+      if(!level&&n.kind==='source') {
+        // Keep technical filenames and paths for the individual record view.
+        if(/[./?]|^[a-f0-9-]{8,}$/i.test(text))continue;
+      }
       if(!level&&g.id===0) text=n.id.slice(2);
       if(!level) {
         if(text.length>19) {
