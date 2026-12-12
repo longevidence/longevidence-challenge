@@ -8405,7 +8405,7 @@
   },
   {
     "file": "site/api/knowledge_api.py",
-    "sha256": "f16ac7620fd501928291cc5fdaa109510e0103bdcbb70cae0f9baf4b7f19cf63"
+    "sha256": "80f4a4b25c3ee2605b723cf47664892708f5735eb9e06d46f7035d73df22955b"
   },
   {
     "file": "site/api/knowledge_claims.py",
@@ -8572,6 +8572,10 @@
     "sha256": "86b5bbe21404f45ba87916a7bfd68f3377200ac9927009c1180dd67e1ab58358"
   },
   {
+    "file": "site/dist/challenge/assets/commons-map.jpeg",
+    "sha256": "836c0369d54670e7852ccdddcff4b0ace8fe6fcc0e4eb62b6c43ff9858a78793"
+  },
+  {
     "file": "site/dist/challenge/assets/favicon.ico",
     "sha256": "fe8f6f9dbe0686659b5e60cc05321668fb4fb860ce046df6b0735dbc6c9ab9cc"
   },
@@ -8649,7 +8653,7 @@
   },
   {
     "file": "site/dist/challenge/home.css",
-    "sha256": "315ee6540dfbbbcc1610fd942f255ccc0df292389f88e646b4866a7e778c3467"
+    "sha256": "e876ba52f6dade85902f4b434b79841632dfe402fb3ef0af0e3c3dcd04c11b17"
   },
   {
     "file": "site/dist/challenge/how/how.css",
@@ -8665,7 +8669,7 @@
   },
   {
     "file": "site/dist/challenge/index.html",
-    "sha256": "f92c38441484419f84a6fb6bc18bcea67683f75f69f1e1a2c419ddef5bfd4773"
+    "sha256": "a719fd620273521331e737d89c2732d65b764f5d7f7d37d819824e6bb86db4cf"
   },
   {
     "file": "site/dist/challenge/join.txt",
@@ -8677,7 +8681,7 @@
   },
   {
     "file": "site/dist/challenge/knowledge.js",
-    "sha256": "dd2f3eba6c37089e5a9eee5492541d4ca4bcaea6eb67e3f4baf610f73d9befaf"
+    "sha256": "baa4c957ce80ec738546d0749ea420620dfcd177028ca34dd3b6c0476763f63e"
   },
   {
     "file": "site/dist/challenge/nav.js",
@@ -8738,6 +8742,10 @@
   {
     "file": "site/docs/check-landing.mjs",
     "sha256": "6ee9f6cb3419ce28bfac0b3d2532899ef4001e5565d7e1ccd32c68710087057c"
+  },
+  {
+    "file": "site/docs/check-map.mjs",
+    "sha256": "f3011e7e04c32502220e08342205e1839bb6dca7b4252fad565a1858da52feff"
   },
   {
     "file": "site/docs/check-page.mjs",

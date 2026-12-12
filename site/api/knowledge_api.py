@@ -210,7 +210,7 @@ def handle(handler, path, args, base, render, post=False):
                 body = knowledge_views.browser(c,args,base)
                 return handler.html(200,render('Research Commons',body,
                     'Explore research questions, claims, source records and the evidence connecting them.',
-                    commons=True,head='<link rel="stylesheet" href="/challenge/knowledge.css?v=2"><script defer src="/challenge/knowledge.js?v=2"></script>'))
+                    commons=True,head='<link rel="stylesheet" href="/challenge/knowledge.css?v=2"><script defer src="/challenge/knowledge.js?v=3"></script>'))
             if path == kb.API:
                 return handler.send(200,dict(stats=stats(c),browse=base+kb.PAGE,mcp=base+'/mcp',
                      routes=[base+kb.API+'/'+x for x in ('search?q=aging','record?id=N-000001','context?id=N-000001','stats','graph')],

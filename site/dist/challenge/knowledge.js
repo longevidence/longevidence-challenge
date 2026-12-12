@@ -40,6 +40,8 @@
   }
   let nodes, links, visible, edges, points, segments, targets=[], width,height,portrait;
   let scale=1, fitScale=1, ox=0,oy=0, level, hover=null, pinned=false, frame;
+  const projections=new Map();
+  let motionTimer;
   let mode='all',species='all',anim=0;
   const pointers=new Map();
   function matchesSpecies(n) {
@@ -51,6 +53,7 @@
   function apply(resetView=true) {
     hide();
     for (const n of nodes) {
+      n.detailPoint=n.overviewPoint=null;
       n.eligible=n.group.active && matchesSpecies(n);
       n.degree=0;
     }
@@ -129,22 +132,24 @@
 
       }
     }
+    projections.clear();
     level=null;
   }
-  function project(detail) {
-    level=detail;points=[];segments=[];
+  function projection(detail) {
+    if(projections.has(detail)) return projections.get(detail);
+    const points=[];
     for (const g of groups) for(const b of g.buckets) {
       const sets=detail ? b.members.map(n=>[n]) : [b.members];
       for(const members of sets) {
         const pos=detail?members[0]:b;
         const p={x:pos.x,y:pos.y,gap:pos.gap,members,group:g,neighbors:new Set(),degree:0};
         points.push(p);
-        for(const n of members) n.point=p;
+        for(const n of members) n[detail ? "detailPoint" : "overviewPoint"]=p;
       }
     }
     const bundled=new Map();
     for(const [a,r,b] of edges) {
-      const src=a.point,dst=b.point;
+      const src=detail?a.detailPoint:a.overviewPoint,dst=detail?b.detailPoint:b.overviewPoint;
       src.degree++;dst.degree++;
       if(src===dst) continue;
       src.neighbors.add(dst);dst.neighbors.add(src);
@@ -152,14 +157,13 @@
       if(!bundled.has(k)) bundled.set(k,{src,dst,count:0,rel:r});
       bundled.get(k).count++;
     }
-    segments=[...bundled.values()];
+    const view={detail,points,segments:[...bundled.values()]};
+    projections.set(detail,view);
+    return view;
   }
   function resize() {
     const rect=canvas.getBoundingClientRect();
     width=rect.width;height=rect.height;
-    const px=Math.min(2,window.devicePixelRatio||1);
-    canvas.width=Math.round(width*px);canvas.height=Math.round(height*px);
-    ctx.setTransform(px,0,0,px,0,0);
     portrait=width<height*.8;
     if(nodes) {layout();fit()}
   }
@@ -176,10 +180,18 @@
     draw();
   }
   const screenX=n=>n.x*scale+ox,screenY=n=>n.y*scale+oy;
+  // Move at CSS pixel resolution on high-density screens. Repaint at full
+  // resolution after the final input, including momentum and pinch gestures.
+  function moving() {
+    clearTimeout(motionTimer);
+    motionTimer=setTimeout(()=>{motionTimer=null;draw()},130);
+    draw();
+  }
   function zoom(x,y,ratio) {
+    if(!visible?.length)return;
     anim++;hide();
     const next=clamp(scale*ratio,fitScale*.6,Math.max(16,fitScale*12));
-    ox=x-(x-ox)*next/scale;oy=y-(y-oy)*next/scale;scale=next;draw();
+    ox=x-(x-ox)*next/scale;oy=y-(y-oy)*next/scale;scale=next;moving();
   }
   function focus(p,z,done) {
     hide();
@@ -190,7 +202,7 @@
       if(seq!==anim)return;
       const f=duration?1-(1-Math.min(1,(now-start)/duration))**3:1;
       [ox,oy,scale]=from.map((v,i)=>v+(dest[i]-v)*f);
-      draw();
+      moving();
       if(f<1) requestAnimationFrame(move);
       else if(done) requestAnimationFrame(done);
     }
@@ -209,11 +221,80 @@
     ctx.closePath();ctx.fillStyle=g.color+'0e';ctx.fill();
     ctx.strokeStyle=g.color+'48';ctx.lineWidth=1;ctx.stroke();
   }
+  function curve(c,a,b) {
+    const bend=((a.members[0].index%7)-3)*.035;
+    c.beginPath();c.moveTo(a.x,a.y);
+    c.quadraticCurveTo((a.x+b.x)/2+(b.y-a.y)*bend,(a.y+b.y)/2+(a.x-b.x)*bend,b.x,b.y);
+    c.stroke();
+  }
+  // The graph has two stable projections. Each has a bounded, world-sized
+  // link layer, invalidated on resize or filter changes, never on a pan.
+  function rasterize(view, budget=Infinity) {
+    if(!view.lines) {
+      const layer=document.createElement('canvas');
+      const resolution=portrait?1.5:2;
+      const w=portrait?580:1100,h=portrait?1320:780;
+      layer.width=w*resolution;layer.height=h*resolution;
+      const c=layer.getContext('2d',{willReadFrequently:true});
+      c.scale(resolution,resolution);
+      c.lineWidth=.72/(view.detail?2.15:1);
+      view.lines={layer,w,h,c,next:0};
+    }
+    const lines=view.lines,{c}=lines;
+    const until=performance.now()+budget;
+    while(lines.next<view.segments.length) {
+      const {src,dst,count}=view.segments[lines.next++];
+      c.globalAlpha=Math.min(.26,.066+.024*Math.log2(count)+(view.detail ? .09 : 0));
+      c.strokeStyle=src.group.color;
+      curve(c,src,dst);
+      if(lines.next%128===0 && performance.now()>=until)break;
+    }
+    return lines;
+  }
+  // Prepare the other zoom level in short idle slices. If the user zooms
+  // immediately, finish the partially built layer on its first paint.
+  function warmOtherLevel(view) {
+    const schedule=window.requestIdleCallback || (fn=>setTimeout(fn,16));
+    function next() {
+      if(projections.get(view.detail)!==view || !$('#lines').checked)return;
+      const other=projection(!view.detail);
+      if(rasterize(other,4).next<other.segments.length)schedule(next);
+    }
+    schedule(next);
+  }
+  function drawLinks(groupHover) {
+    const view=projections.get(level);
+    ctx.save();
+    ctx.translate(ox,oy);ctx.scale(scale,scale);
+    if(!hover) {
+      if(!view.lines && !projections.has(!level))warmOtherLevel(view);
+      const {layer,w,h}=rasterize(view);
+      ctx.globalAlpha=Math.min(1,(level?2.15:1)/scale);
+      ctx.drawImage(layer,0,0,w,h);
+    } else {
+      ctx.lineWidth=(groupHover ? .72 : 1.65)/scale;
+      ctx.globalAlpha=groupHover ? .13 : .78;
+      for(const {src,dst} of segments) {
+        if(hover!==src && hover!==dst && groupHover!==src.group && groupHover!==dst.group)continue;
+        ctx.strokeStyle=src.group.color;
+        curve(ctx,src,dst);
+      }
+    }
+    ctx.restore();
+  }
   function paint() {
     frame=null;targets=[];
-    ctx.clearRect(0,0,width,height);
-    if(!visible.length) return;
-    if(level!==(scale>=2.15)) project(scale>=2.15);
+    const px=motionTimer ? 1 : Math.min(2,window.devicePixelRatio||1);
+    const w=Math.round(width*px),h=Math.round(height*px);
+    if(canvas.width!==w || canvas.height!==h) {
+      canvas.width=w;canvas.height=h;
+      ctx.setTransform(px,0,0,px,0,0);
+    } else ctx.clearRect(0,0,width,height);
+    if(!visible?.length) return;
+    if(level!==(scale>=2.15)) {
+      level=scale>=2.15;
+      ({points,segments}=projection(level));
+    }
     const groupHover=hover?.buckets?hover:null;
     const hot=p=>!hover||p===hover||hover.neighbors?.has(p)||p.group===groupHover;
     const nodesOnScreen=[];
@@ -224,19 +305,7 @@
       p.radius=clamp(p.gap*scale*(.19+.055*Math.sin(p.members[0].index*93)+.245*Math.min(1,Math.log2(1+p.degree)/4)),1.25,8.5);
       nodesOnScreen.push(p);
     }
-    if($('#lines').checked) for(const e of segments) {
-      const {src:a,dst:b}=e;
-      if(Math.max(a.sx,b.sx)<0||Math.min(a.sx,b.sx)>width||Math.max(a.sy,b.sy)<0||Math.min(a.sy,b.sy)>height) continue;
-      const bright=hover && (hover===a||hover===b||groupHover===a.group||groupHover===b.group);
-      if(hover && !bright) continue;
-      ctx.globalAlpha=bright?(groupHover ? .13 : .78):Math.min(.26,.066+.024*Math.log2(e.count)+(level ? .09 : 0));
-      ctx.strokeStyle=a.group.color;ctx.lineWidth=bright&&!groupHover?1.65:.72;
-      ctx.beginPath();ctx.moveTo(a.sx,a.sy);
-      const bend=((a.members[0].index%7)-3)*.035;
-      ctx.quadraticCurveTo((a.sx+b.sx)/2+(b.sy-a.sy)*bend,(a.sy+b.sy)/2+(a.sx-b.sx)*bend,b.sx,b.sy);
-      ctx.stroke();
-    }
-    ctx.globalAlpha=1;
+    if($('#lines').checked) drawLinks(groupHover);
     for(const p of nodesOnScreen) {
       ctx.globalAlpha=hot(p)?1:.15;
       ctx.beginPath();ctx.arc(p.sx,p.sy,p.radius+(hover===p?2:0),0,2*PI);
@@ -375,7 +444,7 @@
         const [a,b]=[...pointers.values()];
         ox+=(x-prev.x)/2;oy+=(y-prev.y)/2;
         zoom((a.x+b.x)/2,(a.y+b.y)/2,distance([a,b])/Math.max(1,distance(last)));
-      } else {ox+=x-prev.x;oy+=y-prev.y;draw()}
+      } else {ox+=x-prev.x;oy+=y-prev.y;moving()}
     } else if(!pinned && e.pointerType!=='touch') {
       const p=hit(x,y,false);
       if(hover!==p)preview(p,x,y,false);
@@ -391,13 +460,16 @@
   canvas.addEventListener('pointercancel',e=>pointers.delete(e.pointerId));
   canvas.addEventListener('pointerleave',()=>{if(!pinned && !pointers.size)hide()});
   canvas.addEventListener('wheel',e=>{
-    e.preventDefault();const p=position(e);zoom(p.x,p.y,Math.exp(clamp(-e.deltaY*(e.ctrlKey ? .012 : .002),-.45,.45)));
+    e.preventDefault();
+    const p=position(e);
+    const units=e.deltaMode===1?16:e.deltaMode===2?height:1;
+    zoom(p.x,p.y,Math.exp(clamp(-e.deltaY*units*(e.ctrlKey ? .012 : .002),-.45,.45)));
   },{passive:false});
   canvas.addEventListener('keydown',e=>{
     if(e.key==='+'||e.key==='=')return $('#plus').click();
     if(e.key==='-')return $('#minus').click();
     const delta={ArrowLeft:[50,0],ArrowRight:[-50,0],ArrowUp:[0,50],ArrowDown:[0,-50]}[e.key];
-    if(delta){e.preventDefault();hide();ox+=delta[0];oy+=delta[1];draw()}
+    if(delta){e.preventDefault();hide();ox+=delta[0];oy+=delta[1];moving()}
   });
   function toggle(open) {
     $('#facets').classList.toggle('open',open);
@@ -416,7 +488,7 @@
   }
   function locate(n) {
     if(!visible.includes(n))reset();
-    focus(n,Math.max(4,fitScale*3),()=>preview(n.point,screenX(n),screenY(n),true));
+    focus(n,Math.max(4,fitScale*3),()=>preview(level?n.detailPoint:n.overviewPoint,screenX(n),screenY(n),true));
   }
   const normalized=s=>s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
   function search() {
