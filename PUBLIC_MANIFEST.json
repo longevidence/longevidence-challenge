@@ -8509,7 +8509,7 @@
   },
   {
     "file": "site/deploy/check-knowledge.py",
-    "sha256": "c9ebe816a74a1d91038da4a3c1d6f032baaaea8e595503082232087ead53ff56"
+    "sha256": "cd940110dae14005f0829f6edd6fad096fea23db55e698f5c07dd2b94bdcf67d"
   },
   {
     "file": "site/deploy/commons-routes.txt",
