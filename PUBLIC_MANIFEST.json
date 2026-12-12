@@ -8392,6 +8392,10 @@
     "sha256": "9e827361913cf5782712200dcc04554ffd5fa15b9cd6b031bce26417f1cef374"
   },
   {
+    "file": "site/api/knowledge.py",
+    "sha256": "e97c68d6e6524093691a62404926d0e0b78c4e41e9eae808d1397a9e62793836"
+  },
+  {
     "file": "site/api/landing.py",
     "sha256": "eaabe4a2e417e2cadd154a8f344801a9eb5253e99bb16b2c9c1e1c55ccdde7de"
   },
@@ -8434,6 +8438,10 @@
   {
     "file": "site/api/test_engine.py",
     "sha256": "c7803b33341de4da277b8f9d13a379039d399fcb8591744b74a3b5add579b6b6"
+  },
+  {
+    "file": "site/api/test_knowledge.py",
+    "sha256": "081918f26cf8a7de71b8b8610e1d1399ef93c841e3b3a6aad6a1634328cb0676"
   },
   {
     "file": "site/api/test_landing.py",
@@ -8484,12 +8492,28 @@
     "sha256": "c83b5c7d8a870e919b6ef12b8c91bcc6678814ef781dede6752512e06acc75c5"
   },
   {
+    "file": "site/deploy/install-knowledge.sh",
+    "sha256": "5f785fbb4c2ce47b00a9ac48210e7a29f84ac365472fe36fda5e6af457a051bc"
+  },
+  {
+    "file": "site/deploy/knowledge-env.txt",
+    "sha256": "0eb873954cc9908b8195f35be3480fff117d6420528bd7bb0baed89d16041720"
+  },
+  {
     "file": "site/deploy/longevidence-challenge-api.service",
     "sha256": "a517dc82e6f2799450b0abaeed63805d355efa66fb11543738dff7502157e9e4"
   },
   {
+    "file": "site/deploy/longevidence-index.service",
+    "sha256": "7bd553ee54975e248fda0092412a665c0af1e1a66ee3bce5eb57020c9da974db"
+  },
+  {
     "file": "site/deploy/publish-source.sh",
     "sha256": "03295a40186d19315fcd2ffa23d1d1a0c1fdd9e1e41bef9da03293d50dfc4ac2"
+  },
+  {
+    "file": "site/deploy/run-index.sh",
+    "sha256": "a6597a0acdd934e2d0dfa0857ded11772971d98f5dc8aa29a1cbb0e7c5f04ee6"
   },
   {
     "file": "site/dist/challenge/about/index.html",

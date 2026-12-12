@@ -1,0 +1,16 @@
+[Unit]
+Description=Index public Longevidence research in PostgreSQL
+After=postgresql@16-longevidence.service
+
+[Service]
+Type=oneshot
+User=lcapi
+EnvironmentFile=/etc/longevidence-challenge/knowledge
+ExecStart=/opt/longevidence-challenge/kb/env/bin/python /opt/longevidence-challenge/api/knowledge.py
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/longevidence-challenge
+MemoryMax=768M
+Nice=10

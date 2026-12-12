@@ -1,0 +1,5 @@
+LC_KB="dbname=longevidence port=5546 host=/var/run/postgresql"
+LC_DB=/var/lib/longevidence-challenge/challenge.db
+LC_KB_MODEL=/opt/longevidence-challenge/kb
+OPENBLAS_NUM_THREADS=1
+TOKENIZERS_PARALLELISM=false
