@@ -75,7 +75,9 @@ Set `LC_POSTHOG_PROJECT_TOKEN` in the service environment file and restart the A
 
 ### Compare outreach links
 
-Use a separate public link for each post or group. For example, share `https://longevidence.org/?utm_source=telegram&utm_campaign=launch&utm_content=group-a` and change the last label for the next group. Use short labels starting with a letter, up to 40 letters, digits, hyphens or underscores. Keep names, private invite links and personal identifiers out of tags.
+Share `https://longevidence.org/?s=x` for X, `?s=i` for Instagram or `?s=t` for Telegram. The same codes work on `/challenge`. Add up to four digits to compare individual links. For example, `?s=t1` and `?s=t2` both count under Telegram and appear as `t1` and `t2` in the placement column. The landing page removes these tags from the address bar without a reload.
+
+For custom labels, use a link like `https://longevidence.org/?utm_source=telegram&utm_campaign=launch&utm_content=group-a`. An explicit source takes precedence over the short code. Use up to 40 letters, digits, hyphens or underscores starting with a letter. Keep names, private invite links and personal identifiers out of tags.
 
 - The landing page uses `utm_source`, `utm_campaign`, `utm_content` and optional `utm_medium`. Without a source it recognizes X, Instagram and Telegram from common referral hosts. Other external referrals count as `other`. Missing or internal referrals count as `direct`.
 - Compare **total events** in PostHog, grouped by the link labels. Count `$pageview`, `join_clicked`, `github_signup_clicked`, `prompt_copied` and `registration_completed`. Copy modes are `run` (Local sandbox), `any` (Quickstart) and `keep` (Keep going). Reloads count again. A forwarded link credits its original label.

@@ -1,10 +1,16 @@
 // Shared labels describe a link, never a visitor. Only the landing page loads app.js.
-function landingCampaign() {
-  const query = new URLSearchParams(location.search);
+const campaignKeys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'];
+
+function landingCampaign(query) {
   const tags = {};
-  for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content']) {
+  for (const key of campaignKeys) {
     const value = (query.get(key) || '').trim().toLowerCase().replace(/ +/g, '-');
     if (/^[a-z][a-z0-9_-]{0,39}$/.test(value) && !/^(lck|phx|ghp|phc)_/.test(value)) tags[key] = value;
+  }
+  const code = (query.get('s') || '').toLowerCase();
+  if (!tags.utm_source && /^[xit][0-9]{0,4}$/.test(code)) {
+    tags.utm_source = {x: 'x', i: 'instagram', t: 'telegram'}[code[0]];
+    if (code.length > 1) tags.utm_content ||= code;
   }
   if (!tags.utm_source && document.referrer) {
     const host = new URL(document.referrer).hostname;
@@ -19,10 +25,18 @@ function landingCampaign() {
 }
 
 function observeLanding() {
+  // Keep the labels in memory for this page only. Clean the URL even on opt-out.
+  const url = new URL(location.href);
+  const query = new URLSearchParams(url.search);
+  for (const key of ['s', ...campaignKeys, 'fbclid', 'igsh', 'twclid']) {
+    if (query.has(key)) url.searchParams.delete(key);
+  }
+  if (url.href !== location.href) history.replaceState(history.state, '', url);
+
   if (!['https://longevidence.org', 'https://www.longevidence.org'].includes(location.origin)
       || navigator.doNotTrack === '1' || navigator.globalPrivacyControl) return;
 
-  const tags = landingCampaign();
+  const tags = landingCampaign(query);
   const send = (event, details = {}) => {
     fetch('/challenge/api/visit', {
       method: 'POST', credentials: 'omit', keepalive: true, referrerPolicy: 'origin',

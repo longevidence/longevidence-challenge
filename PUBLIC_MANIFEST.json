@@ -8361,7 +8361,7 @@
   },
   {
     "file": "site/README.md",
-    "sha256": "c3bd4486bc9ccecb446bf4a93433a273813169bf602364548b5654772f328c66"
+    "sha256": "c4a9b03b6a3f577dfd9d93c8982bc4454770ee333f635f0eb31dadced9e31b39"
   },
   {
     "file": "site/api/account_views.py",
@@ -8497,7 +8497,7 @@
   },
   {
     "file": "site/dist/challenge/app.js",
-    "sha256": "4b5943a748af4c220630b5b898e434d1b6bbb0b0077b886e3673dbf7e9a12a46"
+    "sha256": "439fa3479eb6a460a56c4941f2a3da858fbcf8a5557be47c2798386744033422"
   },
   {
     "file": "site/dist/challenge/assets/apple-touch-icon.png",
@@ -8605,7 +8605,7 @@
   },
   {
     "file": "site/dist/challenge/index.html",
-    "sha256": "3b10c9f0fa3de834726e05a593589b8561662c2c02ca4ed54a604af80bd23c2a"
+    "sha256": "ea49f082062c39dc044004afc00d68240f18bc36785d09811f078d356a64f500"
   },
   {
     "file": "site/dist/challenge/join.txt",
@@ -8669,7 +8669,7 @@
   },
   {
     "file": "site/docs/check-landing.mjs",
-    "sha256": "2d13d2565c13e10a00771e9c1a183c847868ed6965359856a904ddeb74ab49a7"
+    "sha256": "6ee9f6cb3419ce28bfac0b3d2532899ef4001e5565d7e1ccd32c68710087057c"
   },
   {
     "file": "site/docs/check-page.mjs",

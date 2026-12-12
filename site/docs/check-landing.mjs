@@ -26,8 +26,20 @@ try {
     const path = fileURLToPath(new URL('../dist' + url.pathname.replace(/\/$/, '/index.html'), import.meta.url));
     return route.fulfill({path, headers: {'Content-Security-Policy': "default-src 'self'; connect-src 'self'; img-src 'self' data:"}});
   });
+  for (const [code, source] of [['x', 'x'], ['i', 'instagram'], ['t', 'telegram'], ['t12', 'telegram']]) {
+    const sent = page.waitForResponse(origin + '/challenge/api/visit');
+    await page.goto(origin + '/challenge/?s=' + code, {referer: 'https://other.example/'});
+    await sent;
+    assert.equal(page.url(), origin + '/challenge/');
+    const expected = {utm_source: source};
+    if (code === 't12') expected.utm_content = code;
+    assert.deepEqual(events.pop(), {event: '$pageview', ...expected});
+    assert.equal(await page.locator('.gh-btn').getAttribute('href'),
+      '/challenge/auth/github?' + new URLSearchParams(expected));
+  }
   const tags = 'utm_source=telegram&utm_medium=social&utm_campaign=launch&utm_content=group-a';
   await page.goto(origin + '/challenge/?' + tags + '&code=secret&fbclid=secret#secret', {referer: 'https://t.co/private'});
+  assert.equal(page.url(), origin + '/challenge/?code=secret#secret');
   assert.equal(await page.locator('nav a[href^="/challenge/account"]').first().getAttribute('href'), '/challenge/account?' + tags);
   await page.locator('.hero .cta').click();
   for (const mode of ['run', 'any', 'keep']) {
@@ -51,7 +63,8 @@ try {
   }
   await page.goto('http://localhost:8767/challenge/');
   await page.addInitScript(() => Object.defineProperty(navigator, 'globalPrivacyControl', {value: true}));
-  await page.goto(origin + '/challenge/');
+  await page.goto(origin + '/challenge/?s=i#join');
+  assert.equal(page.url(), origin + '/challenge/#join');
   assert.deepEqual(errors, []);
   assert.deepEqual(events.map(e => e.event), [
     '$pageview', 'join_clicked', 'prompt_copied', 'prompt_copied', 'prompt_copied', 'github_signup_clicked',
