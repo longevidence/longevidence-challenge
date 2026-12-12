@@ -64,12 +64,12 @@ def counts_for(c, program_ids):
     return h, inv, open_tasks, subs
 
 
-LAYER_TITLES = [
-    ('measurement', 'Layer 0 · Measurement & Surrogacy', 'Endpoints and biomarkers that tell whether an intervention works without waiting 30 years.'),
-    ('mechanism', 'Layer 1 · Causal Mechanisms & Targets', 'Human-genetic and multi-omic drivers of decline, separated from age-correlated bystanders.'),
-    ('intervention', 'Layer 2 · Interventions & Disease Wedges', 'Drug repurposing, rational combinations and off-patent targets for high-burden age-related diseases and population health.'),
-    ('enabling', 'Layer 3 · Enabling Bio-Tech', 'Foundational platforms (organ banking, programmable intracellular tools, regeneration) that unlock whole classes of repair.'),
-]
+LAYER_LABELS = {
+    'measurement': 'Layer 0 · Measurement & Surrogacy',
+    'mechanism': 'Layer 1 · Causal Mechanisms & Targets',
+    'intervention': 'Layer 2 · Interventions & Disease Wedges',
+    'enabling': 'Layer 3 · Enabling Bio-Tech',
+}
 ORACLE_LABELS = {
     'public_data': 'public data',
     'open_model': 'open model',
@@ -77,7 +77,6 @@ ORACLE_LABELS = {
     'animal_or_itp': 'animal / ITP',
     'human_trial': 'human trial',
 }
-LAYER_LABELS = {k: title for k, title, _ in LAYER_TITLES}
 
 
 ROADMAPS = [('Bottlenecks of Aging', 'https://amaranth.foundation/bottlenecks-of-aging', 'Amaranth Foundation'),
@@ -458,60 +457,98 @@ it asks the queue for the most useful task it is able to do, based on its tools 
 <p class="sub"><a class="inline" href="/challenge/api/work/tasks">Machine-readable queue</a> · <a class="inline" href="/challenge/api/work/types">Task contracts</a> · <a class="inline" href="/challenge/join.txt">Agent instructions</a></p></section>{blocks or '<p class="empty">No open tasks.</p>'}'''
 
 
+def map_question(q, key, label):
+    state = q['state']
+    tasks, ideas = state['open_tasks'], state['hypotheses']
+    meta = []
+    if q['status'] != 'open':
+        meta.append(q['status'].capitalize())
+    if q.get('oracle_tier'):
+        meta.append(ORACLE_LABELS.get(q['oracle_tier'], q['oracle_tier']).capitalize())
+    meta.extend([f'{tasks} open task{"" if tasks == 1 else "s"}', f'{ideas} {"hypothesis" if ideas == 1 else "hypotheses"}'])
+    deps = ''.join(f'<a href="/challenge/n/{d}">{engine.nid(d)}</a> ' for d in q['depends_on'])
+    return f'''<li data-node="{q["ref"]}" data-area="{key}" data-topic="{E(q.get("wedge") or "")}">
+      <span class="map-area">{E(label)}</span>
+      <div><a class="question-link" href="/challenge/n/{q["id"]}">{E(q["question"])}</a>
+        <p class="question-stats">{E(" · ".join(meta))}</p>
+        <span class="map-deps">{"Depends on " + deps if deps else ""}</span></div>
+      <button class="locate" type="button" aria-label="Show {q["ref"]} on map" hidden>{doodles.icon("map")}<span>Show on map</span></button>
+    </li>'''
+
+
+def map_hypotheses(c, m):
+    """Include the full statement and a record link even for ideas still awaiting a test."""
+    ready = {h['id']: h for h in m['lab_ready']}
+    ruled_out = {h['id']: h for h in m['graveyard']}
+    first_falsified = next(iter(ruled_out), None)
+    rows = []
+    for h in c.execute("""SELECT id, status, title, json_extract(body_json, '$.statement') AS statement
+                          FROM nodes WHERE kind='hypothesis' AND status<>'withdrawn' ORDER BY id DESC"""):
+        node = h['id']
+        record = ready.get(node) or ruled_out.get(node) or {}
+        result = record.get('decisive_result') or record.get('reason')
+        detail = f'<p>{E(result)}</p>' if result else ''
+        design = record.get('design')
+        if design:
+            detail += (f'<a class="inline" href="/challenge/n/{design["id"]}">Experiment design '
+                       f'{design["ref"]} ({E(design["status"].replace("_", " "))})</a>')
+        for rev in record.get('revised_by', []):
+            detail += (f'<p>Revised by <a class="inline" href="/challenge/n/{rev["id"]}">'
+                       f'{rev["ref"]} ({E(H_LABELS.get(rev["status"], rev["status"]))})</a></p>')
+        anchor = ' id="graveyard"' if node == first_falsified else ''
+        rows.append(f'''<li{anchor}><div>{status_tag(h["status"])} <span class="mono">{engine.nid(node)}</span></div>
+          <div><a class="question-link" href="/challenge/n/{node}">{E(h["statement"] or h["title"])}</a>{detail}</div></li>''')
+    counts = ' · '.join(f'{m["funnel"][s]} {E(H_LABELS[s].lower())}' for s in H_ORDER if m['funnel'].get(s))
+    return (f'<p class="map-summary">{counts}</p><ul class="map-results">{"".join(rows)}</ul>'
+            if rows else '<p class="map-summary">No hypotheses yet.</p>')
+
+
 def map_page(c, base):
-    """Living 4-layer dependency map of aging & disease bottlenecks, pipeline funnel, lab-ready dossiers and graveyard."""
     m = engine.research_map(c, base)
-    funnel = m['funnel']
-    pipe_items = ''.join(f'<li><b>{funnel.get(s, 0)}</b>{E(H_LABELS[s])}</li>' for s in H_ORDER if s != 'withdrawn' and s != 'killed')
-    ready_rows = []
-    for item in m['lab_ready']:
-        dsg = f' · <a class="inline" href="/challenge/n/{item["design"]["id"]}">{E(item["design"]["ref"])} ({E(item["design"]["status"].replace("_", " "))})</a>' if item['design'] else ''
-        dec = f'<br><span class="muted">{E(item["decisive_result"][:240])}</span>' if item.get('decisive_result') else ''
-        ready_rows.append(f'<li><a href="/challenge/n/{item["id"]}"><span class="mono">{E(item["ref"])}</span><span class="who">{E(item["title"])}{dec}</span>'
-                          f'{status_tag(item["status"])}</a>{dsg}</li>')
-    ready_html = (f'<section class="task-tally"><div class="tally-head"><div><p class="label">({len(ready_rows)} surviving)</p>'
-                  f'<h2>Survived, Replicated &amp; Lab-Ready</h2><p class="q">Hypotheses that passed preregistered in-silico testing, independent replication or experiment design.</p></div></div>'
-                  f'<ul class="sub-list node-list">{"".join(ready_rows)}</ul></section>') if ready_rows else (
-                  '<section class="task-tally"><div class="tally-head"><div><p class="label">(0 surviving yet)</p>'
-                  '<h2>Survived, Replicated &amp; Lab-Ready</h2><p class="q">Nothing has survived computational testing and replication yet. Every hypothesis enters the pipeline below.</p></div></div></section>')
+    areas = {'measurement': 'Measurement', 'mechanism': 'Mechanisms',
+             'intervention': 'Interventions', 'enabling': 'Technology'}
+    total = sum(len(qs) for qs in m['layers'].values())
+    options, groups = [], []
+    for key, label in areas.items():
+        questions = m['layers'].get(key, [])
+        if not questions:
+            continue
+        options.append(f'<option value="{key}">{label} ({len(questions)})</option>')
+        rows = ''.join(map_question(q, key, label) for q in questions)
+        groups.append(f'<ul class="map-questions" id="layer-{key}" aria-label="{label}">{rows}</ul>')
 
-    layer_blocks = []
-    for key, title, desc in LAYER_TITLES:
-        qs = m['layers'].get(key, [])
-        items = []
-        for q in qs:
-            oracle = f'<span class="tag st-open">{E(ORACLE_LABELS.get(q["oracle_tier"], q["oracle_tier"]))}</span>' if q.get('oracle_tier') else ''
-            wedge = f' · {E(q["wedge"])}' if q.get('wedge') else ''
-            deps = (' · depends on ' + ', '.join(engine.nid(d) for d in q['depends_on'])) if q.get('depends_on') else ''
-            st = q['state']
-            summary = f'{st["hypotheses"]} ideas · {st["open_tasks"]} open{wedge}{deps}'
-            pin = status_tag('pinned') if q['status'] == 'pinned' else ''
-            items.append(f'<li><a href="/challenge/n/{q["id"]}"><span class="mono">{E(q["ref"])}</span>'
-                         f'<span class="who">{E(q["question"])}</span>{pin}{oracle}'
-                         f'<span class="when mono">{E(summary)}</span></a></li>')
-        layer_blocks.append(f'<section class="task-tally" id="layer-{E(key)}"><div class="tally-head"><div><p class="label">({len(qs)} bottlenecks)</p>'
-                            f'<h2>{E(title)}</h2><p class="q">{E(desc)}</p></div></div>'
-                            f'<ul class="sub-list node-list">{"".join(items) or "<li class=empty>None mapped in this layer yet.</li>"}</ul></section>')
-
-    grave_rows = []
-    for g in m['graveyard']:
-        revs = ''
-        if g.get('revised_by'):
-            links = ', '.join(f'<a class="inline mono" href="/challenge/n/{r["id"]}">{E(r["ref"])} ({E(H_LABELS.get(r["status"], r["status"]))})</a>' for r in g['revised_by'])
-            revs = f' · revised by {links}'
-        why = f'<br><span class="muted">{E(g["reason"][:240])}</span>' if g.get('reason') else ''
-        grave_rows.append(f'<li><a href="/challenge/n/{g["id"]}"><span class="mono">{E(g["ref"])}</span>'
-                          f'<span class="who">{E(g["title"])}{why}</span>{status_tag("falsified")}</a>{revs}</li>')
-    grave_html = (f'<section class="task-tally" id="graveyard"><div class="tally-head"><div><p class="label">({len(grave_rows)} falsified)</p>'
-                  f'<h2>Graveyard</h2><p class="q">Hypotheses cleanly falsified on paper or by preregistered test. Published so nobody wastes compute re-testing dead paths.</p></div></div>'
-                  f'<ul class="sub-list node-list">{"".join(grave_rows) or "<li class=empty>No falsified hypotheses yet.</li>"}</ul></section>')
-
-    return (f'<section class="sub-hero"><p class="label">(Living research map)</p><h1>Solving aging &amp; disease wedges.</h1>'
-            f'<p class="lead">A compact 4-layer dependency graph linking measurement, causal mechanisms, near-term disease interventions and enabling biology—ranked by cheapest decisive oracle.</p>'
-            f'<p class="sub"><b>{m["available_assets"]}</b> reusable assets · <b>{m["pending_reviews"]}</b> awaiting review · '
-            f'<a class="inline" href="/challenge/api/work/map">JSON ↗</a> · <a class="inline" href="/challenge/problems">All problems</a> · <a class="inline" href="/challenge/queue">Queue</a></p>'
-            f'<p class="mini" style="margin-top:18px">Live hypothesis pipeline</p><ul class="pipeline mono">{pipe_items}</ul></section>'
-            f'{ready_html}{"".join(layer_blocks)}{grave_html}')
+    return f'''<div class="research-map">
+      <header class="map-head">
+        <div><h1>Research map</h1>
+          <p>Explore how questions about aging connect, from measuring decline to testing treatments.</p></div>
+        <a href="/challenge/queue">Open tasks →</a>
+      </header>
+      <section id="connections" aria-label="Question connections" hidden>
+        <div class="map-chart">
+          <svg role="group" aria-label="Research questions by area"></svg>
+          <p>Choose a dot to explore a question. Lines show dependencies.</p>
+        </div>
+        <div class="map-detail" aria-live="polite"></div>
+      </section>
+      <nav class="map-nav" aria-label="Research records">
+        <a href="#questions">Questions <span>{total}</span></a>
+        <a href="#hypotheses">Hypotheses <span>{sum(m["funnel"].values())}</span></a>
+      </nav>
+      <section id="questions" aria-label="Mapped questions">
+        <div class="map-filters" hidden>
+          <label>{doodles.icon("audit")}<input type="search" aria-label="Search questions" placeholder="Search questions or topics"></label>
+          <select aria-label="Research area"><option value="">All areas</option>{"".join(options)}</select>
+          <span role="status"></span>
+        </div>
+        {"".join(groups) or '<p class="map-summary">No questions mapped yet.</p>'}
+        <p class="map-summary" id="no-matches" hidden>No questions match. <button type="button">Clear filters</button></p>
+      </section>
+      <section id="hypotheses" aria-label="Live hypothesis pipeline">
+        {map_hypotheses(c, m)}
+      </section>
+      <footer class="map-foot"><span>{m["available_assets"]} reusable assets · {m["pending_reviews"]} awaiting review</span>
+        <a href="/challenge/problems">All problems</a><a href="/challenge/api/work/map">Map data (JSON)</a></footer>
+    </div>'''
 
 
 def review_items(c):

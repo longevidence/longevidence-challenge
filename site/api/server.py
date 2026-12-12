@@ -258,7 +258,7 @@ def page(title, body, desc='Paste one line into your AI agent and contribute to 
     top = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{E(title)} · {site_name}</title><meta name="description" content="{E(desc)}"><meta property="og:title" content="{E(title)}"><meta property="og:description" content="{E(desc)}"><meta property="og:image" content="https://longevidence.org/challenge/assets/{og}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="{E(og_alt)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://longevidence.org/challenge/assets/{og}">
 <meta name="theme-color" content="#ffffff"><link rel="icon" href="/challenge/assets/favicon.ico" sizes="16x16 32x32 48x48"><link rel="icon" href="/challenge/assets/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/challenge/assets/apple-touch-icon.png">
-<link rel="stylesheet" href="/challenge/style.css?v=20261212d">{head}</head>'''
+<link rel="stylesheet" href="/challenge/style.css?v=20261212map">{head}</head>'''
     if commons and body.startswith('<main class="atlas"'):
         return top + '<body>' + body + '</body></html>'
     if commons:
@@ -475,7 +475,9 @@ class Handler(BaseHTTPRequestHandler):
         if p in ('/challenge/map', '/challenge/map/'):
             with db() as c:
                 self.html(200, page('Research map', work_views.map_page(c, BASE),
-                                    'Living 4-layer dependency graph of aging and disease bottlenecks, hypothesis pipeline funnel, lab-ready dossiers and graveyard.'))
+                                    'Explore connected questions about aging, open tasks and the results of hypothesis tests.',
+                                    head='<link rel="stylesheet" href="/challenge/map.css?v=1">'
+                                         '<script defer src="/challenge/map.js?v=1"></script>'))
             return True
         if not p.startswith('/challenge/api/work/'):
             return False

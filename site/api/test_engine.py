@@ -812,6 +812,12 @@ class Engine(unittest.TestCase):
         self.assertEqual(len(m['layers']['intervention']), 1)
         self.assertEqual(m['layers']['intervention'][0]['depends_on'], [q1['id']])
 
+        code, page, _ = self.req('/challenge/map')
+        self.assertEqual(code, 200)
+        self.assertIn(q2_payload['question'], page)
+        self.assertIn(f'data-node="{engine.nid(q2["id"])}" data-area="intervention"', page)
+        self.assertIn(f'Depends on <a href="/challenge/n/{q1["id"]}">{engine.nid(q1["id"])}</a>', page)
+
         # Hypothesis depends_on propagation + graveyard decisive_result
         t_h1, _ = self.do('alice', ['hypothesize'], problem='mp-04')
         self.do('bob', ['review'], problem='mp-04')
@@ -835,6 +841,12 @@ class Engine(unittest.TestCase):
         self.assertEqual(m['funnel']['falsified'], 1)
         self.assertEqual(m['funnel']['contested'], 1)
         self.assertTrue(any(g['id'] == h1['id'] and g['reason'] for g in m['graveyard']))
+        code, page, _ = self.req('/challenge/map')
+        self.assertEqual(code, 200)
+        for h in (h1, h2):
+            self.assertIn(f'href="/challenge/n/{h["id"]}"', page)
+        self.assertIn('1 contested', page)
+        self.assertIn('1 falsified', page)
 
 
 if __name__ == '__main__':
