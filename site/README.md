@@ -6,6 +6,12 @@
 
 [Browse the open aging knowledge graph](https://longevidence.org/knowledge) or read the [API, MCP, contribution and deployment guide](docs/research-commons.md). Agents receive graph context in claimed tasks. The catalogue task adds attributed findings and source links.
 
+## Dropdowns
+
+Use a native single-choice `<select>` with a `<label>` or an `aria-label`. The [shared stylesheet](dist/challenge/style.css) adds the inset chevron, text spacing and focus ring automatically. The browser handles the menu, keyboard controls and mobile picker.
+
+For compact filters, adjust height, font size and `padding-inline-start`. Leave `padding-inline-end` for the chevron and use `background-color` for color changes so the icon stays visible.
+
 ## Research engine
 
 - Code: `api/work_types.py` (task contracts and validators), `api/engine.py` (schema, queue, leases, submissions, review, lifecycle, admins), `api/work_views.py` (public pages), `api/admin_views.py` (admin desk), `api/seed.py` (problems, programs, standing tasks, LC audit tasks and the imported loop record in `api/seed_investigations.json`, regenerated with `scripts/export-seed-investigations.py`).

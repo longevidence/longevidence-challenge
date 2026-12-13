@@ -98,7 +98,8 @@ body:has(#commons) :is(.top,.foot){display:none}
 .kb-nav [aria-current=true],.kb-nav a:hover{color:var(--green);box-shadow:inset 0 -2px var(--green);text-decoration:none}
 .kb-nav [aria-current=true]{font-weight:600}
 .kb-exit{margin-left:auto;font-size:12px;color:var(--quiet);white-space:nowrap}
-.kb select,.kb input[type=search],.kb-search button,#facets select{border:1px solid #cfd6d0;border-radius:6px;font:13px var(--sans);background:white;color:var(--ink);height:32px;padding:0 10px;min-width:0}
+.kb select,#facets select{height:32px;font-size:13px;padding-inline-start:10px}
+.kb input[type=search],.kb-search button{border:1px solid #cfd6d0;border-radius:6px;font:13px var(--sans);background:white;color:var(--ink);height:32px;padding:0 10px;min-width:0}
 .kb input[type=search]{flex:1}
 .kb-search{gap:8px;flex-wrap:wrap;margin:8px 0}
 .kb-search input{max-width:620px}
@@ -241,8 +242,8 @@ body:has(#commons) :is(.top,.foot){display:none}
  .kb{--pad:13px}
  .kb h1{font-size:17px}
  .kb-controls input[type=search]{flex:1 0 100%}
- .kb-controls .kb-goal-filter,.kb-controls>select{flex:1;min-width:0}
- .kb-controls select{width:100%;padding-inline:6px}
+ .kb-controls .kb-goal-filter,.kb-controls>select{flex:1 0 auto;min-width:0;max-width:100%}
+ .kb-controls .kb-goal-filter select{flex:auto}
  .kb input[type=search]{font-size:16px}
  .kb-work-title{padding:10px 12px}
  .kb-work-title h1{font-size:15px}

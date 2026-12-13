@@ -8361,7 +8361,7 @@
   },
   {
     "file": "site/README.md",
-    "sha256": "d87a31735770ab5b96167749319390899263ddaaa800f811c044bf9e3a09f266"
+    "sha256": "39e0d58668c5289fae30f681a36ed9841a46a817c863b96889bef20d2b8b62af"
   },
   {
     "file": "site/api/account_views.py",
@@ -8409,7 +8409,7 @@
   },
   {
     "file": "site/api/knowledge_api.py",
-    "sha256": "ca51c0bbaf531f5b327c532835e8302ffcad0fe7b6428bc33a809a5ccec5dac9"
+    "sha256": "cb4025814a17db9529272719fca6ca5ede20b18454bb90e304eae7349f9003b8"
   },
   {
     "file": "site/api/knowledge_claims.py",
@@ -8457,7 +8457,7 @@
   },
   {
     "file": "site/api/server.py",
-    "sha256": "acef9847cd5ae6b23a73c55dac4182b47f9acf9c0557cf518b31df1db6da09d0"
+    "sha256": "97c3a9919cf24c6c405dae6e0872cdbb52461ce328e3ea59b85fae370c36d52d"
   },
   {
     "file": "site/api/sources_seed.py",
@@ -8669,7 +8669,7 @@
   },
   {
     "file": "site/dist/challenge/home.css",
-    "sha256": "1a1f2ab0ae7e6a999116ebe72270c5ba883f92cdf11af8c90319c33004d29614"
+    "sha256": "bba138b8f3cc4aeae2eefb9c38a3dba081937d74c13e029b1c9256752e20fb4b"
   },
   {
     "file": "site/dist/challenge/how/how.css",
@@ -8685,7 +8685,7 @@
   },
   {
     "file": "site/dist/challenge/index.html",
-    "sha256": "204480b7b5313c02c2e928d0e5b769523a2d3d7d341351a1a08fdf09996b470e"
+    "sha256": "3b4e20fe1ccf816698672d55598b68cb23815456c213ded8837e2e07e687ccc7"
   },
   {
     "file": "site/dist/challenge/join.txt",
@@ -8693,7 +8693,7 @@
   },
   {
     "file": "site/dist/challenge/knowledge.css",
-    "sha256": "aa15cf63822ed051a2765ac84139d442ab4a2db23622978a641abea3b9841b01"
+    "sha256": "c9ff82eef798ef302ecbc1bd02410cc91bf44c88079c44d1d570544f92752f01"
   },
   {
     "file": "site/dist/challenge/knowledge.js",
@@ -8701,7 +8701,7 @@
   },
   {
     "file": "site/dist/challenge/map.css",
-    "sha256": "be098e76ddda4de5e14ccdd18ba9e55a39c83f68b9af4c3c37e69efdd2bf352a"
+    "sha256": "276058f041029e35a9c04b59ae3f9dd2dee2daaa027b795465e3087101834177"
   },
   {
     "file": "site/dist/challenge/map.js",
@@ -8721,7 +8721,7 @@
   },
   {
     "file": "site/dist/challenge/style.css",
-    "sha256": "a6979d9aafba8a9d1c72758079b5db1dec044c0558ef28f3de774590e6e4fdb2"
+    "sha256": "55167b8eb1720a406cd7aca23109dcf9118770006e0339ad21fac2b9ceffb164"
   },
   {
     "file": "site/dist/challenge/tasks/index.json",
