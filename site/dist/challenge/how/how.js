@@ -120,6 +120,8 @@ const cyl = (g, cx, cy, w, h) => {
   curve(g, [[cx - w / 2, cy + h / 2], [cx - w / 4, cy + h / 2 + 7], [cx + w / 4, cy + h / 2 + 7], [cx + w / 2, cy + h / 2]], 's', .8);
   oval(g, cx, cy - h / 2, w / 2, 7, 's fw');
 };
+const folder = (g, x, y) => poly(g, [[x - 24, y - 15], [x - 9, y - 15], [x - 3, y - 8], [x + 24, y - 8], [x + 24, y + 17], [x - 24, y + 17], [x - 24, y - 15]], 's fw');
+const key = (g, x, y) => { circ(g, x - 12, y, 9, 's fw'); line(g, x - 3, y, x + 24, y); line(g, x + 14, y, x + 14, y + 9); line(g, x + 22, y, x + 22, y + 8); };
 const paperTok = dyn => { const g = el('g', {}, dyn); paper(g, 0, 0); return g; };
 const mark = (dyn, kind, s = 1) => { const g = el('g', {}, dyn); (kind === 'ok' ? check : cross)(g, 0, 0, s); return g; };
 
@@ -560,6 +562,68 @@ const SCENES = {
     return {loop: 9, still: 8, dyn, render(t) {
       names.forEach((n, i) => draw(n, ease(seg(t, .5 + i * 1.3, 1.4 + i * 1.3))));
       oks.forEach((m, i) => at(m, 452, 86 + i * 38, pop(t, 1.4 + i * 1.3)));
+    }};
+  },
+
+  // /challenge/security/: the launcher's container. A task comes in, the agent works, a reach for your files stops at
+  // the wall, the result goes out.
+  sandbox(svg) {
+    box(svg, 16, 24, 470, 262, 's fw'); T(svg, 36, 56, 'your computer', 'h', 'start');
+    folder(svg, 92, 122); T(svg, 92, 162, 'your files', 'hs');
+    key(svg, 88, 210); T(svg, 92, 244, 'keys & passwords', 'hs');
+    box(svg, 222, 74, 240, 190, 's k fw'); T(svg, 238, 102, 'the box', 'hb', 'start');
+    bot(svg, 312, 172); T(svg, 312, 248, 'your agent', 'hs');
+    paper(svg, 414, 176); T(svg, 414, 220, 'its folder', 'hs');
+    oval(svg, 630, 92, 66, 34, 's fw'); T(svg, 630, 99, 'internet', 'h');
+    box(svg, 575, 190, 110, 62, 's fw'); T(svg, 630, 228, 'the desk', 'h');
+    line(svg, 468, 128, 562, 104, 's mute');
+    arrow(svg, [[568, 206], [470, 188]]); arrow(svg, [[470, 222], [568, 238]]);
+    const dyn = el('g', {class: 'dyn'}, svg);
+    const task = el('g', {}, dyn); box(task, -15, -11, 30, 22, 's fw', 1); T(task, 0, 6, '?', 'hs');
+    const think = T(dyn, 312, 130, '', 'hs');
+    const reach = el('g', {}, dyn); circ(reach, 0, 0, 5, 's fw no');
+    const stop = mark(dyn, 'no', .9), res = paperTok(dyn), ok = mark(dyn, 'ok', .8);
+    const CAP = [[0, '1 · a task comes in'], [1.8, '2 · your agent works on it'], [3.4, '3 · it can’t reach past the wall'], [6, '4 · the result goes out']];
+    const cap = T(dyn, 360, 318, '', 'h');
+    return {loop: 9.5, still: 5, dyn, render(t) {
+      let u = seg(t, .5, 1.6); at(task, lerp(568, 344, inout(u)), lerp(206, 176, inout(u)), u > 0 && u < 1 ? 1 : 0);
+      think.textContent = t > 1.8 && t < 3.3 ? 'working' + '.'.repeat(1 + Math.floor((t - 1.8) * 2.5) % 3) : '';
+      u = seg(t, 3.4, 4.1); const back = seg(t, 4.1, 4.7);
+      at(reach, lerp(lerp(286, 232, inout(u)), 262, ease(back)), 190, t > 3.4 && t < 5.6 ? 1 : 0, 1 - seg(t, 5.2, 5.6));
+      at(stop, 222, 190, t < 5.2 ? pop(t, 4.1) : 1 - seg(t, 5.2, 5.6));
+      u = seg(t, 6, 7.2); at(res, lerp(344, 568, inout(u)), lerp(196, 238, inout(u)), u > 0 && u < 1 ? lerp(1, .6, u) : 0);
+      at(ok, 700, 220, pop(t, 7.3));
+      let c = CAP[0][1]; CAP.forEach(([a, s]) => { if (t >= a) c = s; });
+      cap.textContent = c;
+    }};
+  },
+
+  // The same page with hidden instructions, read by an agent on your computer and by one in the box.
+  versus(svg) {
+    const side = (x, boxed) => {
+      box(svg, x - 150, 44, 300, 204, 's fw');
+      if (boxed) box(svg, x - 62, 66, 124, 160, 's k fw');
+      bot(svg, x, 138);
+      folder(svg, x - 106, 104); folder(svg, x - 106, 196); key(svg, x + 100, 100); folder(svg, x + 106, 196);
+    };
+    T(svg, 180, 28, 'pasted prompt', 'hb'); side(180, false);
+    T(svg, 540, 28, 'sandbox', 'hb'); side(540, true);
+    const dyn = el('g', {class: 'dyn'}, svg);
+    const ENDS = [[-82, -32], [-82, 52], [80, -36], [82, 52]], WALL = [[-62, -18], [-62, 34], [62, -20], [62, 34]];
+    const pages = [180, 540].map(() => { const g = el('g', {}, dyn); box(g, -13, -17, 26, 34, 's fw', 1); T(g, 0, 7, '!', 'h no'); return g; });
+    const grabs = ENDS.map(([x, y]) => line(dyn, 180 + Math.sign(x) * 24, 138 + y * .3, 180 + x, 138 + y, 's no'));
+    const tries = WALL.map(([x, y]) => line(dyn, 540 + Math.sign(x) * 24, 138 + y * .5, 540 + x - Math.sign(x) * 6, 138 + y, 's no'));
+    const stops = WALL.map(() => mark(dyn, 'no', .6));
+    const safe = ENDS.map(() => mark(dyn, 'ok', .7));
+    const left = T(dyn, 180, 280, 'it reaches your files', 'h no'), right = T(dyn, 540, 280, 'it stops at the wall', 'h ok');
+    return {loop: 9, still: 7, dyn, render(t) {
+      const u = inout(seg(t, .4, 1.5));
+      pages.forEach((g, i) => at(g, [180, 540][i] + 44, lerp(-20, 96, u), t > .4 && t < 8.4 ? 1 : 0));
+      grabs.forEach((p, i) => draw(p, ease(seg(t, 2.2 + i * .25, 2.9 + i * .25))));
+      tries.forEach((p, i) => draw(p, ease(seg(t, 2.2 + i * .25, 2.7 + i * .25))));
+      stops.forEach((m, i) => at(m, 540 + WALL[i][0], 138 + WALL[i][1], pop(t, 2.7 + i * .25)));
+      safe.forEach((m, i) => at(m, 540 + ENDS[i][0] * 1.28 + (i === 2 ? -6 : 0), 138 + ENDS[i][1] * 1.1 - 22, pop(t, 4 + i * .15)));
+      fade(left, seg(t, 3.4, 3.9)); fade(right, seg(t, 4.6, 5.1));
     }};
   },
 };

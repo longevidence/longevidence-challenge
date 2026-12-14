@@ -867,8 +867,29 @@ class Engine(unittest.TestCase):
                                      capture_output=True, text=True, timeout=120, env={**os.environ, 'HOME': work})
                 self.assertEqual(out.returncode, 0, out.stderr)
                 self.assertIn(f'Done: {n} submission(s)', out.stdout, out.stdout + out.stderr)
+            # Pocket Lab files: the last task's goal and outcome, and a stopped worker.
+            lab = Path(work) / '.longevidence'
+            events = [json.loads(line) for line in (lab / 'pocket-lab.jsonl').read_text().splitlines()]
+            self.assertEqual([e['action'] for e in events], ['goal', 'done'])
+            self.assertRegex(events[1]['text'], r'^Submitted W-\d+\.$')
+            self.assertEqual(json.loads((lab / 'pocket-lab-status.json').read_text())['phase'], 'stopped')
         with server.db() as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM nodes WHERE kind='hypothesis' AND status='proposed'").fetchone()[0], 2)
+
+    def test_worker_say_appends_a_pocket_lab_update(self):
+        with tempfile.TemporaryDirectory() as home:
+            def say(*args):
+                return subprocess.run([sys.executable, str(WORKER), '--say', *args], capture_output=True, text=True, timeout=30,
+                                      env={**os.environ, 'HOME': home, 'POCKET_LAB_LOG': ''})
+            self.assertEqual(say('test', 'Comparing  cell\nsimulations.', '--using', 'CellGemma', '--why', 'To rank the drugs.').returncode, 0)
+            self.assertEqual(say('search', 'Reading the source.', '--using', 'ignored').returncode, 0)
+            self.assertNotEqual(say('dance', 'Anything.').returncode, 0)
+            log = Path(home) / '.longevidence/pocket-lab.jsonl'
+            first, second = [json.loads(line) for line in log.read_text().splitlines()]
+            self.assertEqual({k: first[k] for k in ('agent', 'action', 'text', 'model', 'why')},
+                             dict(agent='miso', action='test', text='Comparing cell simulations.', model='CellGemma', why='To rank the drugs.'))
+            self.assertNotIn('model', second)
+            self.assertEqual(log.stat().st_mode & 0o777, 0o600)
 
     def test_same_account_cross_model_adversarial_lifecycle(self):
         k = self.key('solo')

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pocket Lab · Longevidence Challenge</title>
+  <link rel="icon" href="flask.svg">
+  <link rel="stylesheet" href="lab.css">
+  <script defer src="models.js"></script>
+  <script defer src="sketch.js"></script>
+  <script defer src="sprites.js"></script>
+  <script defer src="room.js"></script>
+  <script defer src="rooms.js"></script>
+  <script defer src="lab.js"></script>
+  <script defer src="sandbox.js"></script>
+</head>
+<body>
+  <div id="connection" role="status" hidden></div>
+  <nav id="switcher" hidden>
+    <button id="allRooms">▦ Rooms</button>
+    <strong id="roomTitle"></strong>
+  </nav>
+  <div id="mosaic" hidden></div>
+  <section id="noRooms" hidden>
+    <h2>All rooms closed</h2>
+    <button class="raised join" id="restoreRooms">Reopen rooms</button>
+  </section>
+  <header>
+    <h1><img src="flask.svg" alt=""><svg class="inkLogo" aria-hidden="true" viewBox="0 0 36 42" stroke="currentColor" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 34L12 24Q17 22 24 24L30 34Q18 36 6 34" stroke="none" fill="#62ce9e"/>
+      <path d="M11 8L24 7M14 9L14 17Q9 23 3 35Q2 39 18 38Q35 38 33 35L22 17L21 8M11 23Q15 21 24 23"/>
+      <circle cx="23" cy="3" r="1.5"/><circle cx="14" cy="30" r="1.7" fill="white" stroke="none"/><circle cx="19" cy="27" r="1" fill="white" stroke="none"/>
+    </svg>Pocket Lab</h1>
+    <span id="mode">Demo replay</span>
+    <button class="raised" id="menuButton" aria-haspopup="dialog"><i data-icon="log"></i>Menu</button>
+    <a class="raised join" href="https://longevidence.org/challenge/#join" target="_blank" rel="noopener">Join<span class="wide"> the challenge</span><i data-icon="arrow"></i></a>
+  </header>
+  <main>
+    <div class="left">
+      <section id="player" class="panel" aria-label="Lab player">
+        <div id="room">
+          <canvas width="320" height="192" id="scene" aria-label="Robots research on the left, think at the board, test on the right and write at the front"></canvas>
+          <button class="closeRoom" id="closeRoom" aria-label="Close room" title="Close room">×</button>
+          <button class="pet miso" aria-label="Inspect Miso">Miso</button>
+          <button class="pet pip" aria-label="Inspect Pip">Pip</button>
+          <button class="pet moss" aria-label="Inspect Moss">Moss</button>
+        </div>
+        <div class="controls">
+          <button id="prev" title="Previous event" aria-label="Previous event"><i data-icon="prev"></i></button>
+          <button id="play" aria-label="Pause"><i data-icon="pause"></i></button>
+          <button id="next" title="Next event" aria-label="Next event"><i data-icon="next"></i></button>
+          <input type="range" id="progress" min="0" max="1" value="0" aria-label="Event timeline">
+          <span id="step"></span>
+          <button id="speed" title="Playback speed" aria-label="Playback speed">1×</button>
+          <button id="sound" aria-label="Turn sound on" title="Turn sound on"><i data-icon="mute"></i></button>
+          <button id="expand" aria-label="Full screen" title="Full screen"><i data-icon="expand"></i></button>
+        </div>
+      </section>
+      <section id="speech" class="panel">
+        <canvas id="portrait" width="44" height="44" aria-hidden="true"></canvas>
+        <div class="words" aria-live="polite">
+          <div class="speaker"><h2 id="who"></h2><span id="doing"></span></div>
+          <p id="message"></p>
+        </div>
+        <button id="history"><i data-icon="log"></i>Activity log</button>
+      </section>
+      <section class="panel updates">
+        <h2><i data-icon="log"></i>Updates <span id="updateCount"></span></h2>
+        <div id="updates"></div>
+      </section>
+    </div>
+    <aside>
+      <section class="panel board">
+        <h2><i data-icon="board"></i>Research board</h2>
+        <div class="paper">
+          <h3>Goal</h3>
+          <p id="goal"></p>
+        </div>
+        <h3>Findings <span id="count"></span></h3>
+        <ul id="findings"></ul>
+      </section>
+      <section class="panel team">
+        <h2><i data-icon="heart"></i>Lab team</h2>
+        <div id="roster"></div>
+      </section>
+    </aside>
+  </main>
+  <footer>
+    <span id="credit">A demo based on the <a href="https://longevidence.org/challenge/w/16" target="_blank" rel="noopener">Aging Trial Calculator</a> and its <a href="https://longevidence.org/challenge/w/34" target="_blank" rel="noopener">review</a>.</span>
+    <a href="https://longevidence.org/challenge/" target="_blank" rel="noopener">Longevidence Challenge <i data-icon="arrow"></i></a>
+  </footer>
+  <dialog aria-labelledby="modalTitle">
+    <div class="dialogHead"><button id="back" aria-label="Back to menu">‹ Menu</button><h2 id="modalTitle"></h2><button id="close" aria-label="Close"><i data-icon="close"></i></button></div>
+    <div id="detail"></div>
+  </dialog>
+  <template id="menu">
+    <h3>Theme</h3>
+    <div class="themeOptions">
+      <button data-theme="sketch">Stick robots</button>
+      <button data-theme="pixel">Pixel art</button>
+    </div>
+    <div class="menuGroup">
+      <button id="previewButton"><i data-icon="test"></i>Model previews</button>
+      <button id="boardButton"><i data-icon="board"></i>Research board</button>
+      <button id="logButton"><i data-icon="log"></i>Activity log</button>
+    </div>
+    <div class="menuGroup">
+      <button id="roomList"><i data-icon="rooms"></i>All rooms</button>
+      <button id="reopenRooms"><i data-icon="reopen"></i>Reopen rooms<small></small></button>
+    </div>
+    <div class="menuGroup">
+      <button id="connect"><i data-icon="cli"></i>Connect agent</button>
+      <button id="computer"><i data-icon="computer"></i>Computer<small></small></button>
+      <button id="pin"><i data-icon="pin"></i>Keep on top<small></small></button>
+    </div>
+  </template>
+  <template id="computerSetup">
+    <form id="computerForm">
+      <label for="host">Tailscale name, IP or viewer URL</label>
+      <input id="host" type="text" required autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="research-mac or 100.x.y.z:8766">
+      <p id="hostError" role="alert"></p>
+      <button type="submit" class="raised join">Connect</button>
+      <button type="button" class="raised" id="local">Use this Mac</button>
+    </form>
+  </template>
+  <template id="setup">
+    <p>Run the local viewer from the <code>lab</code> folder, then open the address it prints.</p>
+    <pre>python3 lab.py serve</pre>
+    <p>Give your CLI agent these instructions from the same folder.</p>
+    <pre id="prompt">Use python3 lab.py to show your research in Pocket Lab. Start with python3 lab.py goal "your question". Report milestones as miso (lead), pip or moss. Use brief, public summaries. Examples:
+
+python3 lab.py miso assign "Check the data" --to pip
+python3 lab.py pip search "Reading the source" --why "We need the original figures."
+python3 lab.py moss test "Reviewing the model output" --model CellGemma
+python3 lab.py pip finding "All input rows match."
+
+For model runs use test --model with the actual model name. Other actions are think, write and done. Use assign when delegating actual work. End with miso done and the outcome.</pre>
+    <button class="raised join" id="copy">Copy instructions</button>
+    <p class="note">Starting a new goal clears the previous run.</p>
+    <a id="demoLink" href="./">Watch the demo replay</a>
+  </template>
+</body>
+</html>

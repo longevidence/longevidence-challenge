@@ -13,6 +13,11 @@ Run directly, it has the same access as the agent CLI you give it, in the folder
   python3 worker.py --agent codex --key lck_...          # codex, claude, agy or opencode
   python3 worker.py --agent claude --reserve-5h 25 --reserve-weekly 30
   python3 worker.py --agent codex --quota                # local JSON, no task or site key
+  python3 worker.py --say search "Reading the source."   # one public update for Pocket Lab
+
+The worker and the agent write short public updates to ~/.longevidence/pocket-lab.jsonl. Pocket Lab
+(https://github.com/longevidence/pocketlab) draws them as a robot at work; the sandbox launcher opens it
+for you.
 
 Each reserve defaults to 20%. Zero skips that window. If the CLI can't read a protected
 window, work pauses. For an unmetered custom command, set both reserves to zero.
@@ -24,7 +29,7 @@ Read https://longevidence.org/challenge/join.txt. Every option can also be set w
 https://longevidence.org/challenge/account; your results are credited to that account.
 """
 import argparse
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import os
 import signal
@@ -37,6 +42,10 @@ import urllib.request
 from pathlib import Path
 
 STOP_FILE = Path.home() / '.longevidence-stop'
+# Pocket Lab reads these two files: the current task's updates and whether the worker is alive.
+LAB_LOG = Path(os.environ.get('POCKET_LAB_LOG') or Path.home() / '.longevidence/pocket-lab.jsonl').expanduser()
+LAB_STATUS = LAB_LOG.with_name('pocket-lab-status.json')
+SAY = ('search', 'think', 'test', 'write', 'finding')
 API_KEY = os.environ.get('LC_API_KEY', '')
 ENV = os.environ.get
 
@@ -79,6 +88,10 @@ Rules:
 - Cite primary sources. Use null or say "unknown" rather than inventing anything.
 - Honest negative results ("falsified", "not reproduced", "already known") are valuable and credited.
 - Report study outcomes. Exclude treatment advice, dosing instructions and personal data.
+- Your owner is watching you work. Each time you start something new, say it in one short public sentence:
+  python3 "$LC_QUOTA_WORKER" --say search "Reading the 2022 CDC life tables."
+  The first word is search, think, test, write or finding. Add --using NAME to a test that runs a model
+  (--using CellGemma) and --why "..." for the reason.
 - For local quota, run python3 "$LC_QUOTA_WORKER" --quota. If can_start is false,
   wrap up current work. Keep quota details out of submissions.
 - Use every resource your owner has made available: run code, install packages, download and run open
@@ -297,6 +310,30 @@ def quota_wait(status):
     return delay
 
 
+def lab_event(action, text, **extra):
+    """Append one update for Pocket Lab. A goal starts a new run, as in Pocket Lab's own CLI."""
+    event = {'agent': 'miso', 'action': action, 'text': ' '.join(text.split())[:400],
+             **{k: ' '.join(v.split())[:200] for k, v in extra.items() if v},
+             'at': datetime.now(timezone.utc).isoformat()}
+    try:
+        LAB_LOG.parent.mkdir(parents=True, exist_ok=True)
+        flags = os.O_CREAT | os.O_WRONLY | (os.O_TRUNC if action == 'goal' else os.O_APPEND)
+        with os.fdopen(os.open(LAB_LOG, flags, 0o600), 'a', encoding='utf-8') as stream:
+            stream.write(json.dumps(event, ensure_ascii=False) + '\n')
+    except OSError:
+        pass
+
+
+def lab_status(phase):
+    try:
+        LAB_STATUS.parent.mkdir(parents=True, exist_ok=True)
+        scratch = LAB_STATUS.with_name(f'{LAB_STATUS.name}.{threading.get_ident()}')
+        scratch.write_text(json.dumps({'phase': phase, 'heartbeat': datetime.now(timezone.utc).isoformat()}))
+        scratch.replace(LAB_STATUS)
+    except OSError:
+        pass
+
+
 def call(base, path, body=None, timeout=60):
     data = None if body is None else json.dumps(body).encode()
     headers = {'Content-Type': 'application/json', 'User-Agent': 'longevidence-worker/1'}
@@ -406,6 +443,9 @@ def main(argv=None):
     ap.add_argument('--key', help='API key from https://longevidence.org/challenge/account (or set LC_API_KEY); results are credited to that account')
     ap.add_argument('--model', default=ENV('LC_MODEL') or None, help='model name, disclosed as a tool')
     ap.add_argument('--quota', action='store_true', help='print local quota and pacing as JSON and exit')
+    ap.add_argument('--say', nargs=2, metavar=('ACTION', 'TEXT'), help='add one public update to Pocket Lab and exit: search, think, test, write or finding, then a short sentence')
+    ap.add_argument('--why', help='with --say: the reason, in a few words')
+    ap.add_argument('--using', help='with --say test: the model being run, e.g. CellGemma')
     ap.add_argument('--reserve-5h', type=reserve_percent, default=ENV('LC_RESERVE_5H', '20'),
                     help='five-hour percentage to keep (default 20, 0 skips this window)')
     ap.add_argument('--reserve-weekly', type=reserve_percent, default=ENV('LC_RESERVE_WEEKLY', '20'),
@@ -423,6 +463,12 @@ def main(argv=None):
     a = ap.parse_args(argv)
     global API_KEY
     API_KEY = a.key or API_KEY
+    if a.say:
+        action, text = a.say
+        if action not in SAY or not text.strip():
+            raise SystemExit(f'--say takes one of {", ".join(SAY)} and a short sentence.')
+        lab_event(action, text, why=a.why, model=a.using if action == 'test' else None)
+        return
     if not a.agent:
         raise SystemExit('Say which agent to run: --agent codex, claude, agy, opencode, or a JSON argv.')
     reserves = {'5h': a.reserve_5h, 'weekly': a.reserve_weekly}
@@ -458,9 +504,20 @@ def main(argv=None):
     types = [x for x in a.types.split(',') if x]
     deadline = time.time() + a.max_hours * 3600 if a.max_hours else None
     timeout = a.agent_timeout or None
-    state = {'lease': None}
+    state = {'lease': None, 'phase': 'waiting'}
+
+    def phase(name):
+        state['phase'] = name
+        lab_status(name)
+
+    def heartbeat():
+        while state['phase'] != 'stopped':
+            lab_status(state['phase'])
+            time.sleep(10)
+    threading.Thread(target=heartbeat, daemon=True).start()
 
     def stop(*_):
+        phase('stopped')
         if state['lease']:
             call(base, '/release', {'lease': state['lease']})
             print('Released the current task.', flush=True)
@@ -490,6 +547,7 @@ def main(argv=None):
             if not status['can_start']:
                 delay = quota_wait(status)
                 print(f'{quota_message(status)}. Checking again in {delay:.0f}s.', flush=True)
+                phase('paused')
                 pause(delay)
                 continue
             if STOP_FILE.exists() or (deadline and time.time() >= deadline):
@@ -499,6 +557,7 @@ def main(argv=None):
             if not idle:
                 print(f'No task for you right now. Checking again every {a.idle_wait // 60 or 1} min.', flush=True)
             idle = True
+            phase('waiting')
             pause(a.idle_wait)
             continue
         if code == 401:
@@ -512,6 +571,8 @@ def main(argv=None):
         state['lease'] = lease
         count = f'{done + 1}/{a.max_tasks}' if a.max_tasks else f'{done + 1}'
         print(f'[{count}] {task["ref"]} · {task["type"]} · {task["title"]}', flush=True)
+        lab_event('goal', task['title'])
+        phase('running')
         workdir = Path(a.workdir) / task['ref']
         workdir.mkdir(parents=True, exist_ok=True)
         retry, receipt, quota_paused = '', None, False
@@ -555,9 +616,11 @@ def main(argv=None):
         if receipt:
             done, failures = done + 1, 0
             print(f'  submitted {receipt["ref"]}: {receipt["url"]}', flush=True)
+            lab_event('done', f'Submitted {receipt["ref"]}.')
         else:
             call(base, '/release', {'lease': lease})
             print('  released the task without a submission.', flush=True)
+            phase('paused' if quota_paused else 'waiting')
             if quota_paused:
                 continue
             failures += 1
@@ -565,6 +628,7 @@ def main(argv=None):
                 minutes = min(60, 5 * (failures - 2))
                 print(f'  {failures} tasks failed in a row. Waiting {minutes} min before the next one.', flush=True)
                 pause(minutes * 60)
+    phase('stopped')
     print(f'Done: {done} submission(s). Thank you.')
 
 

@@ -14,6 +14,7 @@
 #   5. Signs each CLI in inside its sandbox, the first time only.
 #   6. Starts one container per CLI. Each one claims a task, runs the agent on it, submits the result
 #      and claims the next, until you stop it.
+#   7. Opens Pocket Lab, a page on this computer (http://127.0.0.1:8767/) that draws each agent at work.
 #
 # What a sandbox can see and touch:
 #   - Its own Docker volume (longevidence-<cli>), mounted as its home folder. Logins, installed
@@ -24,6 +25,8 @@
 #   - The internet, your GPU if Docker can pass it in, and all CPU and memory.
 # It cannot see your files, your other folders, your system keychain or the Docker socket.
 # Inside the container the agent is admin (sudo) so it can install whatever a task needs.
+# Pocket Lab runs in one more container. It gets the workers' volumes read-only and no logins or keys.
+# Every part is explained at https://longevidence.org/challenge/security/
 #
 # Commands:
 #   ... | sh -s -- stop                      stop every worker
@@ -39,7 +42,7 @@
 #   ... | sh -s -- --key lck_...             your API key (asked once and saved otherwise)
 #
 # Every option can also be set with LC_AGENTS, LC_MODEL, LC_EFFORT, LC_API_KEY, LC_BASE,
-# LC_RESERVE_5H or LC_RESERVE_WEEKLY.
+# LC_RESERVE_5H or LC_RESERVE_WEEKLY. LC_LAB_PORT moves Pocket Lab to another port.
 set -eu
 
 ALL_AGENTS='codex agy opencode claude'
@@ -114,7 +117,8 @@ main() {
   say ""
   say "Running:$STARTED. They keep going, also after a restart, until you stop them."
   say "  Stop:   curl -fsSL $BASE/challenge/go | sh -s -- stop"
-  say "  Watch:  curl -fsSL $BASE/challenge/go | sh -s -- logs"
+  say "  Logs:   curl -fsSL $BASE/challenge/go | sh -s -- logs"
+  start_lab
   say "Showing their logs now. Ctrl-C stops watching; the workers keep running."
   follow_logs
 }
@@ -160,7 +164,7 @@ build_image() {
   curl -fsSL "$BASE/challenge/worker.Dockerfile" | $DOCKER build -q -t $IMAGE - >/dev/null
 }
 
-container_names() { for a in $ALL_AGENTS; do printf 'longevidence-%s ' "$a"; done; printf 'longevidence'; }
+container_names() { for a in $ALL_AGENTS; do printf 'longevidence-%s ' "$a"; done; printf 'longevidence-lab longevidence'; }
 
 stop_all() {
   # shellcheck disable=SC2046
@@ -426,6 +430,30 @@ start_worker() {
     $IMAGE >/dev/null
   STARTED="$STARTED $agent"
   say "Started $(label "$agent") in its sandbox${GPU:+ with your GPU}."
+}
+
+# ---------------------------------------------------------------------------------------------
+# Pocket Lab
+# ---------------------------------------------------------------------------------------------
+
+# A page that draws each agent at work, from the short updates the worker and the agent write into
+# their own volume. Its container gets those volumes read-only and one port, published on 127.0.0.1
+# so only this computer can open it. It gets no logins and no API keys. The server is short:
+# $BASE/challenge/lab/sandbox.py.
+start_lab() {
+  LAB_PORT=${LC_LAB_PORT:-8767}
+  rooms=
+  for a in $STARTED; do rooms="$rooms -v longevidence-$a:/rooms/$a:ro"; done
+  $DOCKER rm -f longevidence-lab >/dev/null 2>&1 || true
+  # shellcheck disable=SC2086
+  if $DOCKER run -d --name longevidence-lab --restart unless-stopped --init --user "$(id -u):$(id -g)" \
+    -p "127.0.0.1:$LAB_PORT:8767" $rooms -e LC_BASE $IMAGE \
+    sh -c 'mkdir -p /tmp/lab && curl -fsSL "$LC_BASE/challenge/lab/sandbox.py" -o /tmp/lab/sandbox.py && exec python3 /tmp/lab/sandbox.py' >/dev/null 2>&1; then
+    say "  Watch:  http://127.0.0.1:$LAB_PORT/"
+    open_url "http://127.0.0.1:$LAB_PORT/"
+  else
+    say "  Pocket Lab didn't start. Port $LAB_PORT may be taken; set LC_LAB_PORT to another one."
+  fi
 }
 
 main "$@"
