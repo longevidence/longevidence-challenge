@@ -450,6 +450,9 @@ start_lab() {
     -p "127.0.0.1:$LAB_PORT:8767" $rooms -e LC_BASE $IMAGE \
     sh -c 'mkdir -p /tmp/lab && curl -fsSL "$LC_BASE/challenge/lab/sandbox.py" -o /tmp/lab/sandbox.py && exec python3 /tmp/lab/sandbox.py' >/dev/null 2>&1; then
     say "  Watch:  http://127.0.0.1:$LAB_PORT/"
+    # The viewer downloads itself first. Open the page once it answers.
+    tries=0
+    until curl -fs -o /dev/null "http://127.0.0.1:$LAB_PORT/feed" || [ "$tries" -ge 30 ]; do tries=$((tries + 1)); sleep 1; done
     open_url "http://127.0.0.1:$LAB_PORT/"
   else
     say "  Pocket Lab didn't start. Port $LAB_PORT may be taken; set LC_LAB_PORT to another one."
