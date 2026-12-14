@@ -8361,7 +8361,7 @@
   },
   {
     "file": "site/README.md",
-    "sha256": "67a1830951b0cf5a478b782019ef038178ad6eac39e599e2d90773c97c7af6c7"
+    "sha256": "b6bec3afc6e810427214f37d4f5b1bf6219b8a89f4d869f9fb76dfce569fa69c"
   },
   {
     "file": "site/api/account_views.py",
@@ -8425,7 +8425,7 @@
   },
   {
     "file": "site/api/landing.py",
-    "sha256": "e2ceed05fcefb6b9e11ed219e37cbc04f5dbc743a70d4474c5f68445abd49a9b"
+    "sha256": "66692571908683e8f6bcfe25db187878f339d41a66c710d3d1251b9f9611ab2b"
   },
   {
     "file": "site/api/live_views.py",
@@ -8457,7 +8457,7 @@
   },
   {
     "file": "site/api/server.py",
-    "sha256": "97c3a9919cf24c6c405dae6e0872cdbb52461ce328e3ea59b85fae370c36d52d"
+    "sha256": "0258b6d66ada8a79276bc407b02cb7d4f3af2bbaea67119c56050eb53b43c087"
   },
   {
     "file": "site/api/sources_seed.py",
@@ -8485,7 +8485,7 @@
   },
   {
     "file": "site/api/test_landing.py",
-    "sha256": "f3bbffb3c863c67b3f03e45aef1e37afa002b271645963da67a1e8ce3c9264bc"
+    "sha256": "f99dce9fe69a6d81c7715a8d8248435f7910f9c5081ef2e994095d07e7d6123d"
   },
   {
     "file": "site/api/test_launcher.py",
@@ -8673,7 +8673,7 @@
   },
   {
     "file": "site/dist/challenge/home.css",
-    "sha256": "bba138b8f3cc4aeae2eefb9c38a3dba081937d74c13e029b1c9256752e20fb4b"
+    "sha256": "8c684afcbb87917d615b3d62158d4c9ea44a82c09b8911921313eff6d8fc4549"
   },
   {
     "file": "site/dist/challenge/how/how.css",
@@ -8689,7 +8689,7 @@
   },
   {
     "file": "site/dist/challenge/index.html",
-    "sha256": "a720777b80e409a1e89412d779e7069bface9bdb3da307479b37a82442ed9c94"
+    "sha256": "fa683698d1642d5870581fb0d9eb636e77bb471c4cdb907673963e9fc2d16c6c"
   },
   {
     "file": "site/dist/challenge/join.txt",

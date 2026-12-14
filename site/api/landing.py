@@ -1,6 +1,7 @@
-"""Page and campaign totals without visitor or account identifiers."""
+"""Page and campaign totals with short-lived anonymous visit IDs."""
 import collections
 import datetime
+import hmac
 import json
 import os
 import queue
@@ -117,23 +118,24 @@ def source_tags(args, headers):
     return tags
 
 
-def document(base, target, headers):
+def document(base, target, headers, ip):
     if not enabled(base, headers):
         return
     dest = headers.get('Sec-Fetch-Dest')
-    if dest != 'document' and (dest or 'text/html' not in headers.get('Accept', '')):
+    if dest != 'document' or headers.get('Sec-Fetch-Mode') != 'navigate':
+        print('analytics.skipped non_navigation', file=sys.stderr)
         return
     if any('prefetch' in headers.get(k, '').lower() or 'prerender' in headers.get(k, '').lower()
            for k in ('Purpose', 'Sec-Purpose', 'X-Purpose')):
         return
-    if re.search(r'bot|spider|crawler|facebookexternalhit|whatsapp|preview|embedly|slurp|curl/|wget/',
+    if re.search(r'headless|lighthouse|phantomjs|bot|spider|crawler|facebookexternalhit|whatsapp|preview|embedly|slurp|curl/|wget/',
                  headers.get('User-Agent', ''), re.I):
         return
     url = urllib.parse.urlsplit(target)
     args = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
     path = page_path(url.path, args)
     if path:
-        capture('$pageview', source_tags(args, headers), path)
+        capture('$pageview', source_tags(args, headers), path, ip, headers)
 
 
 def properties(data):
@@ -154,12 +156,44 @@ def properties(data):
     return props
 
 
-def capture(event, props, path='/challenge/'):
-    # PostHog requires a distinct_id. A fresh value for each event cannot
-    # connect two actions by the same person. Reports use total event counts.
+# Only the keyed digest lives in memory. Never export IP, UA or digest.
+_visits = collections.OrderedDict()
+_key = os.urandom(32)
+_visit_lock = threading.Lock()
+
+
+def visit(ip, headers, now):
+    ua = headers.get('User-Agent', '')
+    key = hmac.digest(_key, f'{ip}\0{ua}'.encode(), 'sha256')
+    with _visit_lock:
+        tick = time.monotonic()
+        while _visits and next(iter(_visits.values()))[0] <= tick:
+            _visits.popitem(last=False)
+        previous = _visits.pop(key, None)
+        if previous and previous[1] == now.date():
+            visitor, session = previous[2:]
+        else:
+            visitor = str(uuid.uuid4())
+            # UUIDv7 for Python versions before 3.14.
+            raw = bytearray(uuid.uuid4().bytes)
+            raw[:6] = int(now.timestamp() * 1000).to_bytes(6, 'big')
+            raw[6] = 0x70 | (raw[6] & 15)
+            session = str(uuid.UUID(bytes=bytes(raw)))
+        if len(_visits) >= 8192:
+            _visits.popitem(last=False)
+        _visits[key] = (tick + 1800, now.date(), visitor, session)
+        return visitor, session
+
+
+def capture(event, props, path='/challenge/', ip=None, headers=None):
     now = datetime.datetime.now(datetime.timezone.utc)
+    if event == '$pageview':
+        visitor, session = visit(ip, headers, now)
+        props = {**props, '$session_id': session, 'lc_collection': 'navigation_v2'}
+    else:
+        visitor = str(uuid.uuid4())
     payload = {
-        'api_key': TOKEN, 'event': event, 'distinct_id': str(uuid.uuid4()),
+        'api_key': TOKEN, 'event': event, 'distinct_id': visitor,
         'timestamp': now.isoformat(),
         'properties': {
             '$process_person_profile': False, '$geoip_disable': True,
@@ -167,15 +201,6 @@ def capture(event, props, path='/challenge/'):
             '$pathname': path, **props,
         },
     }
-    if event == '$pageview':
-        # PostHog Web Analytics counts sessions. One per page load, never
-        # shared with another event or stored on the visitor's device.
-        # Python 3.12 lacks uuid7(). Keep UUIDv4's random bits and RFC variant,
-        # replacing the first 48 bits with the event time and the version with 7.
-        session = bytearray(uuid.uuid4().bytes)
-        session[:6] = int(now.timestamp() * 1000).to_bytes(6, 'big')
-        session[6] = 0x70 | (session[6] & 0x0f)
-        payload['properties']['$session_id'] = str(uuid.UUID(bytes=bytes(session)))
     try:
         pending.put_nowait(payload)
     except queue.Full:

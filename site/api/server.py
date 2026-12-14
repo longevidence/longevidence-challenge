@@ -392,7 +392,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
         if document:
             try:
-                landing.document(BASE, self.path, self.headers)
+                landing.document(BASE, self.path, self.headers, client_ip(self))
             except Exception as exc:
                 print('Pageview failed', type(exc).__name__, file=sys.stderr)
 
@@ -1049,7 +1049,7 @@ class Handler(BaseHTTPRequestHandler):
         if data['event'] == 'commons_view':
             view = props['view']
             path = '/knowledge' if view == 'home' else '/knowledge/' + view
-            landing.capture('$pageview', {}, path)
+            landing.capture('$pageview', {}, path, client_ip(self), self.headers)
         else:
             landing.capture(data['event'], props)
         return self.send(202, {'ok': True})

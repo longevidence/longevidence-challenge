@@ -19,6 +19,9 @@ class Landing(test_accounts.Fixture):
 
     def setUp(self):
         super().setUp()
+        visits = patch.object(landing, '_visits', landing.collections.OrderedDict())
+        visits.start()
+        self.addCleanup(visits.stop)
         self.events = queue.Queue()
         for obj, name, value in [(landing, 'pending', self.events), (landing, 'TOKEN', 'test'),
                                  (server, 'BASE', landing.ORIGINS[0])]:
@@ -39,7 +42,7 @@ class Landing(test_accounts.Fixture):
 
     def page(self, path, headers=None, method='GET'):
         request = urllib.request.Request(self.base + path, method=method, headers={
-            'Accept': 'text/html', 'Sec-Fetch-Dest': 'document', **(headers or {})})
+            'Accept': 'text/html', 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate', **(headers or {})})
         with urllib.request.urlopen(request) as r:
             r.read()
             return r.status, r.headers
@@ -77,23 +80,33 @@ class Landing(test_accounts.Fixture):
         self.assertEqual(self.events.get(timeout=1)['properties']['$pathname'], '/knowledge/roadmap')
         self.assertEqual(self.send('commons_view', choice='secret')[0], 400)
 
-    def test_web_analytics_session_per_pageview(self):
-        for _ in range(2):
-            status, headers = self.page('/challenge/?utm_source=x&$session_id=' + self.visit)
-            self.assertEqual(status, 200)
-            self.assertNotIn('Set-Cookie', headers)
-        views = [self.events.get(timeout=1) for _ in range(2)]
-        sessions = set()
-        for view in views:
-            props = view['properties']
-            self.assertIn('$session_id', props)
-            session = uuid.UUID(props['$session_id'])
-            self.assertEqual(session.version, 7)
-            self.assertNotEqual(str(session), self.visit)
-            stamp = datetime.datetime.fromisoformat(view['timestamp'])
-            self.assertEqual(session.int >> 80, int(stamp.timestamp() * 1000))
-            sessions.add(session)
-        self.assertEqual(len(sessions), 2)
+    def test_visit_spans_documents_and_commons(self):
+        for path in ['/challenge/?$session_id=' + self.visit, '/challenge/how/', '/challenge/']:
+            self.assertNotIn('Set-Cookie', self.page(path)[1])
+        self.send('commons_view', choice='map')
+        views = [self.events.get(timeout=1) for _ in range(4)]
+        self.assertEqual(len({e['distinct_id'] for e in views}), 1)
+        sessions = {e['properties']['$session_id'] for e in views}
+        self.assertEqual(len(sessions), 1)
+        session = uuid.UUID(sessions.pop())
+        self.assertEqual(session.version, 7)
+        self.assertNotEqual(str(session), self.visit)
+        stamp = datetime.datetime.fromisoformat(views[0]['timestamp'])
+        self.assertEqual(session.int >> 80, int(stamp.timestamp() * 1000))
+        self.page('/challenge/', {'User-Agent':'Different browser'})
+        self.assertNotEqual(self.events.get(timeout=1)['distinct_id'], views[0]['distinct_id'])
+
+    def test_visit_expires_after_inactivity(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        with patch('landing.time.monotonic', side_effect=[0, 1700, 3500]):
+            first = landing.visit('127.0.0.1', {}, now)
+            self.assertEqual(first, landing.visit('127.0.0.1', {}, now))
+            self.assertNotEqual(first, landing.visit('127.0.0.1', {}, now))
+
+    def test_html_fetch_without_navigation(self):
+        self.page('/challenge/', {'Sec-Fetch-Dest':'', 'Sec-Fetch-Mode':''})
+        self.page('/challenge/', {'User-Agent':'Mozilla/5.0 HeadlessChrome/124'})
+        self.assertTrue(self.events.empty())
 
     def test_campaign_actions_and_registration(self):
         tags = dict(utm_source='telegram', utm_medium='social', utm_campaign='launch', utm_content='group-a')
