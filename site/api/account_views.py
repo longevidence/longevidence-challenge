@@ -42,19 +42,21 @@ COPY_ICON = ('<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke
 
 
 TERM_TABS = '<div class="tabs" role="tablist" aria-label="Choose how to contribute"><button type="button" role="tab" class="tab" aria-selected="true" data-mode="run">Local sandbox</button><button type="button" role="tab" class="tab" aria-selected="false" data-mode="any">Any agent</button></div>'
-TERM_SCRIPT = '<script src="/challenge/term.js?v=20261215copy" defer></script>'
+TERM_SCRIPT = '<script src="/challenge/term.js?v=20261215note" defer></script>'
 
 
 def public_term_box():
     """The landing page terminal, with prompts built by term.js from the current origin."""
-    return f'''<div class="term" id="contribute">
+    return f'''<div class="term-wrap" id="contribute">
+  <div class="term">
     <div class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>{TERM_TABS}</div>
     <p id="agent-prompt" class="term-text shell" tabindex="0">curl -fsSL https://longevidence.org/challenge/go&nbsp;|&nbsp;sh</p>
     <div class="term-foot">
-      <span class="hint" id="prompt-hint">Run in your terminal. Most secure option, runs in a fully isolated local sandbox. Uses only unused tokens from your subscription as your quota reset approaches.</span>
       <button class="copy" id="copy-prompt" type="button" data-copy><span>Copy</span>{COPY_ICON}</button>
     </div>
-    <p class="copy-status" id="copy-status" role="status" aria-live="polite"></p>
+  </div>
+  <p class="term-note" id="prompt-hint">Run in your terminal. Most secure option, runs in a fully isolated local sandbox. Uses only unused tokens from your subscription as your quota reset approaches.</p>
+  <p class="copy-status" id="copy-status" role="status" aria-live="polite"></p>
   </div>{TERM_SCRIPT}'''
 
 

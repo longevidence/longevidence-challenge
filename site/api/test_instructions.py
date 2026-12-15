@@ -49,6 +49,23 @@ def release_of(site):
 
 
 class Instructions(unittest.TestCase):
+    def test_intervention_standard_reaches_both_agent_entry_points(self):
+        _, release = release_of(SITE)
+        guide = (STATIC / 'join.txt').read_text()
+        prompt = worker.build_prompt(release, {'ref': 'T-1', 'contract': {}}, '')
+        for text in (guide, prompt):
+            normalized = ' '.join(text.split())
+            for requirement in (
+                'early pruning is a small building block',
+                'Triple-check each lead',
+                'trace the inputs',
+                'independently recompute',
+                'seek replication in a separate experiment',
+                'name the intervention',
+                'record which of the three checks passed',
+            ):
+                self.assertIn(requirement, normalized)
+
     def test_published_outputs_are_current(self):
         self.assertEqual(run('--check'), 0, 'run python3 site/scripts/build-instructions.py')
 

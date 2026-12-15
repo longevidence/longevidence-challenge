@@ -4,8 +4,8 @@ const INVITATION = "Read {base}/join.txt and contribute continuously, one task a
 const term = document.querySelector('.term');
 if (term) {
   const promptElement = term.querySelector('#agent-prompt');
-  const hintElement = term.querySelector('#prompt-hint');
-  const statusElement = term.querySelector('#copy-status');
+  const hintElement = document.getElementById('prompt-hint');
+  const statusElement = document.getElementById('copy-status');
   const origin = window.location.origin;
   const agentHint = term.dataset.agentHint || 'Paste into Codex, Antigravity or any other coding agent. It works one task at a time until you stop it, with the permissions you’ve set, in the folder you start it in.';
   const modes = {

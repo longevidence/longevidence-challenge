@@ -56,7 +56,14 @@ docker() {
     buildx) [ -f plugin ] || [ -f ready ] || [ -L "$HOME/.docker/cli-plugins/docker-buildx" ] ;;
   esac
 }
-curl() { echo 'echo install-homebrew; touch "$HOME/brew"'; }
+sudo() {
+  echo "sudo $*"
+  case "$1" in
+    -n) [ -n "$CACHED" ] ;;
+    -v) [ -z "$DENY" ] ;;
+  esac
+}
+curl() { echo 'echo "install-homebrew${NONINTERACTIVE:+-auto}"; touch "$HOME/brew"'; }
 brew() {
   [ -f brew ] || return 1
   if [ "$1" = --prefix ]; then echo "$HOME"; return; fi
@@ -68,13 +75,13 @@ colima() { echo "colima $*"; touch ready; }
 get_key() { :; }
 build_image() { echo building; exit 0; }
 for tool in $TOOLS; do touch "$tool"; done
-main --agents codex
+main --agents codex $FLAG
 """
         with tempfile.TemporaryDirectory() as home:
             (Path(home) / 'answer').write_text(answer + '\n')
             return subprocess.run(['sh', '-s'], input=source + stubs, text=True, cwd=home,
                                   env={'HOME': home, 'PATH': '/usr/bin:/bin', 'APP': '', 'CONTEXT': '',
-                                       'TOOLS': '', 'FAIL': '', **env},
+                                       'TOOLS': '', 'FAIL': '', 'FLAG': '', 'CACHED': '', 'DENY': '', **env},
                                   capture_output=True, timeout=5)
 
     def test_fresh_mac_continues_to_build(self):
@@ -83,6 +90,27 @@ main --agents codex
         self.assertEqual(r.stdout.splitlines(), ['install-homebrew', 'brew install colima docker docker-buildx',
                                                 'colima start --runtime docker', 'building'])
         self.assertIn('administrator password', r.stderr)
+
+    def test_auto_install_flags_handle_fresh_mac_without_confirmation(self):
+        for flag in ['--yes', '-y', '--auto-install']:
+            r = self.setup_mac('n', FLAG=flag)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn('[y/N]', r.stderr)
+            self.assertEqual(r.stdout.splitlines(), ['sudo -n -v', 'sudo -v', 'install-homebrew-auto',
+                                                    'sudo -k', 'brew install colima docker docker-buildx',
+                                                    'colima start --runtime docker', 'building'])
+
+    def test_auto_install_respects_cached_auth_existing_tools_and_failures(self):
+        cached = self.setup_mac('n', FLAG='--yes', CACHED='1')
+        self.assertEqual(cached.returncode, 0, cached.stderr)
+        self.assertNotIn('sudo -k', cached.stdout)
+        existing = self.setup_mac('n', FLAG='--yes', TOOLS='brew docker')
+        self.assertEqual(existing.returncode, 0, existing.stderr)
+        self.assertIn('brew install colima docker-buildx', existing.stdout)
+        self.assertNotIn('sudo', existing.stdout)
+        for r in [self.setup_mac(FLAG='--yes', DENY='1'), self.setup_mac(FLAG='--yes', FAIL='1')]:
+            self.assertNotEqual(r.returncode, 0)
+            self.assertNotIn('building', r.stdout)
 
     def test_existing_brew_and_partial_install(self):
         r = self.setup_mac(TOOLS='brew docker')
@@ -116,6 +144,15 @@ main --agents codex
 
 class LauncherTests(unittest.TestCase):
     def test_terminal_checklist_selects_multiple_clis(self):
+        self.check_terminal_choices([])
+
+    def test_auto_install_keeps_agent_quota_and_mission_prompts(self):
+        self.check_terminal_choices(['--yes'])
+
+    def test_one_tool_recommends_one_agent_and_enter_accepts(self):
+        self.check_terminal_choices([], single=True)
+
+    def check_terminal_choices(self, args, single=False):
         source = (STATIC / 'go').read_text().rsplit('main "$@"', 1)[0]
         with tempfile.TemporaryDirectory() as work:
             script = Path(work) / 'go'
@@ -123,8 +160,8 @@ class LauncherTests(unittest.TestCase):
             pid, master = pty.fork()
             if pid == 0:
                 os.environ.clear()
-                os.environ.update(HOME=work, PATH='/usr/bin:/bin')
-                os.execvp('sh', ['sh', str(script)])
+                os.environ.update(HOME=work, PATH='/usr/bin:/bin', NO_COLOR='1', MENU='mission|cryo||Cryo')
+                os.execvp('sh', ['sh', str(script), *args])
             output = b''
             try:
                 while b'Enter' not in output:
@@ -132,8 +169,9 @@ class LauncherTests(unittest.TestCase):
                     chunk = os.read(master, 8192)
                     self.assertTrue(chunk, output)
                     output += chunk
-                os.write(master, b'123\n')
-                for prompt, answer in [(b'Parallel agents', b'2\n'), (b'Five-hour reserve', b'35\n'), (b'Weekly reserve', b'\n')]:
+                os.write(master, b'1\n' if single else b'123\n')
+                for prompt, answer in [(b'Agents for Codex [1]' if single else b'Agents per tool [1]', b'\n' if single else b'2\n'), (b'Five-hour reserve', b'35\n'),
+                                       (b'Weekly reserve', b'\n'), (b'Choose [1]', b'2\n')]:
                     while prompt not in output:
                         self.assertTrue(select.select([master], [], [], 5)[0], output)
                         chunk = os.read(master, 8192)
@@ -150,11 +188,19 @@ class LauncherTests(unittest.TestCase):
                     output += chunk
                 _, status = os.waitpid(pid, 0)
                 self.assertEqual(os.waitstatus_to_exitcode(status), 0, output)
-                for cli in ['codex', 'agy', 'opencode']:
+                self.assertIn(b'Recommended', output)
+                self.assertIn(b'quota faster', output)
+                if single:
+                    self.assertIn(b'Agents for Codex', output)
+                else:
+                    self.assertIn(b'One per tool, 3 agents in total', output)
+                    self.assertIn(b'Two per tool, 6 agents in total', output)
+                for cli in (['codex'] if single else ['codex', 'agy', 'opencode']):
                     self.assertIn(('RUN:' + cli + ' 35 20').encode(), output)
-                self.assertEqual(output.count(b'COUNT:2'), 3)
+                self.assertEqual(output.count(b'COUNT:1' if single else b'COUNT:2'), 1 if single else 3)
+                self.assertEqual(output.count(b'CHOICE:mission:cryo'), 1 if single else 3)
                 self.assertNotIn(b'RUN:claude', output)
-                self.assertIn(b'[x]', output)
+                self.assertIn('[✓]'.encode(), output)
             finally:
                 os.close(master)
 
@@ -244,6 +290,28 @@ class LauncherTests(unittest.TestCase):
         r = subprocess.run([sys.executable, '-c', menu_py], input=json.dumps(data), text=True, capture_output=True, check=True)
         self.assertEqual(r.stdout.splitlines(), ['mission|cryo||Cryo - Test the premise (needs ram_gb 16)',
                                                  'mission|cryo|9|   Continue from baseline rerun'])
+
+    def test_mission_lookup_reports_worker_hardware(self):
+        source = (STATIC / 'go').read_text().rsplit('main "$@"', 1)[0]
+        script = source + r"""
+DOCKER=mock IMAGE=worker BASE=https://example.org KEY=example MODEL=codex
+caps() { echo web,exec; }
+mock() {
+  case "$*" in
+    *lc-worker*--hardware*) echo '{"cpu_cores":2,"ram_gb":4,"disk_free_gb":9}' ;;
+    *python3*) python3 -c "$MENU_PY" ;;
+  esac
+}
+curl() {
+  case "$*" in
+    *'--data-urlencode hardware={"cpu_cores":2,"ram_gb":4,"disk_free_gb":9}'*)
+      echo '{"choices":[{"slug":"cryo","title":"Cryo","compatible":true}]}' ;;
+  esac
+}
+fetch_missions
+"""
+        output = subprocess.run(['sh', '-c', script], text=True, capture_output=True, check=True)
+        self.assertEqual(output.stdout.strip(), 'mission|cryo||Cryo')
 
     def test_container_runs_the_release_worker_by_digest(self):
         docker = (STATIC / 'worker.Dockerfile').read_text()

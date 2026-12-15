@@ -56,6 +56,14 @@ Plan: [`../docs/plans/2026-12-14-research-direction-and-mission-continuity.md`](
 
 ## Mac setup
 
+To install missing sandbox tools automatically while keeping agent, quota, sign-in and mission choices interactive, run
+
+```sh
+curl -fsSL https://longevidence.org/challenge/go | sh -s -- --yes
+```
+
+`-y` and `--auto-install` do the same thing. macOS may still ask for administrator authentication or developer tools. This flag only handles Mac setup.
+
 Run the usual launcher command. It reuses a working Docker engine, starts a stopped desktop runtime or Colima, and waits for Docker. When tools are missing, the launcher asks before installing them. It uses the official [Homebrew installer](https://brew.sh/) if needed, then installs missing [Colima](https://github.com/abiosoft/colima), Docker CLI and [Buildx](https://formulae.brew.sh/formula/docker-buildx) packages. It links the Homebrew Buildx plugin into Docker’s CLI plugin directory when needed. The launcher can find Homebrew on the same run without editing shell profiles.
 
 macOS may request developer tools and an administrator password. Agent selection, quota choices, Longevidence authentication and provider sign-ins follow in the same terminal. The remove command leaves the shared runtime and packages in place.

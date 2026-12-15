@@ -50,7 +50,8 @@ h2[data-draw]::after{content:"";display:block;width:132px;height:14px;margin:14p
 .lead{margin-top:24px;max-width:31em;font-size:clamp(18px,1.7vw,21px);line-height:1.5;color:var(--ink-2)}
 
 /* terminal: the only dark element */
-.term{position:relative;width:100%;max-width:var(--col);margin-top:40px;text-align:left;background:var(--ink);color:#e9e8e1;border-radius:16px;box-shadow:0 30px 60px -30px rgba(20,20,20,.55)}
+.term-wrap{width:100%;max-width:var(--col);margin-top:40px;text-align:left}
+.term{position:relative;width:100%;text-align:left;background:var(--ink);color:#e9e8e1;border-radius:16px;box-shadow:0 30px 60px -30px rgba(20,20,20,.55)}
 .term::before{content:"";position:absolute;inset:-28px max(-36px,-4vw,calc(50% - 50vw));z-index:-1;border-radius:40px;background:radial-gradient(60% 60% at 70% 40%,rgba(98,229,138,.32),transparent 70%),radial-gradient(50% 50% at 20% 80%,rgba(98,229,138,.18),transparent 70%);filter:blur(6px)}
 .term-bar{display:flex;align-items:center;gap:12px;padding:11px 14px;border-bottom:1px solid rgba(255,255,255,.09)}
 .dots{display:flex;gap:6px}.dots i{width:9px;height:9px;border-radius:50%;background:#3a3a37}
@@ -64,14 +65,14 @@ h2[data-draw]::after{content:"";display:block;width:132px;height:14px;margin:14p
 .term-text:focus{outline:none;background:rgba(255,255,255,.04)}
 .term-text.just-copied::after{content:attr(data-copied);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:0 16px;text-align:center;background:var(--ink);color:var(--signal);font:600 15px/1.4 var(--sans);animation:copied-in .2s var(--ease)}
 @keyframes copied-in{from{opacity:0}to{opacity:1}}
-.term-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 12px 12px 20px}
-.hint{font-size:12.5px;color:#8d8c86}
+.term-foot{display:flex;align-items:center;justify-content:flex-end;gap:16px;padding:0 12px 12px 20px}
+.term-note{margin-top:14px;padding:0 4px;font-size:12.5px;line-height:1.5;color:var(--ink-2)}
 .copy{flex:none;display:inline-flex;align-items:center;gap:9px;border:0;border-radius:99px;padding:12px 18px;background:var(--signal);color:var(--ink);font-weight:600;font-size:14.5px;transition:transform .2s var(--ease),background .2s}
 .copy:hover{transform:translateY(-1px);background:#7bf0a0}
 .copy:active{transform:translateY(1px)}
 .copy.copied{background:var(--paper)}
-.copy-status{padding:0 20px;font-size:13px;color:var(--signal)}
-.copy-status:not(:empty){padding:0 20px 16px}
+.copy-status{padding:0 4px;font-size:13px;color:var(--ink-2)}
+.copy-status:not(:empty){padding-top:6px}
 .hero-actions{margin-top:32px;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:12px}
 .hero-actions .ghost{margin-top:0}
 .cta{display:inline-flex;align-items:center;padding:14px 26px;box-shadow:0 10px 24px -12px rgba(31,138,69,.6);border:1.5px solid var(--signal);border-radius:99px;background:var(--signal);color:var(--ink);text-decoration:none;font-weight:700;font-size:15px;transition:transform .2s var(--ease),background .2s}
@@ -292,7 +293,7 @@ main>.closer{margin-bottom:clamp(40px,6vw,72px);padding:clamp(40px,6vw,72px) cla
   .hero h1 .line{display:inline}
   .hero .lead{grid-column:1;margin-top:20px;max-width:30em;font-size:18px}
   .hero .hero-actions{grid-column:1;justify-content:flex-start;align-self:start;margin-top:28px}
-  .hero .term{grid-column:2;grid-row:1/4;align-self:center;margin-top:0}
+  .hero .term-wrap{grid-column:2;grid-row:1/4;align-self:center;margin-top:0}
 }
 
 @media(max-width:380px){.term-bar .dots{display:none}.term-bar{padding-inline:8px}.tabs{gap:0}.tab{padding-inline:8px}}

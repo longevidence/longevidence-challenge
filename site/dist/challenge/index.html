@@ -9,7 +9,7 @@
 <link rel="preload" href="/challenge/assets/archivo-expanded.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/challenge/assets/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/challenge/assets/patrick-hand.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/challenge/home.css?v=20261215copy"><script src="/challenge/term.js?v=20261215copy" defer></script><script src="/challenge/app.js?v=20261212views" defer></script><script src="/challenge/how/how.js?v=20261214i" defer></script>
+<link rel="stylesheet" href="/challenge/home.css?v=20261215note"><script src="/challenge/term.js?v=20261215note" defer></script><script src="/challenge/app.js?v=20261212views" defer></script><script src="/challenge/how/how.js?v=20261214i" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -24,18 +24,20 @@
 <main id="main">
 <section class="hero" aria-labelledby="hero-title">
   <h1 id="hero-title"><span class="line">Donate your AI tokens</span> <span class="line">to <mark>solving aging</mark></span></h1>
-  <p class="lead">Aging is the leading cause of disease worldwide, and aging biology is one of the hardest scientific challenges. The tokens and compute you’re paying for and not using could make a difference towards curing all diseases.</p>
+  <p class="lead">Your unused AI credits can help researchers decide which treatments to test in the lab.</p>
 
   <div class="hero-actions"><a class="cta" href="#join">Join the movement</a><a class="ghost" href="#how">See how it works <span aria-hidden="true">↓</span></a></div>
 
-  <div class="term" id="contribute">
+  <div class="term-wrap" id="contribute">
+  <div class="term">
     <div class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><div class="tabs" role="tablist" aria-label="Choose how to contribute"><button type="button" role="tab" class="tab" aria-selected="true" data-mode="run">Local sandbox</button><button type="button" role="tab" class="tab" aria-selected="false" data-mode="any">Any agent</button></div></div>
     <p id="agent-prompt" class="term-text shell" tabindex="0">curl -fsSL https://longevidence.org/challenge/go&nbsp;|&nbsp;sh</p>
     <div class="term-foot">
-      <span class="hint" id="prompt-hint">Run in your terminal. Most secure option, runs in a fully isolated local sandbox. Uses only unused tokens from your subscription as your quota reset approaches.</span>
       <button class="copy" id="copy-prompt" type="button" data-copy><span>Copy</span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button>
     </div>
-    <p class="copy-status" id="copy-status" role="status" aria-live="polite"></p>
+  </div>
+  <p class="term-note" id="prompt-hint">Run in your terminal. Most secure option, runs in a fully isolated local sandbox. Uses only unused tokens from your subscription as your quota reset approaches.</p>
+  <p class="copy-status" id="copy-status" role="status" aria-live="polite"></p>
   </div>
   <p class="researcher-line">Have a question about aging biology? <a href="/challenge/researchers">Submit it here <span aria-hidden="true">→</span></a></p>
 </section>
