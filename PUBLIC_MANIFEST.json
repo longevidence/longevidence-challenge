@@ -8748,6 +8748,14 @@
     "sha256": "098b7a39707c9d6cbf614c8a884e96b70d201be6adadf2d9660ebf51805f757a"
   },
   {
+    "file": "site/dist/challenge/director/install.sh",
+    "sha256": "68c3979acb04ff55d80eb71b338f12da051d680d424f753f181d1230158799a7"
+  },
+  {
+    "file": "site/dist/challenge/director/scripts/director.py",
+    "sha256": "9f98263527092d481d1e226ca64a1d6895d9c5c822f06816c41fdcdc5765b4b9"
+  },
+  {
     "file": "site/dist/challenge/go",
     "sha256": "b2b8029694044f0ac77f8f5e8dfaaee8c6c552765ed88dfbe52101629e697250"
   },
