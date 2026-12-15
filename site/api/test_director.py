@@ -1,0 +1,409 @@
+"""Director API and people over real HTTP: roles (admin, steward in and out of scope, researcher, contributor, research
+API keys, anonymous), revoked and demoted sign-ins, forged ids, stale previews, idempotent apply, undo, the desk using the
+same command service, the Activity log and per-person history, the old admins table folding into accounts, and the GitHub
+device flow against a fake GitHub."""
+import json
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import accounts
+import director_auth
+import engine
+import server
+
+HERE = Path(__file__).resolve().parent
+
+
+class FakeGitHub(BaseHTTPRequestHandler):
+    users = {'tok-founder': {'id': 1222380, 'login': 'danduma'}, 'tok-sci': {'id': 777, 'login': 'cryo-sci'}}
+    approved = {}          # device_code -> token
+    slow = set()
+
+    def log_message(self, *a):
+        pass
+
+    def reply(self, obj):
+        data = json.dumps(obj).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        form = {k: v[0] for k, v in urllib.parse.parse_qs(self.rfile.read(int(self.headers['Content-Length'])).decode()).items()}
+        if form.get('client_id') != 'cid':
+            return self.reply({'error': 'incorrect_client_credentials'})
+        if self.path == '/login/device/code':
+            FakeGitHub.n = getattr(FakeGitHub, 'n', 0) + 1
+            return self.reply({'device_code': f'dev-{FakeGitHub.n}', 'user_code': f'ABCD-{FakeGitHub.n:04d}', 'verification_uri': 'https://github.com/login/device',
+                               'interval': 1, 'expires_in': 900})
+        assert self.path == '/login/oauth/access_token' and form['grant_type'] == director_auth.GRANT
+        code = form['device_code']
+        if code in self.slow:
+            self.slow.discard(code)
+            return self.reply({'error': 'slow_down'})
+        if code in self.approved:
+            tok = self.approved.pop(code)
+            return self.reply({'access_token': tok} if tok else {'error': 'access_denied'})
+        self.reply({'error': 'authorization_pending'})
+
+    def do_GET(self):
+        self.reply(self.users[self.headers['Authorization'].removeprefix('Bearer ')])
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+MISSION = dict(slug='cpa-sim-value', program_id='mp-02-frontier', title='Does simulation beat the mixture model?',
+               objective='Find out whether molecular simulation adds predictive value over the published cryoprotectant mixture model.',
+               priority='P1', milestones=[dict(key='audit', title='Audit the workbook')])
+RUBISCO = dict(slug='rubisco-kinetics', program_id='mp-04-frontier', title='Rubisco kinetics atlas',
+               objective='Collect measured Rubisco kinetics with assay conditions.', priority='P2')
+
+
+class Director(unittest.TestCase):
+    def setUp(self):
+        server.ratelimit.buckets = server.ratelimit.Buckets()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        server.DB_PATH = str(Path(self.tmp.name) / 'director.db')
+        server.TASKS_DIR = HERE.parent / 'dist/challenge/tasks'
+        server.init_db()
+        self.gh = ThreadingHTTPServer(('127.0.0.1', 0), FakeGitHub)
+        threading.Thread(target=self.gh.serve_forever, daemon=True).start()
+        gh = f'http://127.0.0.1:{self.gh.server_port}'
+        for k, v in dict(GITHUB_CLIENT_ID='cid', GITHUB_CLIENT_SECRET='shh', GITHUB_OAUTH=gh, GITHUB_API=gh).items():
+            self.addCleanup(setattr, accounts, k, getattr(accounts, k))
+            setattr(accounts, k, v)
+        self.http = ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        self.base = f'http://127.0.0.1:{self.http.server_port}'
+        server.BASE = self.base
+        self.addCleanup(self.stop)
+        self.ids = {}
+        self.cred = {}
+        for handle, role, areas in (('founder', 'admin', []), ('cryo', 'steward', ['mp-02']), ('rubi', 'steward', ['mp-04']),
+                                    ('rita', 'researcher', []), ('carl', 'contributor', [])):
+            with server.db() as c:
+                aid = c.execute('INSERT INTO accounts(handle,github_login,role,seeder,created_at) VALUES(?,?,?,?,?)',
+                                (handle, handle, role, int(role != 'contributor'), engine.now())).lastrowid
+                for pb in areas:
+                    c.execute('INSERT INTO account_areas(account_id,problem_id,created_at) VALUES(?,?,?)', (aid, pb, engine.now()))
+                self.ids[handle] = aid
+                self.cred[handle] = director_auth.issue(c, aid, 'test')
+        self.cpa = self.apply('founder', [dict(op='create_mission', mission=MISSION)], 'Start the flagship question.')['changes'][0]
+        self.rub = self.apply('founder', [dict(op='create_mission', mission=RUBISCO)], 'Rubisco kinetics.')['changes'][0]
+
+    def stop(self):
+        for s in (self.http, self.gh):
+            s.shutdown()
+            s.server_close()
+
+    # ---- helpers ----
+    def req(self, path, data=None, form=None, cookie=None, auth=None, method=None):
+        headers = {'X-Forwarded-For': '10.3.0.1'}
+        raw = None
+        if data is not None:
+            raw, headers['Content-Type'] = json.dumps(data).encode(), 'application/json'
+        if form is not None:
+            raw, headers['Content-Type'] = urllib.parse.urlencode(form, doseq=True).encode(), 'application/x-www-form-urlencoded'
+        if cookie:
+            headers['Cookie'] = cookie
+        if auth:
+            headers['Authorization'] = 'Bearer ' + auth
+        try:
+            with urllib.request.build_opener(NoRedirect).open(urllib.request.Request(self.base + path, data=raw, headers=headers, method=method)) as r:
+                body = r.read().decode()
+                return r.status, (json.loads(body) if 'json' in r.headers.get('Content-Type', '') else body), r.headers
+        except urllib.error.HTTPError as e:
+            with e:
+                body = e.read().decode()
+                return e.code, (json.loads(body) if 'json' in e.headers.get('Content-Type', '') else body), e.headers
+
+    def api(self, who, path, data=None):
+        code, body, _ = self.req('/challenge/admin/api/' + path, data, auth=self.cred.get(who, who))
+        return code, body
+
+    def apply(self, who, ops, reason='Testing the director.', key=None, base=None, expect=200):
+        self.n = getattr(self, 'n', 0) + 1
+        code, body = self.api(who, 'apply', dict(operations=ops, reason=reason, idempotency_key=key or f'key-{self.n:06d}', base_revisions=base or {}))
+        self.assertEqual(code, expect, body)
+        return body
+
+    def mission(self, slug):
+        with server.db() as c:
+            return dict(c.execute('SELECT * FROM missions WHERE slug=?', (slug,)).fetchone())
+
+    def session(self, who):
+        with server.db() as c:
+            return 'lc_user=' + accounts.new_session(c, self.ids[who])
+
+    def desk(self, who, form, page='/challenge/admin'):
+        cookie = self.session(who)
+        html = self.req(page, cookie=cookie)[1]
+        csrf = html.split('name="csrf" value="')[1].split('"')[0]
+        return self.req('/challenge/admin/action', form=dict(form, csrf=csrf), cookie=cookie)
+
+    def audit(self, **where):
+        with server.db() as c:
+            q = ' AND '.join(f'{k}=?' for k in where) or '1'
+            return [dict(r) for r in c.execute(f'SELECT * FROM audit_events WHERE {q} ORDER BY id', tuple(where.values()))]
+
+    # ---- tests ----
+    def test_roles_and_scopes(self):
+        self.assertEqual(self.req('/challenge/admin/api/portfolio')[0], 401)                     # anonymous
+        with server.db() as c:
+            key = accounts.new_key(c, self.ids['cryo'])
+        code, body = self.api(key, 'portfolio')                                                  # research API keys never steer
+        self.assertEqual(code, 403)
+        self.assertIn('can’t steer', body['error'])
+        for who in ('rita', 'carl'):
+            self.assertEqual(self.api(who, 'portfolio')[0], 403)
+            self.apply(who, [dict(op='set_priority', mission='cpa-sim-value', priority='P0')], expect=403)
+        code, port = self.api('cryo', 'portfolio')
+        self.assertEqual(code, 200)
+        self.assertEqual(port['who'], dict(handle='cryo', role='steward', areas=['mp-02']))
+        self.assertIsNone(self.api('founder', 'portfolio')[1]['who']['areas'])
+        # steward inside their area: steer, pause, resume, checks, decisions
+        r = self.apply('cryo', [dict(op='set_priority', mission='cpa-sim-value', priority='P0'),
+                                dict(op='steer', mission='cpa-sim-value', changes=dict(brief='Audit first, then compare.')),
+                                dict(op='pause', mission='cpa-sim-value'), dict(op='resume', mission='cpa-sim-value'),
+                                dict(op='schedule_check', mission='cpa-sim-value', type='audit', title='Reproduce the held-out R2 of 0.928',
+                                     instructions='Recompute the held-out R2 from the published workbook and say exactly which rows were used.'),
+                                dict(op='record_decision', mission='cpa-sim-value', decision='Simulation waits for the baseline audit.',
+                                     next_decision='Is the baseline reproducible?'),
+                                dict(op='set_program_weight', program='mp-02-frontier', weight=1.5)])
+        m = self.mission('cpa-sim-value')
+        self.assertEqual((m['priority'], m['status'], m['next_decision'], m['revision']), ('P0', 'active', 'Is the baseline reproducible?', 6))
+        task = r['changes'][4]['entity'][1]
+        with server.db() as c:
+            self.assertEqual(c.execute('SELECT mission_id FROM work_tasks WHERE id=?', (task,)).fetchone()[0], m['id'])
+        # steward outside their area, and admin-only operations
+        self.apply('cryo', [dict(op='set_priority', mission='rubisco-kinetics', priority='P0')], expect=403)
+        self.apply('rubi', [dict(op='pause', mission='cpa-sim-value')], expect=403)
+        self.apply('cryo', [dict(op='set_program_weight', program='mp-04-frontier', weight=0)], expect=403)
+        self.apply('cryo', [dict(op='set_problem_weight', problem='mp-02', weight=5)], expect=403)
+        self.apply('cryo', [dict(op='create_area', id='enabling', title='Enabling biotechnology')], expect=403)
+        self.assertEqual(self.api('cryo', 'missions/rubisco-kinetics')[0], 403)
+        self.assertEqual(self.api('cryo', 'missions/cpa-sim-value')[0], 200)
+        self.assertEqual(self.mission('rubisco-kinetics')['priority'], 'P2')
+        # stewards only see events in their areas
+        events = self.api('cryo', 'events?after=0')[1]['events']
+        self.assertTrue(events)
+        self.assertTrue(all(e['scope'] in ('mp-02', None) for e in events))
+        self.assertFalse([e for e in events if e['entity_type'] == 'mission' and e['entity_id'] == str(self.rub['entity'][1])])
+
+    def test_steward_cannot_move_agent_time_between_areas(self):
+        self.apply('cryo', [dict(op='set_share', mission='cpa-sim-value', target_share=0.2)], expect=403)
+        self.apply('cryo', [dict(op='steer', mission='cpa-sim-value', changes=dict(target_share=0.2))], expect=403)
+        self.apply('cryo', [dict(op='steer', mission='cpa-sim-value', changes=dict(protected=[dict(what='ITP', kind='program', id='mp-02-frontier', min_share=0.1)]))], expect=403)
+        self.apply('cryo', [dict(op='create_mission', mission=dict(MISSION, slug='cpa-two', target_share=0.3))], expect=403)
+        # protecting a commitment without a share is the steward's call
+        self.apply('cryo', [dict(op='steer', mission='cpa-sim-value', changes=dict(protected=[dict(what='ITP', kind='program', id='mp-02-frontier')]))])
+        self.apply('founder', [dict(op='set_share', mission='cpa-sim-value', target_share=0.2)])
+        self.assertEqual(self.mission('cpa-sim-value')['target_share'], 0.2)
+        with server.db() as c:
+            refused = c.execute("SELECT COUNT(*) FROM rejected_actions WHERE actor='cryo'").fetchone()[0]
+        self.assertEqual(refused, 4)
+
+    def test_forged_and_unknown_ids(self):
+        self.apply('cryo', [dict(op='schedule_check', mission='cpa-sim-value', program='mp-04-frontier', type='audit', title='A check in the wrong place',
+                                 instructions='This check names a mission in one area and a program in another one, which must fail.')], expect=400)
+        self.apply('founder', [dict(op='steer', mission='99999', changes=dict(priority='P0'))], expect=404)
+        self.apply('founder', [dict(op='set_program_weight', program='no-such-program', weight=1)], expect=404)
+        self.apply('founder', [dict(op='nuke_everything')], expect=400)
+        self.apply('founder', [dict(op='steer', mission='cpa-sim-value', changes=dict(program_id='mp-04-frontier'))], expect=400)
+        self.apply('cryo', [dict(op='set_priority', mission='cpa-sim-value', priority='P0')], base={'rubisco-kinetics': 1}, expect=403)
+        self.apply('cryo', [dict(op='request_review', submission=424242)], expect=404)
+        self.apply('cryo', [dict(op='set_question_status', question=424242, status='pinned', note='Pin the main question.')], expect=404)
+        # a failed batch leaves nothing behind
+        before = self.mission('cpa-sim-value')
+        self.apply('cryo', [dict(op='set_priority', mission='cpa-sim-value', priority='P0'), dict(op='set_priority', mission='rubisco-kinetics', priority='P0')], expect=403)
+        self.assertEqual(self.mission('cpa-sim-value'), before)
+
+    def test_preview_writes_nothing_and_stale_bases_return_the_diff(self):
+        events = len(self.audit())
+        code, prev = self.api('cryo', 'preview', dict(operations=[dict(op='set_priority', mission='cpa-sim-value', priority='P0')], base_revisions={'cpa-sim-value': 1}))
+        self.assertEqual(code, 200, prev)
+        self.assertTrue(prev['preview'])
+        self.assertEqual(prev['changes'][0]['after'], {'priority': 'P0'})
+        for k in ('before', 'after', 'displaced', 'protected', 'unmet', 'displaced_without_protection'):
+            self.assertIn(k, prev)
+        self.assertEqual(self.mission('cpa-sim-value')['priority'], 'P1')
+        self.assertEqual(len(self.audit()), events)
+        self.apply('founder', [dict(op='set_priority', mission='cpa-sim-value', priority='P2')], base={'cpa-sim-value': 1})
+        code, body = self.api('cryo', 'preview', dict(operations=[dict(op='set_priority', mission='cpa-sim-value', priority='P0')], base_revisions={'cpa-sim-value': 1}))
+        self.assertEqual(code, 409)
+        self.assertEqual(body['current_revision'], 2)
+        self.assertEqual(body['diff']['priority'], ['P1', 'P2'])
+        self.apply('cryo', [dict(op='set_priority', mission='cpa-sim-value', priority='P0')], base={'cpa-sim-value': 1}, expect=409)
+        self.apply('cryo', [dict(op='set_priority', mission='cpa-sim-value', priority='P0')], base={'cpa-sim-value': 2})
+
+    def test_idempotency_and_undo(self):
+        ops = [dict(op='set_priority', mission='cpa-sim-value', priority='P0')]
+        first = self.apply('cryo', ops, key='protect-itp-0001')
+        again = self.apply('cryo', ops, key='protect-itp-0001')
+        self.assertTrue(again['replayed'])
+        self.assertEqual(again['receipt_id'], first['receipt_id'])
+        self.assertEqual(self.mission('cpa-sim-value')['revision'], 2)
+        self.apply('cryo', [dict(op='set_priority', mission='cpa-sim-value', priority='P2')], key='protect-itp-0001', expect=409)
+        self.assertTrue(first['events'])
+        self.assertIn('/challenge/admin/activity?request=receipt-', first['links']['activity'])
+        undo = self.apply('cryo', [first['undo']], 'That was premature.')
+        m = self.mission('cpa-sim-value')
+        self.assertEqual((m['priority'], m['revision']), ('P1', 3))
+        self.apply('cryo', [first['undo']], expect=409)                        # already undone
+        self.assertIn('undid receipt', undo['changes'][0]['summary'])
+
+    def test_revoked_and_demoted_holders_lose_access_at_once(self):
+        self.apply('cryo', [dict(op='set_priority', mission='cpa-sim-value', priority='P0')], key='demote-test-01')
+        # demote mid-session: the same credential is refused, and so is a replay of an earlier request
+        self.assertEqual(self.desk('founder', dict(do='set_role', handle='cryo', role='contributor', reason='Stepping back.'))[0], 303)
+        self.apply('cryo', [dict(op='set_priority', mission='cpa-sim-value', priority='P1')], expect=403)
+        self.apply('cryo', [dict(op='set_priority', mission='cpa-sim-value', priority='P0')], key='demote-test-01', expect=403)
+        self.assertEqual(self.api('cryo', 'portfolio')[0], 403)
+        self.desk('founder', dict(do='set_role', handle='cryo', role='steward'))
+        self.assertEqual(self.api('cryo', 'portfolio')[0], 200)
+        # an admin revokes the sign-in from the People page
+        with server.db() as c:
+            cred_id = c.execute('SELECT id FROM director_credentials WHERE account_id=?', (self.ids['cryo'],)).fetchone()[0]
+        code, page, _ = self.req(f'/challenge/admin/people/{self.ids["cryo"]}', cookie=self.session('founder'))
+        self.assertIn('Research director sign-ins', page)
+        self.assertEqual(self.desk('founder', dict(do='revoke_director', credential=cred_id, reason='Lost laptop.'), f'/challenge/admin/people/{self.ids["cryo"]}')[0], 303)
+        code, body = self.api('cryo', 'portfolio')
+        self.assertEqual(code, 401)
+        self.assertIn('revoked', body['error'])
+        # stewards can't revoke other people's sign-ins; holders sign out themselves
+        self.assertEqual(self.desk('rubi', dict(do='revoke_director', credential=cred_id))[0], 403)
+        self.assertEqual(self.api('rubi', 'logout', {})[0], 200)
+        self.assertEqual(self.api('rubi', 'portfolio')[0], 401)
+
+    def test_desk_uses_the_same_command_service(self):
+        code, _, h = self.desk('cryo', {'do': 'command', 'op': 'pause', 'mission': 'cpa-sim-value', 'reason': 'Waiting for the audit.'})
+        self.assertEqual(code, 303, h)
+        self.assertEqual(self.mission('cpa-sim-value')['status'], 'paused')
+        code, _, _ = self.desk('cryo', {'do': 'command', 'op': 'steer', 'mission': 'cpa-sim-value', 'changes.brief': 'Audit, then compare.'})
+        self.assertEqual(self.mission('cpa-sim-value')['brief'], 'Audit, then compare.')
+        self.assertEqual(self.desk('cryo', {'do': 'command', 'op': 'pause', 'mission': 'rubisco-kinetics'})[0], 403)
+        self.assertEqual(self.desk('cryo', {'do': 'set_program_weight', 'program': 'mp-02-frontier', 'weight': '2'})[0], 303)
+        paused = self.audit(type='mission.paused')
+        self.assertEqual((paused[0]['channel'], paused[0]['actor'], paused[0]['reason']), ('web', 'cryo', 'Waiting for the audit.'))
+        self.assertEqual(self.audit(type='program.weight')[0]['channel'], 'web')
+        with server.db() as c:
+            self.assertEqual(c.execute("SELECT channel FROM rejected_actions WHERE actor='cryo'").fetchone()[0], 'web')
+
+    def test_every_step_shows_in_the_activity_log_and_history(self):
+        self.apply('cryo', [dict(op='set_priority', mission='cpa-sim-value', priority='P0')], 'Make it the flagship.')
+        self.apply('cryo', [dict(op='set_priority', mission='rubisco-kinetics', priority='P0')], expect=403)
+        self.desk('founder', dict(do='set_role', handle='rita', role='steward', reason='Runs the Rubisco work.'))
+        self.desk('founder', dict(do='set_areas', account=self.ids['rita'], area=['mp-04'], reason='Rubisco.'))
+        self.assertEqual(self.api('rita', 'missions/rubisco-kinetics')[0], 200)
+        with server.db() as c:
+            cred = c.execute('SELECT id FROM director_credentials WHERE account_id=?', (self.ids['carl'],)).fetchone()[0]
+        self.desk('founder', dict(do='revoke_director', credential=cred, reason='Not needed.'))
+        types = {e['type'] for e in self.audit()}
+        self.assertTrue({'mission.created', 'mission.steered', 'account.role', 'account.areas', 'director.signin', 'director.revoked'} <= types)
+        steer = self.audit(type='mission.steered')[0]
+        self.assertEqual((steer['channel'], steer['actor_account_id'], steer['reason'], steer['scope']), ('skill', self.ids['cryo'], 'Make it the flagship.', 'mp-02'))
+        self.assertEqual(json.loads(steer['before_json']), {'priority': 'P1'})
+        admin = self.session('founder')
+        code, page, _ = self.req('/challenge/admin/activity', cookie=admin)
+        self.assertEqual(code, 200)
+        for text in ('Activity log', 'mission.steered', 'account.areas', 'director.revoked', 'Make it the flagship.', 'Refused', 'outside your areas'):
+            self.assertIn(text, page)
+        page = self.req('/challenge/admin/activity?person=cryo', cookie=admin)[1]
+        self.assertIn('mission.steered', page)
+        self.assertNotIn('account.areas', page)
+        page = self.req('/challenge/admin/activity?area=mp-04&type=mission.', cookie=admin)[1]
+        self.assertIn('mission.created', page)
+        self.assertNotIn('Make it the flagship.', page)
+        page = self.req(f'/challenge/admin/people/{self.ids["rita"]}', cookie=admin)[1]
+        for text in ('account.role', 'account.areas', 'Runs the Rubisco work.', 'mp-04'):
+            self.assertIn(text, page)
+        page = self.req('/challenge/admin/people?q=ri', cookie=admin)[1]
+        self.assertIn('rita', page)
+        self.assertNotIn('>founder<', page)
+        self.assertEqual(self.req('/challenge/admin/activity', cookie=self.session('cryo'))[0], 403)
+        self.assertIn('sign-in', self.req('/challenge/admin/people', cookie=self.session('carl'))[1])
+        self.assertNotIn(self.cred['cryo'], json.dumps(self.audit()))
+
+    def test_old_admins_table_folds_into_accounts(self):
+        with server.db() as c:
+            c.execute('CREATE TABLE IF NOT EXISTS admins(handle TEXT PRIMARY KEY, role TEXT NOT NULL, scopes_json TEXT NOT NULL DEFAULT \'[]\', token_hash TEXT UNIQUE NOT NULL, created_by TEXT, created_at TEXT NOT NULL, disabled INTEGER NOT NULL DEFAULT 0)')
+            for h, role, scopes in (('rita', 'steward', ['mp-04']), ('carl', 'owner', ['*']), ('ghost', 'steward', ['mp-01'])):
+                c.execute('INSERT INTO admins VALUES(?,?,?,?,?,?,0)', (h, role, json.dumps(scopes), 'hash-' + h, 'cli', engine.now()))
+            accounts.migrate(c)
+            roles = dict(c.execute("SELECT handle, role FROM accounts WHERE handle IN ('rita','carl')").fetchall())
+            self.assertEqual(roles, {'rita': 'steward', 'carl': 'admin'})
+            self.assertEqual(accounts.areas(c, self.ids['rita']), ['mp-04'])
+            self.assertEqual([r['handle'] for r in accounts.legacy_admins(c)], ['ghost'])
+            accounts.migrate(c)   # repeat startup changes nothing
+            self.assertEqual(accounts.areas(c, self.ids['rita']), ['mp-04'])
+        self.assertIn('ghost', self.req('/challenge/admin/people', cookie=self.session('founder'))[1])
+        self.assertEqual(self.api('rita', 'missions/rubisco-kinetics')[0], 200)
+
+    def test_device_flow_signs_in_against_github(self):
+        code, start, _ = self.req('/challenge/auth/device/start', dict(label='laptop · Claude Code'))
+        self.assertEqual(code, 200, start)
+        self.assertTrue(start['user_code'].startswith('ABCD-'))
+        self.assertEqual(start['verification_uri'], 'https://github.com/login/device')
+        self.assertNotIn('dev-', json.dumps(start))                           # GitHub's device code stays on the server
+        poll = lambda: self.req('/challenge/auth/device/poll', dict(device_id=start['device_id']))
+        self.assertEqual(poll()[:2], (202, dict(status='pending', interval=1)))
+        dev = f'dev-{FakeGitHub.n}'
+        FakeGitHub.slow.add(dev)
+        self.assertEqual(poll()[1]['interval'], 6)
+        FakeGitHub.approved[dev] = 'tok-founder'
+        code, done, _ = poll()
+        self.assertEqual(code, 200, done)
+        self.assertTrue(done['credential'].startswith('lcd_'))
+        self.assertEqual((done['handle'], done['role']), ('danduma', 'admin'))   # LC_ADMIN_GITHUB_IDS
+        self.assertEqual(poll()[0], 410)                                        # used once
+        code, port = self.api(done['credential'], 'portfolio')
+        self.assertEqual(code, 200)
+        with server.db() as c:
+            row = c.execute("SELECT * FROM director_credentials WHERE label='laptop · Claude Code'").fetchone()
+            self.assertNotEqual(row['token_hash'], done['credential'])
+            self.assertIsNotNone(row['last_used_at'])
+        self.assertNotIn(done['credential'], json.dumps(self.audit()))
+        # a new GitHub user gets a contributor account: signed in, but steering is refused until an admin gives a role
+        code, start, _ = self.req('/challenge/auth/device/start', {})
+        FakeGitHub.approved[f'dev-{FakeGitHub.n}'] = 'tok-sci'
+        code, done, _ = self.req('/challenge/auth/device/poll', dict(device_id=start['device_id']))
+        self.assertEqual((code, done['role']), (200, 'contributor'))
+        self.assertEqual(self.api(done['credential'], 'portfolio')[0], 403)
+        # declined on GitHub
+        code, start, _ = self.req('/challenge/auth/device/start', {})
+        FakeGitHub.approved[f'dev-{FakeGitHub.n}'] = None
+        self.assertEqual(self.req('/challenge/auth/device/poll', dict(device_id=start['device_id']))[0], 403)
+        self.assertEqual(self.req('/challenge/auth/device/poll', dict(device_id='x' * 30))[0], 410)
+        # the credential only works on the director API
+        self.assertEqual(self.req('/challenge/api/work/me', auth=done['credential'])[0], 401)
+
+    def test_account_page_revoke_route(self):
+        with server.db() as c:
+            sess = accounts.session(c, self.session('cryo').split('=', 1)[1])
+            html = director_auth.account_section(c, sess)
+            cred = c.execute('SELECT id FROM director_credentials WHERE account_id=?', (self.ids['cryo'],)).fetchone()[0]
+            other = c.execute('SELECT id FROM director_credentials WHERE account_id=?', (self.ids['rubi'],)).fetchone()[0]
+        self.assertIn('Research director sign-ins', html)
+        cookie = 'lc_user=' + self.session('cryo').split('=', 1)[1]
+        with server.db() as c:
+            csrf = accounts.session(c, cookie.split('=', 1)[1])['csrf']
+        self.assertEqual(self.req('/challenge/account/director/revoke', form=dict(csrf=csrf, credential=other), cookie=cookie)[0], 303)
+        self.assertEqual(self.api('rubi', 'portfolio')[0], 200)                 # not theirs to revoke
+        self.req('/challenge/account/director/revoke', form=dict(csrf=csrf, credential=cred), cookie=cookie)
+        self.assertEqual(self.api('cryo', 'portfolio')[0], 401)
+
+
+if __name__ == '__main__':
+    unittest.main()

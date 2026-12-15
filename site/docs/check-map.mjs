@@ -1,13 +1,106 @@
-// Run against the public graph, or pass a different Commons origin as argv[2].
-// Frame timings depend on the machine. Compare runs at the same viewport and graph size.
+// Map checks. Usage: node site/docs/check-map.mjs [origin] [landscape|commons|all]
+//   landscape  the science map at /challenge/map: SVG branches, views, keyboard, search, history, iPad and phone layouts
+//   commons    the Research Commons canvas at /knowledge?view=map (frame timings depend on the machine; compare at the same size)
+// SHOTS=<dir> saves screenshots of the landscape at desktop, iPad (834px) and phone widths.
 import assert from 'node:assert/strict';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const origin = process.argv[2] || 'https://longevidence.org';
+const mode = process.argv[3] || 'all';
+const shots = process.env.SHOTS;
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_EXECUTABLE});
-try {
+
+async function landscape() {
+  for (const [width, height, name] of [[1440, 900, 'desktop'], [834, 1112, 'ipad'], [390, 844, 'phone']]) {
+    const phone = width < 500;
+    const page = await browser.newPage({viewport: {width, height}, deviceScaleFactor: 2, isMobile: phone, hasTouch: phone});
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    const res = await page.goto(new URL('/challenge/map', origin).href);
+    assert.equal(res.status(), 200);
+    await page.waitForSelector('#landscape .lz-chart .lz-node');
+    await page.evaluate(() => document.fonts.ready);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + ': no sideways scroll');
+    const count = await page.locator('#landscape .lz-node').count();
+    assert.ok(count > 0, 'branches drawn');
+    const labels = await page.locator('#landscape .lz-node .lz-label').evaluateAll(ts => ts.map(t => t.getBBox().width));
+    assert.ok(labels.every(w => w > 0), 'every label has width');
+    if (shots) await page.screenshot({path: `${shots}/map-${name}.png`, fullPage: false});
+
+    // Select the first branch that has children, then go into it with the keyboard.
+    const parent = page.locator('#landscape .lz-node[aria-expanded]').first();
+    const id = await parent.getAttribute('data-id');
+    await parent.click();
+    await page.waitForURL(u => new URL(u).searchParams.get('focus') === id);
+    assert.match(await page.locator('.lz-crumbs').textContent(), /All areas/);
+    await page.locator(`#landscape .lz-node[data-id="${id}"]`).focus();
+    await page.keyboard.press('ArrowRight');
+    const child = await page.evaluate(() => new URL(location.href).searchParams.get('focus'));
+    assert.notEqual(child, id, 'ArrowRight moves into the branch');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.id), child, 'focus follows the active branch');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await page.evaluate(() => new URL(location.href).searchParams.get('focus')), id, 'ArrowLeft goes back up');
+
+    // Views share the same ids; each one says what its marks mean.
+    for (const view of ['priorities', 'activity', 'evidence', 'opportunities', 'experiments', 'landscape']) {
+      await page.locator(`.lz-views a[data-view="${view}"]`).click();
+      assert.equal(await page.evaluate(() => new URL(location.href).searchParams.get('view')), view);
+      assert.equal(await page.locator(`.lz-legend[data-view="${view}"]`).isVisible(), true);
+      assert.equal(await page.locator(`#landscape .lz-node[data-id="${id}"]`).count(), 1, 'same branch in every view');
+    }
+    await page.locator('.lz-views a[data-view="activity"]').click();
+    if (shots && name !== 'phone') await page.screenshot({path: `${shots}/map-activity-${name}.png`});
+
+    // Search jumps to a branch; history goes back to the previous one.
+    const target = await page.evaluate(() => JSON.parse(document.getElementById('lz-data').textContent).nodes.find(n => n.type === 'mission' || n.type === 'question'));
+    if (target) {
+      await page.locator('.lz-search input').fill(target.title.split(' ').slice(0, 3).join(' '));
+      await page.locator('.lz-results button').first().click();
+      await page.waitForURL(u => new URL(u).searchParams.get('focus') !== id);
+      const found = await page.evaluate(() => new URL(location.href).searchParams.get('focus'));
+      if (target.type === 'mission') assert.match(await page.locator('.lz-join').getAttribute('href'), /\?mission=/);
+      await page.goBack();
+      assert.notEqual(await page.evaluate(() => new URL(location.href).searchParams.get('focus')), found, 'back restores the previous branch');
+    }
+    if (phone) {
+      const sheet = page.locator('.lz-detail');
+      assert.equal(await sheet.evaluate(e => getComputedStyle(e).position), 'fixed', 'bottom detail sheet');
+      await page.locator('.lz-sheet').click();
+      assert.equal(await sheet.evaluate(e => e.classList.contains('open')), true);
+      if (shots) await page.screenshot({path: `${shots}/map-phone-sheet.png`});
+    }
+    // The questions list still links into the landscape.
+    const locate = page.locator('#questions .locate:not([hidden])').first();
+    if (await locate.count()) {
+      if (phone) await page.locator('.lz-sheet').click();
+      await locate.scrollIntoViewIfNeeded();
+      await locate.click();
+      assert.match(await page.evaluate(() => new URL(location.href).searchParams.get('focus')), /^q:/);
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+  // Reduced motion: branches appear without the drawing animation.
+  const page = await browser.newPage({viewport: {width: 1280, height: 800}, reducedMotion: 'reduce'});
+  await page.goto(new URL('/challenge/map', origin).href);
+  await page.waitForSelector('#landscape .lz-node');
+  await page.locator('#landscape .lz-node[aria-expanded]').first().click();
+  assert.equal(await page.locator('#landscape .lz-branch path').first().evaluate(p => getComputedStyle(p).animationName), 'none');
+  await page.close();
+  // Without JavaScript the text version is the map.
+  const ctx = await browser.newContext({javaScriptEnabled: false});
+  const plain = await ctx.newPage();
+  await plain.goto(new URL('/challenge/map', origin).href);
+  assert.equal(await plain.locator('.lz-text').getAttribute('open'), '');
+  assert.ok(await plain.locator('.lz-list a').count() > 0);
+  await ctx.close();
+  console.log('Landscape: branches, views, keyboard, search, history, phone sheet, reduced motion and text version passed.');
+}
+
+async function commons() {
   const page = await browser.newPage({viewport: {width: 1440, height: 900}, deviceScaleFactor: 2});
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(new URL('/knowledge?view=map', process.argv[2] || 'https://longevidence.org').href);
+  await page.goto(new URL('/knowledge?view=map', origin).href);
   await page.waitForSelector('#layers label');
   await page.waitForTimeout(600);
   console.log(await page.locator('.totals').textContent());
@@ -42,7 +135,13 @@ try {
   await page.locator('#preview.pinned a').click();
   await page.waitForURL(/id=C-000006-4/);
   assert.deepEqual(errors, []);
-  console.log('Full resolution restored, filters and record navigation passed.');
+  await page.close();
+  console.log('Commons: full resolution restored, filters and record navigation passed.');
+}
+
+try {
+  if (mode !== 'commons') await landscape();
+  if (mode !== 'landscape') await commons();
 } finally {
   await browser.close();
 }

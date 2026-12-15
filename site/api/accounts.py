@@ -8,12 +8,19 @@ Config (environment):
   LC_GITHUB_CLIENT_ID, LC_GITHUB_CLIENT_SECRET   GitHub OAuth app (callback: <LC_BASE>/challenge/auth/github/callback)
   LC_ADMIN_GITHUB_IDS                            comma-separated GitHub user ids that sign in as admin (default: danduma)
 
-Roles: contributor (everyone), researcher (adds questions, by form or API) and admin (the maintainer desk and live dashboard).
+One list of accounts, all signed in with GitHub. Roles:
+  contributor  donates agents and researches (everyone)
+  researcher   also adds questions, by form or API
+  steward      steers everything inside named problem areas (account_areas): missions, priorities within the area,
+               pauses, checks and decisions, from the admin desk or the research director skill
+  admin        steers everything, splits agent time between areas and manages people
+Research API keys (lck_) never steer; the director skill has its own sign-in (director_auth.py).
 Each account either shows its handle on its work or appears as "anonymous" (the `anonymous` flag).
 """
 import json, os, re, secrets, urllib.parse, urllib.request
 
 import engine
+import mission_events
 import work_types as wt
 
 GITHUB_CLIENT_ID = os.environ.get('LC_GITHUB_CLIENT_ID', '')
@@ -24,7 +31,7 @@ GITHUB_API = os.environ.get('LC_GITHUB_API_BASE', 'https://api.github.com').rstr
 HANDLE = re.compile(r'^[A-Za-z0-9_.\-]{2,40}$')
 KEY = re.compile(r'^lck_[A-Za-z0-9_-]{20,60}$')
 SESSION_HOURS = 24 * 30
-ROLES = ('contributor', 'researcher', 'admin')
+ROLES = ('contributor', 'researcher', 'steward', 'admin')
 ADMIN_GITHUB_IDS = {int(x) for x in os.environ.get('LC_ADMIN_GITHUB_IDS', '1222380').replace(' ', '').split(',') if x.isdigit()}
 
 
@@ -64,18 +71,118 @@ def migrate(c):
     if ADMIN_GITHUB_IDS:
         q = ','.join('?' * len(ADMIN_GITHUB_IDS))
         c.execute(f"UPDATE accounts SET role='admin', seeder=1 WHERE github_id IN ({q}) AND role<>'admin'", sorted(ADMIN_GITHUB_IDS))
+    c.execute('''CREATE TABLE IF NOT EXISTS account_areas(account_id INTEGER NOT NULL REFERENCES accounts(id), problem_id TEXT NOT NULL,
+                 granted_by TEXT, created_at TEXT NOT NULL, PRIMARY KEY(account_id, problem_id))''')
+    mission_events.migrate(c)
+    _fold_admins(c)
+
+
+def _fold_admins(c):
+    """The old admins table (pasted lca_ tokens) folds into accounts. A row whose handle matches an account's GitHub login
+    (or handle) gives that account the admin or steward role and its problem areas, then leaves the table. Rows with no
+    matching account stay listed on the People page until that person signs in. Token sessions end."""
+    tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('admins','admin_sessions')")}
+    if 'admin_sessions' in tables:
+        c.execute('DELETE FROM admin_sessions')
+    if 'admins' not in tables:
+        return
+    for a in c.execute('SELECT * FROM admins WHERE disabled=0').fetchall():
+        acct = (c.execute('SELECT * FROM accounts WHERE github_login=? COLLATE NOCASE', (a['handle'],)).fetchone()
+                or c.execute('SELECT * FROM accounts WHERE handle=?', (a['handle'],)).fetchone())
+        if not acct:
+            continue
+        role = 'admin' if a['role'] == 'owner' else 'steward'
+        if acct['role'] not in ('admin', role):
+            c.execute('UPDATE accounts SET role=?, seeder=1 WHERE id=?', (role, acct['id']))
+            mission_events.record(c, 'account.role', 'system', entity=('account', acct['id']), reason='moved from the old maintainer list',
+                                  before=dict(role=acct['role']), after=dict(role=role))
+        scopes = [s for s in json.loads(a['scopes_json'] or '[]') if s != '*']
+        if role == 'steward' and scopes:
+            before = areas(c, acct['id'])
+            for pid in scopes:
+                c.execute('INSERT OR IGNORE INTO account_areas(account_id,problem_id,granted_by,created_at) VALUES(?,?,?,?)',
+                          (acct['id'], pid, 'system', engine.now()))
+            mission_events.record(c, 'account.areas', 'system', entity=('account', acct['id']), reason='moved from the old maintainer list',
+                                  before=dict(areas=before), after=dict(areas=areas(c, acct['id'])))
+        c.execute('DELETE FROM admins WHERE handle=?', (a['handle'],))
+
+
+def legacy_admins(c):
+    """Rows left in the old maintainer list that matched no account yet."""
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='admins'").fetchone():
+        return []
+    return c.execute('SELECT handle, role, scopes_json FROM admins WHERE disabled=0 ORDER BY handle').fetchall()
 
 
 # ---------- roles ----------
 
-def set_role(c, handle, role, actor):
-    """Researchers and admins can add questions through the API too (the seeder flag follows the role)."""
+def is_admin(account):
+    return bool(account) and account['role'] == 'admin'
+
+
+def areas(c, account_id):
+    """Problem ids a steward looks after."""
+    return [r[0] for r in c.execute('SELECT problem_id FROM account_areas WHERE account_id=? ORDER BY problem_id', (account_id,))]
+
+
+def scopes(c, account):
+    """None means every problem (admins); otherwise the set of problem ids this account can steer (empty for most people)."""
+    if is_admin(account):
+        return None
+    if account and account['role'] == 'steward':
+        return set(areas(c, account['id']))
+    return set()
+
+
+def can_steer(c, account, problem_id):
+    if is_admin(account):
+        return True
+    return (bool(account) and account['role'] == 'steward' and problem_id is not None and
+            c.execute('SELECT 1 FROM account_areas WHERE account_id=? AND problem_id=?', (account['id'], problem_id)).fetchone() is not None)
+
+
+def find(c, who):
+    """An account by id or handle (a leading @ is fine)."""
+    if isinstance(who, int) or (isinstance(who, str) and who.strip().isdigit()):
+        return c.execute('SELECT * FROM accounts WHERE id=?', (int(who),)).fetchone()
+    return c.execute('SELECT * FROM accounts WHERE handle=?', ((who or '').strip().lstrip('@'),)).fetchone()
+
+
+def set_role(c, handle, role, actor, *, account_id=None, channel='cli', reason=None):
+    """Researchers, stewards and admins can add questions through the API too (the seeder flag follows the role)."""
     if role not in ROLES:
         raise wt.Invalid('Role must be one of: ' + ', '.join(ROLES))
-    handle = (handle or '').strip().lstrip('@')
-    if not c.execute('UPDATE accounts SET role=?, seeder=? WHERE handle=?', (role, int(role != 'contributor'), handle)).rowcount:
+    row = find(c, handle)
+    if not row:
         raise wt.Invalid('No account with that handle. They sign in once first.')
-    engine.event(c, 'account.role', actor, handle=handle, role=role)
+    if row['role'] == 'admin' and role != 'admin' and not c.execute("SELECT 1 FROM accounts WHERE role='admin' AND id<>?", (row['id'],)).fetchone():
+        raise wt.Invalid('This is the last admin. Make someone else an admin first.')
+    c.execute('UPDATE accounts SET role=?, seeder=? WHERE id=?', (role, int(role != 'contributor'), row['id']))
+    if row['role'] != role:
+        mission_events.record(c, 'account.role', actor, account_id=account_id, channel=channel, entity=('account', row['id']), reason=reason,
+                              before=dict(role=row['role']), after=dict(role=role), public=True, handle=row['handle'], role=role)
+    return row['id']
+
+
+def set_areas(c, who, problem_ids, actor, *, account_id=None, channel='web', reason=None):
+    """Replace the problem areas a steward looks after. Returns the new list."""
+    row = find(c, who)
+    if not row:
+        raise wt.Invalid('No such account')
+    wanted = sorted({p.strip() for p in problem_ids if p and p.strip()})
+    known = {r[0] for r in c.execute('SELECT id FROM problems')}
+    unknown = [p for p in wanted if p not in known]
+    if unknown:
+        raise wt.Invalid('No problem area ' + ', '.join(unknown))
+    before = areas(c, row['id'])
+    if before == wanted:
+        return before
+    c.execute('DELETE FROM account_areas WHERE account_id=?', (row['id'],))
+    for pid in wanted:
+        c.execute('INSERT INTO account_areas(account_id,problem_id,granted_by,created_at) VALUES(?,?,?,?)', (row['id'], pid, actor, engine.now()))
+    mission_events.record(c, 'account.areas', actor, account_id=account_id, channel=channel, entity=('account', row['id']), reason=reason,
+                          before=dict(areas=before), after=dict(areas=wanted))
+    return wanted
 
 
 # ---------- keys ----------
@@ -120,7 +227,7 @@ def set_seeder(c, handle, on=True, create=False):
         cur = c.execute('INSERT INTO accounts(handle,created_at) VALUES(?,?)', (handle, engine.now()))
         key = new_key(c, cur.lastrowid)
         engine.event(c, 'account.created', handle, via='operator')
-    if c.execute('SELECT role FROM accounts WHERE handle=?', (handle,)).fetchone()['role'] != 'admin':
+    if c.execute('SELECT role FROM accounts WHERE handle=?', (handle,)).fetchone()['role'] in ('contributor', 'researcher'):
         set_role(c, handle, 'researcher' if on else 'contributor', 'operator')
     return key
 

@@ -231,7 +231,8 @@ def program_weights(c):
 
 
 def replenish(c):
-    """Keep every open program supplied with standing work, so the queue never silently empties."""
+    """Keep every open program supplied with standing work, so the queue never silently empties. Paused or closed
+    programs and problems get nothing; mission work comes from missions.reconcile, not from here."""
     for prog in c.execute("SELECT pr.* FROM programs pr JOIN problems pb ON pb.id=pr.problem_id WHERE pr.status='open' AND pb.status='open'").fetchall():
         p = prog['id']
         open_types = {r['type']: r['n'] for r in c.execute("SELECT type, COUNT(*) n FROM work_tasks WHERE program_id=? AND status='open' GROUP BY type", (p,))}
@@ -253,7 +254,8 @@ def replenish(c):
         fresh = c.execute("SELECT COUNT(*) FROM work_submissions WHERE program_id=? AND status IN ('agent_accepted','human_accepted') AND type!='review' AND updated_at>?",
                           (p, last)).fetchone()[0]
         if fresh >= SYNTHESIS_EVERY and 'synthesize' not in open_types:
-            create_task(c, 'synthesize', p, f'Write the state of: {prog["title"]}', 'Summarize the recorded work on this program since the last synthesis.')
+            t = create_task(c, 'synthesize', p, f'Write the state of: {prog["title"]}', 'Summarize the recorded work on this program since the last synthesis.')
+            c.execute("UPDATE work_tasks SET difficulty='housekeeping' WHERE id=?", (t,))
 
 
 def _author(c, task):
@@ -269,98 +271,16 @@ def _author(c, task):
 
 def available(c, caps=(), types=None, handle=None, ip_hash=None, program=None, problem=None, limit=20, account_id=None, model=None):
     """Open tasks this agent could take, best first. Nothing is exclusive: the same task can go to several agents and every
-    submission counts. A task that was handed out recently or has results awaiting review ranks lower, so agents spread out."""
-    caps = None if caps is None else set(caps)
-    weights = program_weights(c)
-    proposed = {r['program_id']: r['n'] for r in c.execute("SELECT program_id, COUNT(*) n FROM nodes WHERE kind='hypothesis' AND status='proposed' AND question_id IS NULL GROUP BY program_id")}
-    q_proposed = {r['question_id']: r['n'] for r in c.execute("SELECT question_id, COUNT(*) n FROM nodes WHERE kind='hypothesis' AND status='proposed' AND question_id IS NOT NULL GROUP BY question_id")}
-    q_touched = {r[0] for r in c.execute("SELECT DISTINCT question_id FROM nodes WHERE kind='hypothesis' AND question_id IS NOT NULL")}
-    q_rows = c.execute("SELECT id, status, body_json FROM nodes WHERE kind='question'").fetchall()
-    q_status = {r['id']: r['status'] for r in q_rows}
-    q_oracle = {r['id']: json.loads(r['body_json']).get('oracle_tier') for r in q_rows}
-    h_oracle = {}
-    for r in c.execute("SELECT id, body_json FROM nodes WHERE kind='hypothesis'"):
-        prereg = (json.loads(r['body_json']).get('preregistration') or {})
-        if prereg.get('oracle_tier'):
-            h_oracle[r['id']] = prereg['oracle_tier']
-    test_parent = {r['id']: r['parent_node'] for r in c.execute("SELECT id, parent_node FROM nodes WHERE kind='test'")}
-    problem_of = {r['id']: r['problem_id'] for r in c.execute('SELECT id, problem_id FROM programs')}
-    rows = c.execute("SELECT * FROM work_tasks WHERE status='open' ORDER BY id").fetchall()
-    recent = ago(hours=SPREAD_HOURS)
-    out = {r['task_id']: r['n'] for r in c.execute("SELECT task_id, COUNT(*) n FROM leases WHERE state='active' AND created_at>? GROUP BY task_id", (recent,))}
-    pending = {r['task_id']: r['n'] for r in c.execute("SELECT task_id, COUNT(*) n FROM work_submissions WHERE status='unreviewed' GROUP BY task_id")}
-    mine = set()   # tasks this contributor (and model family, for multi-model rigs) is already on or has already answered
-    fam = model_family(model)
-    if account_id or handle or ip_hash:
-        if fam and (account_id or handle):
-            for r in c.execute("SELECT task_id, model FROM leases WHERE state='active' AND created_at>? AND ((? IS NOT NULL AND account_id=?) OR (? IS NOT NULL AND handle=?))",
-                               (recent, account_id, account_id, handle, handle)):
-                if model_family(r['model']) == fam:
-                    mine.add(r['task_id'])
-            for r in c.execute("""SELECT s.task_id, s.model FROM work_submissions s JOIN work_tasks t ON t.id=s.task_id WHERE t.needed IS NOT NULL
-                                  AND ((? IS NOT NULL AND s.account_id=?) OR (? IS NOT NULL AND s.handle=?))""",
-                               (account_id, account_id, handle, handle)):
-                if model_family(r['model']) == fam:
-                    mine.add(r['task_id'])
-        else:
-            who = (handle, handle, ip_hash, ip_hash)
-            mine = {r['task_id'] for r in c.execute("SELECT task_id FROM leases WHERE state='active' AND created_at>? AND ((? IS NOT NULL AND handle=?) OR (? IS NOT NULL AND ip_hash=?))",
-                                                     (recent,) + who)}
-            mine |= {r['task_id'] for r in c.execute("""SELECT s.task_id FROM work_submissions s JOIN work_tasks t ON t.id=s.task_id WHERE t.needed IS NOT NULL
-                                                        AND ((? IS NOT NULL AND s.handle=?) OR (? IS NOT NULL AND s.ip_hash=?))""", who)}
-    scored = []
-    ranked_at = datetime.datetime.now(datetime.timezone.utc)  # equal ages break ties by task ID
-    for t in rows:
-        if t['program_id'] not in weights or (program and t['program_id'] != program) or (problem and problem_of.get(t['program_id']) != problem):
-            continue
-        if types and t['type'] not in types:
-            continue
-        need = set(json.loads(t['caps_json']))
-        if caps is not None and not wt.caps_satisfied(need, caps):
-            continue
-        if t['id'] in mine:
-            continue
-        qid = t['question_id']
-        if t['type'] == 'hypothesize' and (q_proposed.get(qid, 0) if qid else proposed.get(t['program_id'], 0)) >= FLOOD_LIMIT:
-            continue
-        if t['type'] in ('review', 'replicate', 'redteam'):
-            a_handle, a_account, a_model = _author(c, t)
-            if self_eval_blocked(handle, account_id, model, a_handle, a_account, a_model):
-                continue
-        age_h = (ranked_at - datetime.datetime.fromisoformat(t['created_at'])).total_seconds() / 3600
-        score = wt.TYPES[t['type']]['weight'] * weights[t['program_id']] * (1 + min(age_h / 48, 1)) / (1 + out.get(t['id'], 0) + pending.get(t['id'], 0))
-        if qid:   # bounded, and not multiplied down the tree: a question nobody has proposed on yet gets a push; pins and parks are human calls
-            score *= QUESTION_BONUS.get(q_status.get(qid), 1) * (1 if qid in q_touched else UNTOUCHED_BONUS)
-        tier = None
-        if t['type'] == 'test' and t['node_id']:
-            tier = h_oracle.get(t['node_id'])
-        elif t['type'] == 'replicate' and t['node_id']:
-            tier = h_oracle.get(test_parent.get(t['node_id']))
-        if not tier and qid:
-            tier = q_oracle.get(qid)
-        if tier:
-            score *= ORACLE_BONUS.get(tier, 1)
-        scored.append((score, t))
-    scored.sort(key=lambda x: (-x[0], x[1]['id']))
-    return [dict(t, score=round(s, 3)) for s, t in scored[:limit]]
+    submission counts. Eligibility and ranking live in dispatch.py."""
+    import dispatch
+    return dispatch.available(c, caps, types, handle, ip_hash, program, problem, limit, account_id, model)
 
 
 def claim(c, caps, types, handle, model, ip_hash, program=None, problem=None, account_id=None):
     """Hand out the best-fitting task with a ticket. The ticket ties the later submission to this task; it never expires."""
-    c.execute('BEGIN IMMEDIATE')
-    replenish(c)
-    hour = ago(hours=1)
-    if ip_hash and c.execute('SELECT COUNT(*) FROM leases WHERE ip_hash=? AND created_at>?', (ip_hash, hour)).fetchone()[0] >= CLAIMS_PER_HOUR:
-        raise Rejected('Claim limit reached for now. Try again later.', 429)
-    options = available(c, caps, types, handle, ip_hash, program, problem, limit=1, account_id=account_id, model=model)
-    if not options:
-        return None, None
-    task = options[0]
-    token = secrets.token_urlsafe(24)
-    c.execute('INSERT INTO leases(token_hash,task_id,handle,model,ip_hash,created_at,expires_at,account_id) VALUES(?,?,?,?,?,?,?,?)',
-              (token_hash(token), task['id'], handle, model, ip_hash, now(), '', account_id))
-    event(c, 'task.claimed', handle or 'anonymous', task_id=task['id'], program_id=task['program_id'], type=task['type'], model=model)
-    return task, token
+    import dispatch
+    got = dispatch.claim(c, caps, types, handle, model, ip_hash, program, problem, account_id)
+    return (got['task'], got['token']) if got else (None, None)
 
 
 CLAIMS_PER_HOUR = 240
@@ -655,7 +575,7 @@ def submit(c, payload, ip_hash, base, account_id=None):
     return dict(id=sub_id, ref=wid(sub_id), receipt=f'{tid(task["id"])} → {wid(sub_id)}', status=status, url=f'{base}/challenge/w/{sub_id}',
                 next=f'{base}/challenge/api/work/claim',
                 message=f'Submitted {wid(sub_id)} for {tid(task["id"])}. Public at {base}/challenge/w/{sub_id} ({SUB_LABELS[status].lower()}). '
-                        'In keep-going mode, claim the next task; otherwise report to your owner and stop.')
+                        'Claim the next task.')
 
 
 def bump_task(c, task_id, delta=1):
@@ -696,6 +616,10 @@ def apply_review(c, target_id, verdict, note, reviewer, kind, review_submission=
         if sub['status'] in ACCEPTED:
             revert_effects(c, sub, reviewer)
         c.execute('UPDATE work_submissions SET status=?, updated_at=? WHERE id=?', (new, now(), target_id))
+    mission = c.execute('SELECT mission_id FROM work_tasks WHERE id=?', (sub['task_id'],)).fetchone()
+    if mission and mission[0]:   # accepted results and reversals move the mission's milestones at once
+        import missions
+        missions.reconcile(c, mission[0])
 
 
 STEP_HOLDS = {'redteam': ('verdict', 'survives'), 'test': ('outcome', 'survived')}
@@ -1013,76 +937,7 @@ def approve_design(c, node_id, actor, note):
         set_node_status(c, n['parent_node'], 'design_approved', n['origin_submission'], actor, note)
 
 
-# ---------- admins ----------
-
-ROLES = ('owner', 'steward')
-
-
-def create_admin(c, handle, role, scopes, created_by):
-    import re
-    if not re.fullmatch(r'[A-Za-z0-9_.@-]{2,40}', handle or ''):
-        raise wt.Invalid('Admin handle: 2–40 letters, numbers or _ . @ -')
-    if role not in ROLES:
-        raise wt.Invalid('Role must be owner or steward')
-    known = {r[0] for r in c.execute('SELECT id FROM problems')}
-    if role == 'steward' and (not scopes or not set(scopes) <= known):
-        raise wt.Invalid('A steward needs one or more existing problem ids as scopes')
-    token = 'lca_' + secrets.token_urlsafe(32)
-    try:
-        c.execute('INSERT INTO admins(handle,role,scopes_json,token_hash,created_by,created_at) VALUES(?,?,?,?,?,?)',
-                  (handle, role, json.dumps(sorted(scopes) if role == 'steward' else ['*']), token_hash(token), created_by, now()))
-    except Exception:
-        raise wt.Invalid('That admin handle already exists')
-    event(c, 'admin.created', created_by, handle=handle, role=role, scopes=scopes)
-    return token
-
-
-def rotate_admin(c, handle, actor):
-    token = 'lca_' + secrets.token_urlsafe(32)
-    if not c.execute('UPDATE admins SET token_hash=?, disabled=0 WHERE handle=?', (token_hash(token), handle)).rowcount:
-        raise Rejected('No such admin', 404)
-    c.execute('DELETE FROM admin_sessions WHERE handle=?', (handle,))
-    event(c, 'admin.rotated', actor, handle=handle)
-    return token
-
-
-def disable_admin(c, handle, actor):
-    owners = c.execute("SELECT COUNT(*) FROM admins WHERE role='owner' AND disabled=0 AND handle!=?", (handle,)).fetchone()[0]
-    row = c.execute('SELECT role FROM admins WHERE handle=?', (handle,)).fetchone()
-    if row is None:
-        raise Rejected('No such admin', 404)
-    if row['role'] == 'owner' and owners == 0:
-        raise wt.Invalid('Cannot disable the last owner')
-    c.execute('UPDATE admins SET disabled=1 WHERE handle=?', (handle,))
-    c.execute('DELETE FROM admin_sessions WHERE handle=?', (handle,))
-    event(c, 'admin.disabled', actor, handle=handle)
-
-
-def admin_by_token(c, token):
-    row = c.execute('SELECT * FROM admins WHERE token_hash=? AND disabled=0', (token_hash(token or ''),)).fetchone()
-    return dict(row, scopes=json.loads(row['scopes_json'])) if row else None
-
-
-def new_session(c, handle):
-    sid, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
-    c.execute('DELETE FROM admin_sessions WHERE expires_at<?', (now(),))
-    c.execute('INSERT INTO admin_sessions VALUES(?,?,?,?)', (token_hash(sid), handle, csrf, later(12 * 60)))
-    return sid
-
-
-def session_admin(c, sid):
-    row = c.execute('''SELECT a.*, s.csrf FROM admin_sessions s JOIN admins a ON a.handle=s.handle
-                       WHERE s.id_hash=? AND s.expires_at>? AND a.disabled=0''', (token_hash(sid or ''), now())).fetchone()
-    return dict(row, scopes=json.loads(row['scopes_json'])) if row else None
-
-
-def end_session(c, sid):
-    c.execute('DELETE FROM admin_sessions WHERE id_hash=?', (token_hash(sid or ''),))
-
-
-def can(admin, problem_id):
-    return admin['role'] == 'owner' or problem_id in admin['scopes']
-
+# ---------- programs ----------
 
 def problem_of_program(c, program_id):
     row = c.execute('SELECT problem_id FROM programs WHERE id=?', (program_id,)).fetchone()

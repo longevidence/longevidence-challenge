@@ -5,16 +5,18 @@
 #   curl -fsSL https://longevidence.org/challenge/go | sh
 #
 # What it does, in order:
-#   1. Checks that Docker is installed and running. Docker is required: the agents only ever run
-#      inside a container, never directly on your machine.
+#   1. Checks Docker. On Mac, starts an existing runtime or offers to install the missing tools
+#      via Homebrew and start Colima. Agents always run inside containers.
 #   2. Opens a checklist where you pick one or more CLIs: Codex, Antigravity, OpenCode, Claude Code.
-#   3. Asks how much of each quota to keep for you, then asks for your Longevidence API key once (from https://longevidence.org/challenge/account)
+#   3. Asks how many agents per CLI and how much of each quota to keep for you, then asks for your Longevidence API key once (from https://longevidence.org/challenge/account)
 #      and saves it in ~/.longevidence/key, readable only by you.
 #   4. Builds the worker image on your machine from worker.Dockerfile (published next to this script).
 #   5. Signs each CLI in inside its sandbox, the first time only.
-#   6. Starts one container per CLI. Each one claims a task, runs the agent on it, submits the result
+#   6. Asks what to work on: "Follow Longevidence priorities" or one of the live missions, including
+#      work someone started that you can continue. Your choice is saved in ~/.longevidence/choice.
+#   7. Starts one container per CLI. Each agent claims a task, saves checkpoints, submits the result
 #      and claims the next, until you stop it.
-#   7. Opens Pocket Lab, a page on this computer (http://127.0.0.1:8767/) that draws each agent at work.
+#   8. Opens Pocket Lab, a page on this computer (http://127.0.0.1:8767/) that draws each agent at work.
 #
 # What a sandbox can see and touch:
 #   - Its own Docker volume (longevidence-<cli>), mounted as its home folder. Logins, installed
@@ -34,6 +36,7 @@
 #   ... | sh -s -- remove                    stop and delete everything: containers, logins, work files,
 #                                            the image and ~/.longevidence
 #   ... | sh -s -- --agents codex,agy        skip the checklist (codex, agy, opencode, claude)
+#   ... | sh -s -- --workers 2               run two parallel agents per selected CLI (default 1)
 #   ... | sh -s -- --model NAME              pick the model
 #   ... | sh -s -- --effort LEVEL            pick the reasoning effort (low, medium, high, xhigh, max)
 #   ... | sh -s -- --reserve-5h 25          keep 25% of your five-hour quota (default 20)
@@ -41,8 +44,9 @@
 #   Set a reserve to 0 to skip that window, including when its quota is unavailable.
 #   ... | sh -s -- --key lck_...             your API key (asked once and saved otherwise)
 #
-# Every option can also be set with LC_AGENTS, LC_MODEL, LC_EFFORT, LC_API_KEY, LC_BASE,
-# LC_RESERVE_5H or LC_RESERVE_WEEKLY. LC_LAB_PORT moves Pocket Lab to another port.
+# Every option can also be set with LC_AGENTS, LC_WORKERS, LC_MODEL, LC_EFFORT, LC_API_KEY, LC_BASE,
+# LC_RESERVE_5H or LC_RESERVE_WEEKLY. LC_CHOICE=mission:<id> (or auto) picks what to work on without asking.
+# LC_LAB_PORT moves Pocket Lab to another port.
 set -eu
 
 ALL_AGENTS='codex agy opencode claude'
@@ -50,25 +54,30 @@ ALL_AGENTS='codex agy opencode claude'
 main() {
   BASE=${LC_BASE:-https://longevidence.org}
   IMAGE=longevidence-worker
-  DIR="$HOME/.longevidence"   # holds only your Longevidence API key
+  DIR="$HOME/.longevidence"   # holds your Longevidence API key and what you chose to work on
   AGENTS=${LC_AGENTS:-${LC_AGENT:-}}
+  WORKERS=${LC_WORKERS-}
   MODEL=${LC_MODEL:-}
   EFFORT=${LC_EFFORT:-}
   RESERVE_5H=${LC_RESERVE_5H-}
   RESERVE_WEEKLY=${LC_RESERVE_WEEKLY-}
   KEY=${LC_API_KEY:-}
   HANDLE=
+  INTERACTIVE=
   DOCKER=docker
+  # A fresh Terminal may not yet have Homebrew or the desktop app's CLI on PATH.
+  if [ "$(uname -s)" = Darwin ]; then mac_paths; fi
 
   while [ $# -gt 0 ]; do
     case $1 in
       stop) if find_docker; then stop_all; fi; touch "$HOME/.longevidence-stop"; say "Stopped."; exit 0 ;;
       logs) find_docker || exit 1; follow_logs; exit 0 ;;
       remove) if find_docker; then remove_all; fi; rm -rf "$DIR" "$HOME/.longevidence-stop"; say "Removed the Longevidence containers, logins, work files and image."; exit 0 ;;
-      --agent|--agents|--model|--effort|--key|--reserve-5h|--reserve-weekly)
+      --agent|--agents|--workers|--model|--effort|--key|--reserve-5h|--reserve-weekly)
         [ $# -gt 1 ] && [ -n "$2" ] || { say "$1 requires a value."; exit 1; }
         case $1 in
           --agent|--agents) AGENTS=$2 ;;
+          --workers) WORKERS=$2 ;;
           --model) MODEL=$2 ;;
           --effort) EFFORT=$2 ;;
           --key) KEY=$2 ;;
@@ -82,13 +91,28 @@ main() {
   done
 
   require_docker
+  if [ "$(uname -s)" = Darwin ] && ! docker buildx version >/dev/null 2>&1; then
+    mac_packages docker-buildx
+    enable_buildx
+  fi
   if [ -z "$AGENTS" ]; then
+    INTERACTIVE=1
     choose_agents
+    while [ -z "$WORKERS" ]; do
+      printf 'Parallel agents per selected CLI (sharing its quota) [1]: ' >&2
+      read -r WORKERS </dev/tty || exit 1
+      WORKERS=${WORKERS:-1}
+      valid_workers "$WORKERS" || { say "Enter a positive whole number."; WORKERS=; }
+    done
     say "Keep a share of each quota for yourself. The worker speeds up near resets."
     say "If a quota is unavailable, work pauses. Enter 0 to skip that window."
     [ -n "$RESERVE_5H" ] || RESERVE_5H=$(ask_reserve "Five-hour")
     [ -n "$RESERVE_WEEKLY" ] || RESERVE_WEEKLY=$(ask_reserve "Weekly")
   fi
+  LC_WORKERS=${WORKERS:-1}
+  valid_workers "$LC_WORKERS" || { say "--workers must be a positive whole number."; exit 1; }
+  export LC_WORKERS
+  say "Running $LC_WORKERS agent(s) per CLI. Unfinished tasks resume when quota allows."
   LC_RESERVE_5H=${RESERVE_5H:-20}
   LC_RESERVE_WEEKLY=${RESERVE_WEEKLY:-20}
   for value in "$LC_RESERVE_5H" "$LC_RESERVE_WEEKLY"; do
@@ -110,6 +134,7 @@ main() {
   # Sign-ins can ask you to open a link and paste a code, so they run one at a time, before any
   # worker starts and fills the screen with logs.
   for agent in $selected; do sign_in "$agent"; done
+  choose_mission
   STARTED=
   for agent in $selected; do start_worker "$agent"; done
   [ -n "$STARTED" ] || { say "No CLI is signed in, so nothing started."; exit 1; }
@@ -138,16 +163,105 @@ find_docker() {
   return 1
 }
 
-# Docker is the sandbox, so there is no way to run without it. Say how to get it and stop.
+mac_paths() {
+  case "$(uname -m)" in
+    arm64) prefix=/opt/homebrew ;;
+    *) prefix=/usr/local ;;
+  esac
+  PATH="$PATH:$prefix/bin:/usr/local/bin:$HOME/.docker/bin:$HOME/.orbstack/bin:/Applications/Docker.app/Contents/Resources/bin"
+  export PATH
+}
+
+# Standard input carries the rest of the piped launcher. Prompts and installers use the terminal.
+approve_install() {
+  printf 'Install %s on this Mac? [y/N] ' "$1" >&2
+  if ! read -r answer </dev/tty; then say "Setup needs an interactive terminal."; return 1; fi
+  case $answer in y|Y|yes|YES|Yes) return 0 ;; *) say "Installation cancelled."; return 1 ;; esac
+}
+
+install_brew() {
+  installer=$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh) || return 1
+  /bin/bash -c "$installer" </dev/tty || return 1
+  unset installer
+  mac_paths
+  have brew
+}
+
+mac_packages() {
+  [ "$#" -gt 0 ] || return 0
+  if have brew; then
+    approve_install "$* via Homebrew" || return 1
+  else
+    approve_install "Homebrew and $* (macOS may request developer tools and an administrator password)" || return 1
+    install_brew || { say "Homebrew setup failed."; return 1; }
+  fi
+  brew install "$@" </dev/tty || { say "Homebrew couldn't install $*."; return 1; }
+}
+
+# Homebrew's Buildx plugin is outside Docker's default search path. Leave config.json alone.
+enable_buildx() {
+  docker buildx version >/dev/null 2>&1 && return 0
+  plugins="${DOCKER_CONFIG:-$HOME/.docker}/cli-plugins"
+  mkdir -p "$plugins" || return 1
+  ln -s "$(brew --prefix)/bin/docker-buildx" "$plugins/docker-buildx" || {
+    say "Could not enable Buildx in $plugins. Existing files were left in place."
+    return 1
+  }
+  docker buildx version >/dev/null
+}
+
+wait_for_docker() {
+  tries=0
+  until find_docker; do
+    if [ "$tries" -ge 120 ]; then
+      say "Docker didn't become ready. Check the runtime startup messages above."
+      return 1
+    fi
+    sleep 2
+    tries=$((tries + 1))
+  done
+}
+
+mac_runtime() {
+  # Prefer the selected Docker context when several runtimes are installed.
+  context=$(docker context show 2>/dev/null || true)
+  case "$context" in
+    orbstack) app=OrbStack ;;
+    desktop-linux) app=Docker ;;
+    colima) app= ;;
+    *)
+      if have colima; then app=; else app="OrbStack Docker"; fi ;;
+  esac
+  for desktop in $app; do
+    if open -a "$desktop" >/dev/null 2>&1; then
+      say "Starting $desktop. Waiting for Docker to be ready..."
+      wait_for_docker
+      return
+    fi
+  done
+
+  set --
+  have colima || set -- "$@" colima
+  have docker || set -- "$@" docker
+  docker buildx version >/dev/null 2>&1 || set -- "$@" docker-buildx
+  mac_packages "$@" || return 1
+  enable_buildx || return 1
+  say "Starting Colima. The first run downloads a Linux virtual machine..."
+  colima start --runtime docker </dev/tty || { say "Colima couldn't start."; return 1; }
+  wait_for_docker
+}
+
 require_docker() {
   find_docker && return 0
+  if [ "$(uname -s)" = Darwin ]; then
+    mac_runtime || exit 1
+    return 0
+  fi
   if have docker; then
     say "Docker is installed but not running. Start Docker, then run this again."
-    [ "$(uname -s)" = Darwin ] && open -a Docker >/dev/null 2>&1 && say "(Starting Docker Desktop for you now.)"
   else
     say "This runs your agents in a Docker sandbox, so it needs Docker."
     case "$(uname -s)" in
-      Darwin) say "Install Docker Desktop (https://www.docker.com/products/docker-desktop/) or OrbStack (https://orbstack.dev), start it, then run this again." ;;
       Linux)
         if uname -r | grep -qi microsoft; then say "Install Docker Desktop for Windows with the WSL 2 backend (https://www.docker.com/products/docker-desktop/), start it, then run this again."
         else say "Install Docker Engine (https://docs.docker.com/engine/install/), then run this again."; fi ;;
@@ -199,6 +313,10 @@ follow_logs() {
 
 valid_reserve() {
   case $1 in [0-9]|[1-9][0-9]|100) return 0 ;; *) return 1 ;; esac
+}
+
+valid_workers() {
+  case $1 in ''|0*|*[!0-9]*) return 1 ;; *) return 0 ;; esac
 }
 
 ask_reserve() {
@@ -398,6 +516,89 @@ sign_in() {
 }
 
 # ---------------------------------------------------------------------------------------------
+# What to work on
+# ---------------------------------------------------------------------------------------------
+
+# Live missions from the site, one per line: kind|id|continuation offer|label. The image's Python
+# reads the JSON, so nothing extra is needed on this computer.
+MENU_PY='import json, sys
+try:
+    data = json.load(sys.stdin)
+except ValueError:
+    sys.exit()
+def words(value, n):
+    return " ".join(str(value or "").replace("|", "/").split())[:n]
+for c in data.get("choices") or []:
+    if not isinstance(c, dict) or c.get("kind") == "auto" or c.get("compatible") is False:
+        continue
+    ident = words(c.get("slug") or c.get("id"), 80)
+    needs = c.get("needs")
+    needs = ", ".join(f"{k} {v}" for k, v in needs.items()) if isinstance(needs, dict) else ", ".join(map(str, needs)) if isinstance(needs, list) else needs
+    label = words(c.get("title") or ident, 70) + (" - " + words(c.get("purpose"), 90) if c.get("purpose") else "") + (" (needs " + words(needs, 60) + ")" if needs else "")
+    print("|".join([words(c.get("kind") or "mission", 20), ident, "", label]))
+    for r in c.get("resumable") or []:
+        if isinstance(r, dict) and (r.get("offer_id") or r.get("id")):
+            print("|".join([words(c.get("kind") or "mission", 20), ident, words(r.get("offer_id") or r.get("id"), 20),
+                             "   Continue from " + words(r.get("title") or r.get("summary") or r.get("next_action") or "an earlier checkpoint", 100)]))'
+
+fetch_missions() {
+  curl -fsS -H "Authorization: Bearer $KEY" "$BASE/challenge/api/work/missions?caps=$(caps)&model=$MODEL" 2>/dev/null \
+    | $DOCKER run --rm -i --entrypoint python3 $IMAGE -c "$MENU_PY" 2>/dev/null || true
+}
+
+# Sets LC_CHOICE (auto, or kind:id) and LC_RESUME (a continuation offer). LC_CHOICE from the environment wins; otherwise
+# the saved choice is kept. Only the interactive flow asks; unattended runs never wait for an answer.
+choose_mission() {
+  LC_RESUME=${LC_RESUME:-}
+  if [ -z "${LC_CHOICE:-}" ]; then
+    LC_CHOICE=$(cat "$DIR/choice" 2>/dev/null || true)
+    LC_CHOICE=${LC_CHOICE:-auto}
+    if [ -n "$INTERACTIVE" ]; then ask_mission; fi
+  fi
+  mkdir -p "$DIR"
+  (umask 077; printf '%s\n' "$LC_CHOICE" >"$DIR/choice")
+  export LC_CHOICE LC_RESUME
+  case $LC_CHOICE in auto) say "Following Longevidence priorities." ;; *) say "Working only on $LC_CHOICE." ;; esac
+}
+
+ask_mission() {
+  menu=$(fetch_missions | grep -v '^$' || true)
+  [ -n "$menu" ] || return 0
+  say ""
+  say "What should your agents work on?"
+  say "  1  Follow Longevidence priorities (the most useful work for this machine)"
+  default=1 i=1
+  while IFS="|" read -r kind id offer label; do
+    i=$((i + 1))
+    if [ "$kind:$id" = "$LC_CHOICE" ] && [ -z "$offer" ]; then default=$i; fi
+    say "  $i  $label"
+  done <<MENU
+$menu
+MENU
+  while :; do
+    printf 'Choose [%s]: ' "$default" >&2
+    read -r answer </dev/tty || answer=
+    answer=${answer:-$default}
+    case $answer in ''|*[!0-9]*) ;; *) [ "$answer" -le "$i" ] && [ "$answer" -ge 1 ] && break ;; esac
+    say "Enter a number from 1 to $i."
+  done
+  if [ "$answer" = 1 ]; then LC_CHOICE=auto; LC_RESUME=; return 0; fi
+  line=$(printf '%s\n' "$menu" | sed -n "$((answer - 1))p")
+  LC_CHOICE=$(printf '%s\n' "$line" | cut -d'|' -f1,2 | tr '|' :)
+  LC_RESUME=$(printf '%s\n' "$line" | cut -d'|' -f3)
+}
+
+# GPUs on this computer, passed to the container when Docker can hand them over, so claims list them.
+host_hardware() {
+  gpus=
+  if [ -n "$GPU" ]; then
+    gpus=$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits 2>/dev/null \
+      | awk -F', *' '{gsub(/"/, "", $1); printf "%s{\"model\": \"%s\", \"memory_gb\": %.1f}", (NR > 1 ? ", " : ""), $1, $2 / 1024}')
+  fi
+  printf '{"gpus": [%s]}' "$gpus"
+}
+
+# ---------------------------------------------------------------------------------------------
 # Starting a worker
 # ---------------------------------------------------------------------------------------------
 
@@ -420,13 +621,15 @@ start_worker() {
   access_for "$agent"
   $DOCKER rm -f "longevidence-$agent" >/dev/null 2>&1 || true
   # The values of these variables are read from this script's environment, not the command line.
-  export LC_API_KEY="$KEY" LC_AGENT="$agent" LC_MODEL="$MODEL" LC_EFFORT="$EFFORT" LC_CAPS="$CAPS" LC_BASE="$BASE"
+  LC_HARDWARE=$(host_hardware)
+  export LC_API_KEY="$KEY" LC_AGENT="$agent" LC_MODEL="$MODEL" LC_EFFORT="$EFFORT" LC_CAPS="$CAPS" LC_BASE="$BASE" LC_HARDWARE
   # --restart unless-stopped: comes back after a reboot or Docker restart until you run stop.
   # --user: your user id, so the shared login file stays owned by you.
   # shellcheck disable=SC2086
   $DOCKER run -d --name "longevidence-$agent" --hostname longevidence --restart unless-stopped --init \
     --user "$(id -u):$(id -g)" $GPU $ACCESS \
-    -e LC_API_KEY -e LC_AGENT -e LC_MODEL -e LC_EFFORT -e LC_CAPS -e LC_BASE -e LC_RESERVE_5H -e LC_RESERVE_WEEKLY \
+    -e LC_API_KEY -e LC_AGENT -e LC_MODEL -e LC_EFFORT -e LC_CAPS -e LC_BASE -e LC_WORKERS -e LC_RESERVE_5H -e LC_RESERVE_WEEKLY \
+    -e LC_CHOICE -e LC_RESUME -e LC_HARDWARE \
     $IMAGE >/dev/null
   STARTED="$STARTED $agent"
   say "Started $(label "$agent") in its sandbox${GPU:+ with your GPU}."
@@ -447,7 +650,7 @@ start_lab() {
   $DOCKER rm -f longevidence-lab >/dev/null 2>&1 || true
   # shellcheck disable=SC2086
   if $DOCKER run -d --name longevidence-lab --restart unless-stopped --init --user "$(id -u):$(id -g)" \
-    -p "127.0.0.1:$LAB_PORT:8767" $rooms -e LC_BASE $IMAGE \
+    -p "127.0.0.1:$LAB_PORT:8767" $rooms -e LC_BASE -e LC_WORKERS $IMAGE \
     sh -c 'mkdir -p /tmp/lab && curl -fsSL "$LC_BASE/challenge/lab/sandbox.py" -o /tmp/lab/sandbox.py && exec python3 /tmp/lab/sandbox.py' >/dev/null 2>&1; then
     say "  Watch:  http://127.0.0.1:$LAB_PORT/"
     # The viewer downloads itself first. Open the page once it answers.

@@ -78,9 +78,14 @@ new += f"""
 \t\t}}
 \t\trespond "{{err.status_text}}" {{err.status_code}}
 \t}}"""
+# Mission pages are server-rendered.
+documents_new = new
+new = documents_new.replace('/challenge/sources/\n', '/challenge/sources/ /challenge/missions /challenge/missions/*\n', 1)
 if new in text:
     print('API route already present; no config change.'); raise SystemExit(0)
-if sources_new in text:
+if documents_new in text:
+    old = documents_new
+elif sources_new in text:
     old = sources_new
 elif knowledge_new in text:
     old = knowledge_new

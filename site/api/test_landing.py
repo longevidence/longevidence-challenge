@@ -3,6 +3,7 @@ import datetime
 import io
 import json
 import queue
+import re
 import unittest
 import urllib.error
 import urllib.request
@@ -44,7 +45,7 @@ class Landing(test_accounts.Fixture):
         request = urllib.request.Request(self.base + path, method=method, headers={
             'Accept': 'text/html', 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate', **(headers or {})})
         with urllib.request.urlopen(request) as r:
-            r.read()
+            self.html = r.read()
             return r.status, r.headers
 
     def test_documents_and_clicks_are_counted_once(self):
@@ -59,6 +60,13 @@ class Landing(test_accounts.Fixture):
         self.assertEqual(self.send('join_clicked', choice='hero')[0], 202)
         self.assertEqual(self.events.get(timeout=1)['event'], 'join_clicked')
         self.assertTrue(self.events.empty())
+
+    def test_landing_offers_the_sandbox_and_one_agent_line(self):
+        html = (test_accounts.HERE.parent / 'dist/challenge/index.html').read_text()
+        self.assertEqual(re.findall(r'data-mode="(\w+)"', html), ['run', 'any'])
+        for old in ('Quickstart', 'Keep going', 'keep-going', 'claim one', 'does one task'):
+            self.assertNotIn(old, html)
+        self.assertEqual(self.send('prompt_copied', choice='any')[0], 202)
 
     def test_no_background_or_private_traffic(self):
         for h in [{'Sec-Fetch-Dest':'empty'}, {'User-Agent':'Twitterbot/1.0'}, {'Sec-Purpose':'prefetch'},
@@ -95,6 +103,27 @@ class Landing(test_accounts.Fixture):
         self.assertEqual(session.int >> 80, int(stamp.timestamp() * 1000))
         self.page('/challenge/', {'User-Agent':'Different browser'})
         self.assertNotEqual(self.events.get(timeout=1)['distinct_id'], views[0]['distinct_id'])
+
+    def test_exit_and_metrics_bound_to_one_document(self):
+        self.page('/challenge/?token=secret')
+        view = self.events.get(timeout=1)
+        match = re.search(rb'data-view="([0-9a-f]{32})"', self.html)
+        self.assertIsNotNone(match)
+        token = match[1].decode()
+        self.assertEqual(self.send('$pageleave', view='invalid')[0], 204)
+        self.assertEqual(self.send('$web_vitals', view=token, metrics={'LCP':-1})[0], 204)
+        self.assertEqual(self.send('$web_vitals', view=token, metrics={'LCP':123, 'url':'secret'})[0], 202)
+        self.assertEqual(self.send('$pageleave', view=token, duration=4)[0], 202)
+        self.assertEqual(self.send('$pageleave', view=token, duration=4)[0], 204)
+        metrics, leave = list(self.events.queue)
+        self.assertEqual(metrics['properties']['$web_vitals_LCP_value'], 123)
+        self.assertEqual(leave['properties']['$prev_pageview_duration'], 4)
+        for e in [metrics, leave]:
+            self.assertEqual(e['distinct_id'], view['distinct_id'])
+            self.assertEqual(e['properties']['$session_id'], view['properties']['$session_id'])
+            self.assertNotIn('secret', str(e))
+        self.page('/challenge/', {'DNT':'1'})
+        self.assertNotIn(b'data-view=', self.html)
 
     def test_visit_expires_after_inactivity(self):
         now = datetime.datetime.now(datetime.timezone.utc)

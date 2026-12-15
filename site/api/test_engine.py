@@ -254,7 +254,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn('href="#contribute"', board)
         self.assertEqual(board.count('id="contribute"'), 1)
-        self.assertEqual(re.findall(r'data-mode="(\w+)"', board), ['run', 'any', 'keep'])
+        self.assertEqual(re.findall(r'data-mode="(\w+)"', board), ['run', 'any'])
         self.assertIn('id="copy-prompt"', board)
         self.assertIn('src="/challenge/term.js', board)
         self.assertNotIn('Get the line', board)
@@ -597,16 +597,19 @@ class Engine(unittest.TestCase):
         code, types = self.j('/challenge/api/work/types')
         self.assertEqual(len(types['types']), 13)
 
+    def signin(self, handle, role='contributor'):
+        """A GitHub-signed-in account session (the only way into the admin desk)."""
+        with server.db() as c:
+            row = c.execute('SELECT id FROM accounts WHERE handle=?', (handle,)).fetchone()
+            aid = row[0] if row else c.execute('INSERT INTO accounts(handle,github_login,role,created_at) VALUES(?,?,?,?)', (handle, handle, role, engine.now())).lastrowid
+            return 'lc_user=' + accounts.new_session(c, aid)
+
     def test_admin_session_csrf_design_approval_reversal_and_scopes(self):
         h, design = self.lifecycle()
-        with server.db() as c:
-            token = engine.create_admin(c, 'daniel', 'owner', [], 'test')
         self.assertIn('sign-in', self.req('/challenge/admin')[1])
-        self.assertEqual(self.req('/challenge/admin/login', form={'token': 'wrong'})[0], 403)
-        code, _, headers = self.req('/challenge/admin/login', form={'token': token})
-        self.assertEqual(code, 303)
-        self.assertIn('HttpOnly', headers['Set-Cookie'])
-        cookie = headers['Set-Cookie'].split(';')[0]
+        self.assertEqual(self.req('/challenge/admin/login', form={'token': 'lca_anything'})[0], 403)   # pasted tokens are gone
+        self.assertIn('sign-in', self.req('/challenge/admin', cookie=self.signin('just-a-donor'))[1])
+        cookie = self.signin('daniel', 'admin')
         code, page, headers = self.req('/challenge/admin', cookie=cookie)
         self.assertIn('Maintainer desk', page)
         self.assertEqual(headers['Cache-Control'], 'no-store')
@@ -629,15 +632,16 @@ class Engine(unittest.TestCase):
         self.assertEqual(self.node_status(h2['id']), 'withdrawn')
         with server.db() as c:
             self.assertEqual(c.execute('SELECT status FROM work_tasks WHERE id=?', (redteam,)).fetchone()[0], 'closed')
-        # owner creates a steward scoped to cryopreservation, who cannot act on Rubisco work
-        code, page, _ = self.req('/challenge/admin/action', form={'csrf': csrf, 'do': 'add_admin', 'handle': 'cryo-steward', 'role': 'steward', 'scope': ['mp-02']}, cookie=cookie)
-        self.assertEqual(code, 200)
-        steward_token = page.split('<p class="mono">')[1].split('<')[0]
-        self.assertTrue(steward_token.startswith('lca_'))
-        code, _, headers = self.req('/challenge/admin/login', form={'token': steward_token}, ip='10.9.9.9')
-        scookie = headers['Set-Cookie'].split(';')[0]
+        # an admin makes a signed-in account steward of cryopreservation; it cannot act on Rubisco work
+        scookie = self.signin('cryo-steward')
+        with server.db() as c:
+            sid = c.execute("SELECT id FROM accounts WHERE handle='cryo-steward'").fetchone()[0]
+        self.assertEqual(self.req('/challenge/admin/action', form={'csrf': csrf, 'do': 'set_role', 'handle': 'cryo-steward', 'role': 'steward', 'reason': 'Looks after cryo.'}, cookie=cookie)[0], 303)
+        self.assertEqual(self.req('/challenge/admin/action', form={'csrf': csrf, 'do': 'set_areas', 'account': sid, 'area': ['mp-02']}, cookie=cookie)[0], 303)
         spage = self.req('/challenge/admin', cookie=scookie)[1]
-        self.assertNotIn('id="people"', spage)
+        self.assertIn('Maintainer desk', spage)
+        self.assertNotIn('/challenge/admin/people"', spage)
+        self.assertEqual(self.req('/challenge/admin/people', cookie=scookie)[0], 403)
         scsrf = spage.split('name="csrf" value="')[1].split('"')[0]
         code, body, _ = self.req('/challenge/admin/action', form={'csrf': scsrf, 'do': 'decide', 'submission': sub, 'verdict': 'accept', 'note': 'Looks fine to me.'}, cookie=scookie)
         self.assertEqual(code, 403)
@@ -875,6 +879,30 @@ class Engine(unittest.TestCase):
             self.assertEqual(json.loads((lab / 'pocket-lab-status.json').read_text())['phase'], 'stopped')
         with server.db() as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM nodes WHERE kind='hypothesis' AND status='proposed'").fetchone()[0], 2)
+
+    def test_parallel_workers_have_distinct_tasks_and_lab_rooms(self):
+        agent = json.dumps([sys.executable, str(HERE / 'fake_agent.py')])
+        with tempfile.TemporaryDirectory() as work:
+            home = Path(work) / 'codex'
+            home.mkdir()
+            env = dict(os.environ, HOME=str(home), LC_WORKERS='2', POCKET_LAB_LOG='')
+            out = subprocess.run([sys.executable, str(WORKER), '--base', self.base, '--agent', agent,
+                                  '--key', self.key('alice'), '--model', 'fake', '--caps', 'web',
+                                  '--types', 'hypothesize', '--idle-wait', '1', '--max-hours', '0.003', '--max-tasks', '1',
+                                  '--reserve-5h', '0', '--reserve-weekly', '0'],
+                                 cwd=home, capture_output=True, text=True, timeout=30, env=env)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            tasks = list((home / 'longevidence-work').rglob('T-*'))
+            self.assertEqual(len({t.name for t in tasks}), 2, out.stdout)
+            self.assertEqual(len({t.parent for t in tasks}), 2)
+            feed = subprocess.check_output([sys.executable, '-c',
+                'from sandbox import Feed, Path; print(Feed(Path.cwd().parent).read(None)[1].decode())'],
+                cwd=home, env=dict(env, PYTHONPATH=str(WORKER.parent / 'lab')), text=True)
+            rooms = json.loads(feed)['rooms']
+            self.assertEqual(set(rooms), {'codex', 'codex-2'})
+            for room in rooms.values():
+                self.assertEqual(room['phase'], 'stopped')
+                self.assertIn('Submitted W-', room['log'])
 
     def test_worker_say_appends_a_pocket_lab_update(self):
         with tempfile.TemporaryDirectory() as home:

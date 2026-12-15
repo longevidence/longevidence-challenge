@@ -14,8 +14,10 @@ Research engine (typed tasks, research graph, review, admin):
   GET  /challenge/api/work/me   (200 {handle, role} for a valid key, else 401)
   POST /challenge/api/work/claim | /api/work/release | /api/work/submit   (claim and submit need Authorization: Bearer lck_...; a lease carries its account)
 
-Admin (token, or GitHub sign-in for accounts with the admin role):
-  GET  /challenge/admin | /admin/live | /admin/live.json | POST /admin/login | /admin/action | /admin/logout
+Admin (GitHub sign-in for accounts with the admin or steward role; stewards see their problem areas):
+  GET  /challenge/admin | /admin/live | /admin/live.json | /admin/people[/<id>] | /admin/activity | POST /admin/action | /admin/logout
+  Research director skill (director.py, director_auth.py): POST /challenge/auth/device/start | /auth/device/poll,
+  GET /challenge/admin/api/portfolio | /api/events | /api/missions/<id|slug>, POST /challenge/admin/api/preview | /api/apply | /api/logout
 
 Flood protection: per-address request limits and a cap on requests in flight (see ratelimit.py).
 
@@ -24,10 +26,9 @@ Contributor accounts (see accounts.py for config):
   GET  /challenge/account | POST /account/key | /account/handle | /account/anonymous | /account/logout
 
 Admin CLI: python3 server.py list | review <n> <status> --reviewer <name> --kind human|agent --note <reason> --evidence <public-url> --expected-review <version> --digest <sha256>
-           python3 server.py admin-create <handle> [--role owner|steward] [--scope <problem-id> ...]   (prints a one-time token)
            python3 server.py invite [--label <name>] [--uses N]      (prints a researcher invite link)
            python3 server.py seeder <handle> [--create] [--off]      (API access for adding questions; --create prints a key)
-           python3 server.py role <handle> contributor|researcher|admin
+           python3 server.py role <handle> contributor|researcher|steward|admin   (steward areas: the People page or the director skill)
            python3 server.py question-status <id> open|pinned|parked --by <handle> --note <reason>
            python3 server.py data-release <source> <version> [--url <release notes>]   (queues reruns of results on older releases)
            python3 server.py releases-check   (asks the watched sources for their current release now; the server does this daily)
@@ -52,6 +53,9 @@ import ratelimit
 import landing
 import releases
 import knowledge_api
+import mission_routes
+import director_auth
+import director
 import datetime, hashlib, html, json, os, re, secrets, sqlite3, sys, threading, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -94,6 +98,7 @@ def init_db():
         review_store.migrate(c)
         engine.migrate(c)
         accounts.migrate(c)
+        mission_routes.migrate(c)
         if not c.execute("SELECT 1 FROM meta WHERE k='salt'").fetchone():
             c.execute("INSERT INTO meta VALUES('salt', ?)", (secrets.token_hex(16),))
     with _init_lock, db() as c:
@@ -378,6 +383,16 @@ class Handler(BaseHTTPRequestHandler):
             body = json.dumps(body, ensure_ascii=False, indent=2)
         data = body.encode() if isinstance(body, str) else body
         document = code == 200 and self.command == 'GET' and ctype.startswith('text/html')
+        if document:
+            try:
+                view = landing.document(BASE, self.path, self.headers, client_ip(self))
+                if view:
+                    scripts = ('<script defer src="/challenge/assets/web-vitals-5.1.0.js"></script>'
+                               f'<script defer src="/challenge/measure.js?v=2" data-view="{view}"></script>')
+                    data = data.replace(b'</head>', scripts.encode() + b'</head>', 1)
+                    extra = {**(extra or {}), 'Cache-Control': 'private, no-store'}
+            except Exception as exc:
+                print('Pageview failed', type(exc).__name__, file=sys.stderr)
         if document and 'Cache-Control' not in (extra or {}):
             extra = {**(extra or {}), 'Cache-Control': 'no-cache'}
         self.send_response(code)
@@ -390,11 +405,6 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != 'HEAD':
             self.wfile.write(data)
-        if document:
-            try:
-                landing.document(BASE, self.path, self.headers, client_ip(self))
-            except Exception as exc:
-                print('Pageview failed', type(exc).__name__, file=sys.stderr)
 
     def html(self, code, body):
         self.send(code, body, 'text/html; charset=utf-8')
@@ -423,13 +433,10 @@ class Handler(BaseHTTPRequestHandler):
         return None
 
     def admin_session(self, c):
-        """A token session from the admin table, or a signed-in account with the admin role (GitHub sign-in)."""
-        admin = engine.session_admin(c, self.cookie('lc_admin'))
-        if admin:
-            return admin
+        """A GitHub-signed-in account with the admin or steward role. scopes is None for admins, else the steward's problem ids."""
         sess = accounts.session(c, self.cookie('lc_user'))
-        if sess and sess['role'] == 'admin':
-            return {'handle': sess['handle'], 'role': 'owner', 'scopes': ['*'], 'csrf': sess['csrf'], 'via': 'account'}
+        if sess and sess['role'] in ('admin', 'steward'):
+            return {'id': sess['id'], 'handle': sess['handle'], 'role': sess['role'], 'scopes': accounts.scopes(c, sess), 'csrf': sess['csrf'], 'via': 'account'}
         return None
 
     def private_html(self, code, body, extra=None, title='Admin', head=''):
@@ -490,13 +497,6 @@ class Handler(BaseHTTPRequestHandler):
             with db() as c:
                 self.html(200, page('Research sources', work_views.sources_page(c),
                                     'Find research databases, registries and full text, with access details and citation counts.'))
-            return True
-        if p in ('/challenge/map', '/challenge/map/'):
-            with db() as c:
-                self.html(200, page('Research map', work_views.map_page(c, BASE),
-                                    'Explore connected questions about aging, open tasks and the results of hypothesis tests.',
-                                    head='<link rel="stylesheet" href="/challenge/map.css?v=2">'
-                                         '<script defer src="/challenge/map.js?v=1"></script>'))
             return True
         if not p.startswith('/challenge/api/work/'):
             return False
@@ -594,8 +594,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise Invalid('Body must be a JSON object')
                 status = work_types.choice(body.get('status', 'candidate'), 'status', engine.SOURCE_STATUSES)
                 actor = accounts.public_handle(account)
-                if status != 'candidate' and account['role'] not in ('researcher', 'admin'):
-                    raise engine.Rejected('Only researchers and admins can change source status.', 403)
+                if status != 'candidate' and account['role'] not in ('researcher', 'steward', 'admin'):
+                    raise engine.Rejected('Only researchers, stewards and admins can change source status.', 403)
                 if status != 'candidate' and 'url' not in body:
                     source = engine.promote_source(c, body.get('slug'), status, actor)
                     code = 200
@@ -607,37 +607,11 @@ class Handler(BaseHTTPRequestHandler):
                                                       (source['slug'],)).fetchone()[0]
                     code = 201
             return self.send(code, {'source': source})
-        if sub == 'claim':
-            body = self.json_body() or {}
-            if not isinstance(body, dict):
-                raise Invalid('Body must be a JSON object')
-            caps = work_types.clean_caps(body.get('caps') or [])
-            types = [x for x in body.get('types') or [] if x in work_types.TYPES] or None
-            model = work_types.text(body.get('model'), 'model', 60, False)
-            ip_hash = self.ip_hash()
-            with db() as c:
-                account = accounts.by_key(c, self.headers.get('Authorization'))
-                if not account:
-                    raise engine.Rejected(SIGN_IN, 401)
-            with db() as c:
-                task, token = engine.claim(c, caps, types, accounts.public_handle(account), model, ip_hash,
-                                           work_types.text(body.get('program'), 'program', 60, False), work_types.text(body.get('problem'), 'problem', 60, False),
-                                           account_id=account['id'])
-                if task is not None:
-                    pk = engine.packet(c, task, BASE)
-                    c.execute('UPDATE leases SET account_id=? WHERE token_hash=?', (account['id'], engine.token_hash(token)))
-            if task is None:
-                ratelimit.traffic.add('unmet_claims')
-                return self.send(404, {'error': 'No task matches your capabilities right now. In keep-going mode, wait a few minutes and claim again.',
-                                       'no_tasks': True})
-            knowledge_api.packet(pk,BASE)
-            return self.send(201, {'lease': token, 'note': 'The lease is your ticket for submitting. It does not expire, and other agents may get the same task.',
-                                   'release': f'{BASE}/challenge/api/work/release', 'task': pk})
         if sub in ('heartbeat', 'release'):
             body = self.json_body() or {}
             token = body.get('lease') if isinstance(body, dict) else None
             with db() as c:
-                if sub == 'heartbeat':   # kept so older agents and workers keep working; tickets no longer expire
+                if sub == 'heartbeat':   # handoffs.py answers heartbeats; this stays only if that module is absent
                     engine.lease(c, token)
                 else:
                     engine.release(c, token)
@@ -832,7 +806,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.account_html(200, account_views.signin_page(accounts.github_ready(), campaign_query=suffix))
                 key = accounts.visible_key(c, sess)
                 msg = (q.get('msg') or [None])[0]
-                return self.account_html(200, account_views.account_page(sess, BASE, key, msg and msg[:200]))
+                return self.account_html(200, account_views.account_page(sess, BASE, key, msg and msg[:200],
+                                                                          director=account_views.director_card(sess, BASE, director_auth.account_section(c, sess))))
         return self.send(404, {'error': 'Not found'})
 
     def auth_post(self, p):
@@ -857,7 +832,8 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     accounts.set_handle(c, sess, field('handle'))
                 except work_types.Invalid as exc:
-                    return self.account_html(400, account_views.account_page(sess, BASE, new_key=accounts.visible_key(c, sess), error=str(exc)))
+                    return self.account_html(400, account_views.account_page(sess, BASE, new_key=accounts.visible_key(c, sess), error=str(exc),
+                                                                              director=account_views.director_card(sess, BASE, director_auth.account_section(c, sess))))
                 return self.redirect('/challenge/account?msg=Handle+saved.')
         return self.send(404, {'error': 'Not found'})
 
@@ -878,43 +854,44 @@ class Handler(BaseHTTPRequestHandler):
 
     def admin_post(self, p):
         form = urllib.parse.parse_qs(self.read_body(32 * 1024).decode('utf-8', 'replace'))
-        secure = '; Secure' if BASE.startswith('https') else ''
-        if p == '/challenge/admin/login':
-            ip = client_ip(self)
-            if _login_failures(ip) >= 10:
-                return self.private_html(429, admin_views.login_page('Too many attempts. Try again later.', accounts.github_ready()))
-            with db() as c:
-                admin = engine.admin_by_token(c, (form.get('token') or [''])[0].strip())
-                if not admin:
-                    _login_failed(ip)
-                    return self.private_html(403, admin_views.login_page('That token is not valid.', accounts.github_ready()))
-                sid = engine.new_session(c, admin['handle'])
-                engine.event(c, 'admin.login', admin['handle'])
-            return self.send(303, '', 'text/plain', {'Location': '/challenge/admin', 'Cache-Control': 'no-store',
-                                                     'Set-Cookie': f'lc_admin={sid}; Path=/challenge/admin; HttpOnly; SameSite=Strict; Max-Age=43200{secure}'})
+        if p == '/challenge/admin/login':   # pasted admin tokens are gone; everyone signs in with GitHub
+            return self.private_html(403, admin_views.login_page('Admin tokens no longer work. Sign in with GitHub.', accounts.github_ready()))
         with db() as c:
             admin = self.admin_session(c)
             if not admin or not secrets.compare_digest((form.get('csrf') or [''])[0], admin['csrf']):
                 return self.private_html(403, admin_views.login_page('Your session expired. Sign in again.', accounts.github_ready()))
-            logout = p == '/challenge/admin/logout'
-            if logout:
-                engine.end_session(c, self.cookie('lc_admin'))
-                if admin.get('via') == 'account':
-                    accounts.end_session(c, self.cookie('lc_user'))
-        if logout:
-            return self.redirect('/challenge/admin', [f'lc_admin=; Path=/challenge/admin; HttpOnly; SameSite=Strict; Max-Age=0{secure}', self.user_cookie('', 0)]
-                                 if admin.get('via') == 'account' else [f'lc_admin=; Path=/challenge/admin; HttpOnly; SameSite=Strict; Max-Age=0{secure}'])
+            if p == '/challenge/admin/logout':
+                accounts.end_session(c, self.cookie('lc_user'))
+                return self.redirect('/challenge/admin', [self.user_cookie('', 0)])
+        nxt = (form.get('next') or [''])[0]
+        nxt = nxt if re.fullmatch(r'/challenge/admin(/[A-Za-z0-9/_.-]{0,80})?(\?[A-Za-z0-9=&_.%-]{0,200})?', nxt) else ''
         try:
             with db() as c:
                 admin = self.admin_session(c)
                 message, token_notice = admin_views.act(c, admin, form, BASE)
         except (work_types.Invalid, engine.Rejected, ValueError) as exc:
+            director.refuse_web(db, admin, form, exc)
             with db() as c:
-                return self.private_html(getattr(exc, 'code', 400), admin_views.dashboard(c, self.admin_session(c), f'Not done: {exc}'))
+                admin = self.admin_session(c)
+                return self.private_html(getattr(exc, 'code', 400), self.admin_view(c, admin, nxt, f'Not done: {exc}'))
         if token_notice:
             with db() as c:
                 return self.private_html(200, admin_views.dashboard(c, self.admin_session(c), message, token_notice))
-        return self.send(303, '', 'text/plain', {'Location': '/challenge/admin?' + urllib.parse.urlencode({'msg': message}), 'Cache-Control': 'no-store'})
+        target = nxt or '/challenge/admin'
+        return self.send(303, '', 'text/plain', {'Location': target + ('&' if '?' in target else '?') + urllib.parse.urlencode({'msg': message}), 'Cache-Control': 'no-store'})
+
+    def admin_view(self, c, admin, nxt, msg):
+        """Re-render the page a desk form came from, with a message."""
+        path, _, query = (nxt or '/challenge/admin').partition('?')
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
+        m = re.fullmatch(r'/challenge/admin/people/(\d{1,9})', path)
+        if m and admin['scopes'] is None:
+            return admin_views.person_page(c, admin, int(m.group(1)), q, msg)
+        if path.rstrip('/') == '/challenge/admin/people' and admin['scopes'] is None:
+            return admin_views.people_page(c, admin, q, msg)
+        if path.rstrip('/') == '/challenge/admin/activity' and admin['scopes'] is None:
+            return admin_views.activity_page(c, admin, q, msg)
+        return admin_views.dashboard(c, admin, msg)
 
     def do_HEAD(self):
         self.do_GET()
@@ -952,6 +929,8 @@ class Handler(BaseHTTPRequestHandler):
             if p in landing.STATIC_PAGES:
                 root = Path(STATIC_DIR) / 'challenge' if STATIC_DIR else TASKS_DIR.parent
                 return self.html(200, (root / landing.STATIC_PAGES[p]).read_bytes())
+            if mission_routes.handle(self, 'GET', p, q):
+                return
             if p.rstrip('/') in ('/challenge/knowledge','/commons') or p.startswith('/challenge/api/kb/') or p=='/challenge/api/kb':
                 location = p.removeprefix('/challenge') if p.startswith('/challenge/api/') else '/knowledge'
                 return self.send(308,'',extra={'Location': location+('?' + url.query if url.query else '')})
@@ -1043,13 +1022,18 @@ class Handler(BaseHTTPRequestHandler):
         data = self.json_body(2048)
         if isinstance(data, dict) and data.get('event') == '$pageview':
             return self.send(204, '')  # Old cached scripts. The HTML request already counted.
+        if isinstance(data, dict) and data.get('event') in ('$pageleave', '$web_vitals'):
+            if landing.followup(data):
+                return self.send(202, {'ok': True})
+            return self.send(204, '')
         props = landing.properties(data)
         if props is None:
             return self.send(400, {'error': 'Invalid landing event'})
         if data['event'] == 'commons_view':
             view = props['view']
             path = '/knowledge' if view == 'home' else '/knowledge/' + view
-            landing.capture('$pageview', {}, path, client_ip(self), self.headers)
+            view = landing.capture('$pageview', {}, path, client_ip(self), self.headers)
+            return self.send(202, {'ok': True, 'view': view})
         else:
             landing.capture(data['event'], props)
         return self.send(202, {'ok': True})
@@ -1059,6 +1043,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if p.rstrip('/') in ('/mcp','/challenge/api/kb/mcp') or p.startswith('/api/kb/'):
                 return knowledge_api.handle(self,p.removeprefix('/challenge'),{},BASE,page,post=True)
+            if mission_routes.handle(self, 'POST', p, urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)):
+                return
             if p == '/challenge/api/visit':
                 return self.landing_event()
             if p.startswith('/challenge/api/work/'):
@@ -1120,16 +1106,6 @@ class Handler(BaseHTTPRequestHandler):
                  '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png'}
         self.send(200, target.read_bytes(), types.get(target.suffix, 'application/octet-stream'))
 
-_failures = {}
-
-def _login_failures(ip):
-    cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)
-    _failures[ip] = [t for t in _failures.get(ip, []) if t > cutoff]
-    return len(_failures[ip])
-
-def _login_failed(ip):
-    _failures.setdefault(ip, []).append(datetime.datetime.now(datetime.timezone.utc))
-
 def cli(argv):
     init_db()
     if argv[0] == 'sources-sync':
@@ -1137,15 +1113,6 @@ def cli(argv):
             c.execute('BEGIN IMMEDIATE')
             summary = engine.sync_sources(c)
         print(json.dumps(summary))
-        return
-    if argv[0] == 'admin-create':
-        parser=argparse.ArgumentParser(description='Create an admin and print a one-time token.')
-        parser.add_argument('handle');parser.add_argument('--role',choices=engine.ROLES,default='owner');parser.add_argument('--scope',action='append',default=[])
-        a=parser.parse_args(argv[1:])
-        with db() as c:
-            try: token=engine.create_admin(c,a.handle,a.role,a.scope,'cli')
-            except work_types.Invalid as exc: raise SystemExit(str(exc))
-        print(token)
         return
     if argv[0] == 'invite':
         parser = argparse.ArgumentParser(description='Print an invite link for researchers.')
@@ -1164,7 +1131,7 @@ def cli(argv):
         print(key or ('Access removed.' if a.off else 'Access given.'))
         return
     if argv[0] == 'role':
-        parser = argparse.ArgumentParser(description='Set an account role: contributor, researcher (adds questions) or admin (maintainer desk and live dashboard).')
+        parser = argparse.ArgumentParser(description='Set an account role: contributor, researcher (adds questions), steward (steers named problem areas) or admin.')
         parser.add_argument('handle'); parser.add_argument('role', choices=accounts.ROLES)
         a = parser.parse_args(argv[1:])
         with db() as c:

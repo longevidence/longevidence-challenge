@@ -78,6 +78,35 @@ def clean_caps(raw):
     return ([x for x in out if not x.startswith('data:')] + data)[:MAX_CAPS]
 
 
+NEEDS = ('ram_gb', 'gpu_memory_gb', 'disk_gb', 'cpu_cores')   # plus 'gpu': true or a model name fragment
+DIFFICULTIES = ('housekeeping', 'research')
+
+
+def clean_needs(raw):
+    """Hardware a task needs to run, e.g. {"ram_gb": 16, "gpu_memory_gb": 24, "disk_gb": 50, "gpu": true}. Empty means any machine."""
+    if raw in (None, ''):
+        return {}
+    if not isinstance(raw, dict):
+        raise Invalid('needs must be an object such as {"ram_gb": 16, "gpu_memory_gb": 24, "disk_gb": 50, "gpu": true}')
+    unknown = set(raw) - set(NEEDS) - {'gpu'}
+    if unknown:
+        raise Invalid('Unknown needs: ' + ', '.join(sorted(unknown)) + '. Known: ' + ', '.join(NEEDS + ('gpu',)))
+    out = {}
+    for k in NEEDS:
+        v = raw.get(k)
+        if v in (None, 0):
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 100000:
+            raise Invalid(f'needs.{k} must be a positive number')
+        out[k] = v
+    g = raw.get('gpu')
+    if isinstance(g, str) and g.strip():
+        out['gpu'] = text(g, 'needs.gpu', 60)
+    elif g is True or 'gpu_memory_gb' in out:
+        out['gpu'] = True
+    return out
+
+
 def data_caps(caps):
     return {x for x in caps if x.startswith('data:')}
 

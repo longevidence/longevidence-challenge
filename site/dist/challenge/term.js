@@ -1,17 +1,16 @@
-// The three-tab contribute box (landing and account). Texts come from data-run/data-any/data-keep on .term when set
-// (the account page fills in the API key); otherwise they are built from the current origin.
+// The contribute box (landing, account and leaderboard): the Local sandbox command or the agent line. Texts come from
+// data-run/data-any on .term when set (the account page adds the API key); otherwise they are built from the current origin.
+const INVITATION = "Read {base}/join.txt and contribute continuously, one task at a time. Protect my quota using the local checks. Stop when I ask or a protected limit is reached.";  // generated from site/instructions/invitation.txt
 const term = document.querySelector('.term');
 if (term) {
   const promptElement = term.querySelector('#agent-prompt');
   const hintElement = term.querySelector('#prompt-hint');
   const statusElement = term.querySelector('#copy-status');
   const origin = window.location.origin;
-  const instructionsURL = `${origin}/challenge/join.txt`;
-  const agentHint = term.dataset.agentHint || 'Paste into Codex, Antigravity or any other coding agent. This runs with your configured permissions in the folder you start it in.';
+  const agentHint = term.dataset.agentHint || 'Paste into Codex, Antigravity or any other coding agent. It works one task at a time until you stop it, with the permissions you’ve set, in the folder you start it in.';
   const modes = {
     run: {text: term.dataset.run || `curl -fsSL ${origin}/challenge/go | sh`, hint: hintElement.textContent, shell: true},
-    any: {text: term.dataset.any || `Read ${instructionsURL}, then claim one Longevidence Challenge research task, complete it and submit it.`, hint: agentHint},
-    keep: {text: term.dataset.keep || `Read ${instructionsURL} and keep doing Longevidence Challenge research tasks in keep-going mode without stopping until told to.`, hint: agentHint},
+    any: {text: term.dataset.any || INVITATION.replace('{base}', origin), hint: agentHint},
   };
   let promptText = modes.run.text;
   const show = text => { promptElement.textContent = text.replace(' | ', ' | '); };

@@ -84,9 +84,7 @@
       : params.get('q') ? 'search'
       : params.get('kind')==='question' ? 'questions'
       : view==='list' || params.get('kind') ? 'library' : 'home';
-    fetch('/challenge/api/visit', {method:'POST', credentials:'omit', keepalive:true,
-      referrerPolicy:'origin', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({event:'commons_view',choice})}).catch(()=>{});
+    window.commonsNavigation?.(choice);
   }
   async function navigate(href,back=false){
     const url=new URL(href,location.href);

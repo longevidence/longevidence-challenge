@@ -18,6 +18,14 @@ worker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(worker)
 
 RESERVES = {'5h': 20, 'weekly': 20}
+CURRENT = json.loads((WORKER.parent / 'releases/current.json').read_text())
+RELEASE = worker.load_release(WORKER.parent / 'releases' / CURRENT['version'], CURRENT['digest'])
+
+
+def offline():
+    """The worker loop against the built release, with no release fetches or mission client."""
+    return [patch.object(worker, 'find_release', return_value=RELEASE), patch.object(worker, 'live_release', return_value=RELEASE),
+            patch.object(worker, 'load_mission_client', return_value=None)]
 NOW = 1800000000
 
 
@@ -137,6 +145,29 @@ print(json.dumps(dict(id=2,result=dict(rateLimits=dict(primary=bucket), private=
             self.assertNotIn('secret', r.stdout)
             self.assertTrue(json.loads(r.stdout)['can_start'])
 
+    def test_wait_holds_locally_until_a_task_can_start(self):
+        paused, ok = status([('5h', 10, NOW + 200), ('weekly', 100, None)]), status([('5h', 100, None), ('weekly', 100, None)])
+        out = io.StringIO()
+        with patch.object(worker, 'quota_status', side_effect=[paused, paused, ok]) as check, \
+                patch.object(worker, 'wait', return_value=False) as wait, redirect_stdout(out):
+            worker.main(['--agent', 'codex', '--quota', '--wait'])
+        self.assertEqual(check.call_count, 3)
+        self.assertEqual(wait.call_count, 2)
+        self.assertTrue(json.loads(out.getvalue())['can_start'])
+
+    def test_hardware_and_quota_need_no_key_or_helper_modules(self):
+        with tempfile.TemporaryDirectory() as home:
+            r = subprocess.run([sys.executable, '-I', '-c', 'import runpy, sys; sys.argv = ["worker.py", "--hardware"]; '
+                                f'runpy.run_path({str(WORKER)!r}, run_name="__main__"); print("mission_client" in sys.modules)'],
+                               env={'PATH': '/usr/bin:/bin', 'HOME': home}, text=True, capture_output=True, timeout=10, check=True)
+        hw, loaded = r.stdout.splitlines()
+        hw = json.loads(hw)
+        self.assertEqual(loaded, 'False')
+        self.assertGreater(hw['cpu_cores'], 0)
+        self.assertIn('disk_free_gb', hw)
+        self.assertEqual(hw['gpus'], [])
+        self.assertTrue({'os', 'arch', 'ram_gb'} <= set(hw))
+
     def test_probe_errors_fail_closed_without_raw_diagnostics(self):
         for exc in (FileNotFoundError(), subprocess.TimeoutExpired('secret', 1), ValueError('secret')):
             with patch.object(worker, 'codex_limits', side_effect=exc):
@@ -159,25 +190,67 @@ class WorkerTests(unittest.TestCase):
                                    'task', 2, None, lambda: paced, os.environ)
         self.assertEqual(out, 'task\n')
 
-    def test_pause_before_claim_then_release_instead_of_retry(self):
-        ok = [('5h', 100, None), ('weekly', 100, None)]
-        paused = [('5h', 100, None), ('weekly', 10, time.time() + 200)]
+    def test_cli_window_exit_and_explicit_checkpoint(self):
+        for text in ('You have hit your usage limit', 'LC_CHECKPOINT', 'Rate limit exceeded'):
+            with self.assertRaises(worker.QuotaPause):
+                worker.run_agent([sys.executable, '-c', f'print({text!r})'], 'task', 5, None, None, os.environ)
+
+    def test_checkpoint_survives_restart_without_new_claim(self):
         task = {'ref': 'test', 'title': 'test', 'type': 'test'}
         with tempfile.TemporaryDirectory() as work, patch.object(worker, 'STOP_FILE', Path(work) / 'stop'), \
                 patch.object(worker, 'API_KEY', 'test'), patch.object(worker.signal, 'signal'), \
+                offline()[0], offline()[1], offline()[2], \
+                patch.object(worker, 'lab_status'), patch.object(worker, 'lab_event'), \
+                patch.object(worker, 'call', side_effect=[(201, {'task': task, 'lease': 'a'}),
+                             (201, {'ref': 'r', 'url': 'u'})]) as call, \
+                patch.object(worker, 'wait', side_effect=SystemExit), redirect_stdout(io.StringIO()):
+            cli = """
+import sys
+from pathlib import Path
+progress = Path('PROGRESS.md')
+prompt = sys.stdin.read()
+if not progress.exists():
+    progress.write_text('Source verified. Next step: calculate.')
+    sys.exit('Usage limit reached')
+assert 'This task was interrupted' in prompt
+assert progress.read_text() == 'Source verified. Next step: calculate.'
+print('{"result":{}}')
+"""
+            args = ['--agent', json.dumps([sys.executable, '-c', cli]), '--workdir', work, '--max-tasks', '1',
+                    '--reserve-5h', '0', '--reserve-weekly', '0']
+            with self.assertRaises(SystemExit):
+                worker.main(args)
+            ticket, = Path(work).glob('.pending-*.json')
+            self.assertEqual(ticket.stat().st_mode & 0o777, 0o600)
+            worker.main(args)
+            self.assertFalse(ticket.exists())
+            self.assertEqual([c.args[1] for c in call.call_args_list], ['/claim', '/submit'])
+
+    def test_pause_before_claim_and_resume_same_ticket_on_reset(self):
+        ok = [('5h', 100, None), ('weekly', 100, None)]
+        paused = [('5h', 10, time.time() + 200), ('weekly', 100, None)]
+        task = {'ref': 'test', 'title': 'test', 'type': 'test'}
+        with tempfile.TemporaryDirectory() as work, patch.object(worker, 'STOP_FILE', Path(work) / 'stop'), \
+                patch.object(worker, 'API_KEY', 'test'), patch.object(worker.signal, 'signal'), \
+                offline()[0], offline()[1], offline()[2], \
                 patch.object(worker, 'quota_readings', side_effect=[paused, ok, paused, ok]), \
                 patch.object(worker, 'wait', return_value=False) as wait, \
-                patch.object(worker, 'call', side_effect=[(201, {'task': task, 'lease': 'a'}), (200, {}),
-                             (201, {'task': task, 'lease': 'b'}), (201, {'ref': 'r', 'url': 'u'})]) as call, \
+                patch.object(worker, 'call', side_effect=[(201, {'task': task, 'lease': 'a'}), (201, {'ref': 'r', 'url': 'u'})]) as call, \
                 patch.object(worker, 'run_agent', side_effect=['bad', '{"result":{}}']) as run, redirect_stdout(io.StringIO()):
             worker.main(['--agent', 'codex', '--workdir', work, '--max-tasks', '1',
                          '--reserve-5h', '25', '--reserve-weekly', '30'])
-            wait.assert_called_once()
-            self.assertEqual([c.args[1] for c in call.call_args_list], ['/claim', '/release', '/claim', '/submit'])
+            self.assertEqual(wait.call_count, 2)
+            self.assertEqual([c.args[1] for c in call.call_args_list], ['/claim', '/submit'])
+            self.assertEqual(call.call_args.args[2]['lease'], 'a')
+            self.assertIn('handoff/NOTES.md', run.call_args.args[1])
+            self.assertEqual(call.call_args_list[0].args[2]['release_digest'], RELEASE['digest'])
+            self.assertEqual(run.call_args_list[0].args[3], run.call_args_list[1].args[3])
             self.assertEqual(run.call_count, 2)
             env = run.call_args.args[-1]
             self.assertEqual(env['LC_RESERVE_WEEKLY'], '30')
-            self.assertEqual(env['LC_QUOTA_WORKER'], str(WORKER))
+            self.assertEqual(env['LC_QUOTA_WORKER'], str((RELEASE['dir'] / 'worker.py').resolve()))
+            self.assertEqual(env['LC_WORKER_CHILD'], '1')
+            self.assertNotIn('LC_API_KEY', env)
             self.assertNotIn('remaining_percent', json.dumps(call.call_args.args))
 
 

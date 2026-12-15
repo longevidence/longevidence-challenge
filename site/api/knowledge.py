@@ -110,6 +110,10 @@ class Graph:
         if not url:
             return
         internal = re.fullmatch(r'https://longevidence[.]org/challenge/([nw])/(\d{1,9})/?',url)
+        mission = re.fullmatch(r'https://longevidence[.]org/challenge/missions/([a-z0-9-]{2,60})/?',url)
+        if mission:
+            self.link(src,relation,'M-'+mission[1],item)
+            return 'M-'+mission[1]
         if internal:
             key = ref(internal[1].upper(),int(internal[2]))
             self.link(src,relation,key,item)
@@ -219,12 +223,33 @@ class Graph:
                 for item in r.get(field) or []:
                     self.citation(key, role, item)
 
+        self.missions(db, base)
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='submissions'").fetchone():
             for row in db.execute('SELECT id,card_json,status FROM submissions ORDER BY id'):
                 card = json.loads(row['card_json'])
                 key = ref('L',row['id'])
                 self.add(key,'card',card['source']['title'],card['summary'],base+'/c/'+str(row['id']),row['status'])
                 self.citation(key,'cites',card['source'])
+
+    def missions(self, db, base):
+        """Missions and their recorded links to questions, records and submissions, so Commons records lead back to the
+        mission working on them. Only the public mission record: no attempts, checkpoints or decisions waiting."""
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='missions'").fetchone():
+            return
+        for m in db.execute("SELECT id,slug,title,objective,priority,status,program_id,revision FROM missions ORDER BY id"):
+            key = 'M-' + m['slug']
+            self.add(key, 'mission', m['title'], m['objective'], base + '/missions/' + m['slug'], m['status'],
+                     program=m['program_id'], priority=m['priority'], revision=m['revision'])
+            self.link(key, 'in_program', 'P-' + m['program_id'])
+        slugs = {r['id']: r['slug'] for r in db.execute('SELECT id,slug FROM missions')}
+        for l in db.execute('SELECT mission_id,target_type,target_id,relation,note FROM mission_links ORDER BY mission_id'):
+            if l['mission_id'] not in slugs or not l['target_id'].isdigit() and l['target_type'] != 'program':
+                continue
+            target = {'question': lambda i: ref('N', int(i)), 'node': lambda i: ref('N', int(i)), 'submission': lambda i: ref('W', int(i)),
+                      'mission': lambda i: 'M-' + slugs.get(int(i), ''), 'program': lambda i: 'P-' + i}.get(l['target_type'])
+            if target:
+                self.link('M-' + slugs[l['mission_id']], 'mission_' + l['relation'], target(l['target_id']),
+                          dict(note=l['note']) if l['note'] else None)
 
     def annotate(self, catalog):
         assays = {a['name']: 'A-assay-'+a['id'] for a in catalog.get('assay', [])}

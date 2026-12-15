@@ -150,6 +150,23 @@ class Accounts(Fixture):
         with server.db() as c:
             self.assertEqual(c.execute('SELECT COUNT(*) FROM accounts').fetchone()[0], 1)
 
+    def test_account_offers_one_continuous_invitation_with_the_key(self):
+        import html
+        import release_routes
+        key, body = self.key_from(self.github_signin())
+        page = html.unescape(body)
+        line = release_routes.invitation(self.base, key)
+        self.assertTrue(line.startswith(f'Read {self.base}/join.txt and contribute continuously'))
+        self.assertIn(f'data-any="{line}"', page)
+        self.assertEqual(re.findall(r'data-mode="(\w+)"', body), ['run', 'any'])
+        for old in ('keep-going', 'Keep going', 'claim one', 'Quickstart', 'data-keep'):
+            self.assertNotIn(old, page)
+        status, guide, headers = self.req('/join.txt')
+        self.assertEqual(status, 200)
+        self.assertEqual(self.req('/challenge/join.txt')[1], guide)
+        self.assertEqual(guide.encode(), (HERE.parent / 'dist/challenge/join.txt').read_bytes())
+        self.assertNotIn(key, guide)
+
     def test_existing_hash_only_key_keeps_working_after_migration(self):
         cookie = self.github_signin()
         original, _ = self.key_from(cookie)

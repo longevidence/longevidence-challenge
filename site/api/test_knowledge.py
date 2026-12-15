@@ -101,8 +101,10 @@ class Index(unittest.TestCase):
     def test_agent_materials_share_routes(self):
         from pathlib import Path
         root = Path(__file__).parent.parent/'dist'/'challenge'
-        for file in ('join.txt','worker.py'):
-            text = (root/file).read_text()
+        import json
+        prompt = root/'releases'/json.loads((root/'releases'/'current.json').read_text())['version']/'prompt'
+        for file in ('join.txt', 'worker prompt'):
+            text = (root/file).read_text() if file == 'join.txt' else ''.join(p.read_text() for p in sorted(prompt.glob('*.txt')))
             for item in (kb.PAGE,kb.API+'/search','/mcp','task.knowledge','catalogue','similar_topics',
                          'task.recommended_sources','method.discovered_sources','list_research_sources','lit:<source>'):
                 self.assertIn(item,text)

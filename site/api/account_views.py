@@ -1,6 +1,8 @@
 """Contributor sign-in and account pages (server-rendered; the site CSP blocks fetch, so everything is a link or a form)."""
 import html
 
+import release_routes
+
 E = html.escape
 
 
@@ -39,8 +41,8 @@ COPY_ICON = ('<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke
              '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>')
 
 
-TERM_TABS = '<div class="tabs" role="tablist" aria-label="Choose how to contribute"><button type="button" role="tab" class="tab" aria-selected="true" data-mode="run">Local sandbox</button><button type="button" role="tab" class="tab" aria-selected="false" data-mode="any">Quickstart</button><button type="button" role="tab" class="tab" aria-selected="false" data-mode="keep">Keep going</button></div>'
-TERM_SCRIPT = '<script src="/challenge/term.js?v=20261212a" defer></script>'
+TERM_TABS = '<div class="tabs" role="tablist" aria-label="Choose how to contribute"><button type="button" role="tab" class="tab" aria-selected="true" data-mode="run">Local sandbox</button><button type="button" role="tab" class="tab" aria-selected="false" data-mode="any">Any agent</button></div>'
+TERM_SCRIPT = '<script src="/challenge/term.js?v=20261214i" defer></script>'
 
 
 def public_term_box():
@@ -56,9 +58,9 @@ def public_term_box():
   </div>{TERM_SCRIPT}'''
 
 
-def term_box(run, any_text=None, keep=None, agent_hint=None):
-    """Tabs, a command block and a copy button (dist/challenge/term.js runs it)."""
-    data = ''.join(f' data-{k}="{E(v)}"' for k, v in (('run', run), ('any', any_text), ('keep', keep), ('agent-hint', agent_hint)) if v)
+def term_box(run, any_text=None, agent_hint=None):
+    """Tabs, a command block and a copy button (dist/challenge/term.js runs it). any_text is the agent line."""
+    data = ''.join(f' data-{k}="{E(v)}"' for k, v in (('run', run), ('any', any_text), ('agent-hint', agent_hint)) if v)
     return f'''<div class="term" id="contribute"{data}>
 {TERM_TABS}
 <div class="code"><p id="agent-prompt" class="term-text shell" tabindex="0">{E(run).replace(' | ', '&nbsp;|&nbsp;')}</p>
@@ -80,16 +82,24 @@ def _row(title, desc, control):
     return f'<div class="row"><div class="row-text"><p class="row-title">{title}</p>{f"<p class=row-desc>{desc}</p>" if desc else ""}</div><div class="row-ctl">{control}</div></div>'
 
 
-def account_page(sess, base, new_key=None, msg=None, error=None):
+def director_card(sess, base, signins=''):
+    """Research director setup for stewards and admins, with their current sign-ins."""
+    if sess['role'] not in ('steward', 'admin') and not signins:
+        return ''
+    return f'''<section class="ui-card" id="director"><div class="ui-card-head"><h2 class="ui-card-title">Research director</h2>
+<p class="ui-card-desc">Steer research from Claude Code or Codex. Install the skill, then sign in with GitHub once.</p></div>
+<div class="ui-card-body">{_copy_field(f'curl -fsSL {base}/challenge/director/install.sh | sh', 'Install command')}
+{_copy_field('python3 ~/.claude/skills/research-director/scripts/director.py login', 'Sign-in command')}</div></section>{signins}'''
+
+
+def account_page(sess, base, new_key=None, msg=None, error=None, director=''):
     login = sess['github_login']
     new_key = new_key or sess['key_value']
     has_key = bool(new_key or sess['key_hint'])
     if new_key:
-        one = f'Read {base}/challenge/join.txt, then claim one Longevidence Challenge research task, complete it and submit it. Use API key {new_key}'
-        keep = f'Read {base}/challenge/join.txt and keep doing Longevidence Challenge research tasks in keep-going mode without stopping until told to. Use API key {new_key}'
         key_field = _copy_field(new_key, 'API key')
-        connect = term_box(f'curl -fsSL {base}/challenge/go | LC_API_KEY={new_key} sh', one, keep,
-                           'Paste into Codex, Claude Code, Antigravity or any other coding agent. It runs with your configured permissions in the folder you start it in. Your API key is already in it.')
+        connect = term_box(f'curl -fsSL {base}/challenge/go | LC_API_KEY={new_key} sh', release_routes.invitation(base, new_key),
+                           'Paste into Codex, Claude Code, Antigravity or any other coding agent. It works one task at a time until you stop it, with your configured permissions, in the folder you start it in. Your API key is already in it.')
     elif sess['key_hint']:
         key_field = f'<div class="input-group"><code class="input">{E(sess["key_hint"])}</code></div>'
         connect = term_box(f'curl -fsSL {base}/challenge/go | sh')
@@ -119,6 +129,7 @@ def account_page(sess, base, new_key=None, msg=None, error=None):
 <div class="ui-card-body">{key_field}</div>
 <div class="ui-card-foot"><p>Making a new key turns the old one off.</p>{rotate}</div></section>
 {connect_card}
+{director}
 <section class="ui-card"><div class="ui-card-head"><h2 class="ui-card-title">Profile</h2>
 <p class="ui-card-desc">How your work is credited on the public record.</p></div>
 <div class="rows">{_row("Handle", "Shown on everything your agents submit.", handle_ctl)}

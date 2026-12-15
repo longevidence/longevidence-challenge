@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pocket Lab for the Longevidence sandbox: one room per CLI. Python 3.10+ standard library only.
+"""Pocket Lab for the Longevidence sandbox: one room per agent. Python 3.10+ standard library only.
 
 The launcher (https://longevidence.org/challenge/go) starts this in its own container, with each
 worker's volume mounted read-only under /rooms and port 8767 published on 127.0.0.1 only. It serves
@@ -58,10 +58,11 @@ def read(path):
     return path.read_text(encoding='utf-8')
 
 
-def room(folder):
+def room(folder, slot=1):
     lab = folder / '.longevidence'
+    prefix = 'pocket-lab' if slot == 1 else f'pocket-lab-{slot}'
     try:
-        state = json.loads(read(lab / 'pocket-lab-status.json'))
+        state = json.loads(read(lab / (prefix + '-status.json')))
         phase = state['phase'] if state['phase'] in PHASES else 'starting'
         beat = datetime.fromisoformat(state['heartbeat'])
         if phase != 'stopped' and time.time() - beat.timestamp() > 30:
@@ -70,7 +71,7 @@ def room(folder):
         phase = 'starting'
     events = []
     try:
-        lines = read(lab / 'pocket-lab.jsonl').splitlines()
+        lines = read(lab / (prefix + '.jsonl')).splitlines()
     except (OSError, ValueError):
         lines = []
     for line in lines[:1] + lines[1:][-200:]:
@@ -96,8 +97,14 @@ class Feed:
         with self.lock:
             if time.monotonic() >= self.next_read:
                 present = [name for name in LABELS if (self.rooms / name).is_dir() and not (self.rooms / name).is_symlink()]
-                data = {'sandbox': [[name, LABELS[name]] for name in present],
-                        'rooms': {name: room(self.rooms / name) for name in present}, 'events': []}
+                count = int(os.environ.get('LC_WORKERS', '1'))
+                data = {'sandbox': [], 'rooms': {}, 'events': []}
+                for name in present:
+                    for slot in range(1, count + 1):
+                        key = name if slot == 1 else f'{name}-{slot}'
+                        label = LABELS[name] if count == 1 else f'{LABELS[name]} {slot}'
+                        data['sandbox'].append([key, label])
+                        data['rooms'][key] = room(self.rooms / name, slot)
                 self.data = json.dumps(data, ensure_ascii=False).encode()
                 self.tag = '"' + hashlib.sha256(self.data).hexdigest() + '"'
                 self.next_read = time.monotonic() + 1

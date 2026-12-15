@@ -4,8 +4,9 @@ Each address gets three buckets, sized so agents in keep-going mode and people b
   read   GET pages and API         4/second sustained, bursts of 240
   write  POST claim/submit/forms   1/second sustained, bursts of 60
   auth   sign-in, invites, tokens  30/minute, bursts of 30 (a room of people behind one address can sign in together)
+  upload checkpoint file chunks    20/second sustained, bursts of 600 (a 50 MB handoff folder uploads in under a minute)
 Past the bucket: 429 with Retry-After. More than LC_MAX_INFLIGHT requests at once: 503 with Retry-After.
-Override with LC_RATE_READ / LC_RATE_WRITE / LC_RATE_AUTH as "<per minute>/<burst>".
+Override with LC_RATE_READ / LC_RATE_WRITE / LC_RATE_AUTH / LC_RATE_UPLOAD as "<per minute>/<burst>".
 
 `traffic` keeps per-minute counts for the last hour (requests, limited, busy, claims with no matching task)
 for the live dashboard. Nothing here is written to disk.
@@ -21,7 +22,8 @@ def _spec(name, default):
     return float(rate), float(burst or rate)
 
 
-TIERS = {'read': _spec('LC_RATE_READ', '240/240'), 'write': _spec('LC_RATE_WRITE', '60/60'), 'auth': _spec('LC_RATE_AUTH', '30/30')}
+TIERS = {'read': _spec('LC_RATE_READ', '240/240'), 'write': _spec('LC_RATE_WRITE', '60/60'), 'auth': _spec('LC_RATE_AUTH', '30/30'),
+         'upload': _spec('LC_RATE_UPLOAD', '1200/600')}
 MAX_INFLIGHT = int(os.environ.get('LC_MAX_INFLIGHT', '64'))
 MAX_KEYS = 50_000
 
@@ -35,7 +37,7 @@ class Buckets:
 
     def take(self, tier, address):
         """Spend one token. Returns 0 when allowed, else the seconds to wait."""
-        per_min, burst = self.tiers[tier]
+        per_min, burst = self.tiers.get(tier) or self.tiers['write']
         now = self.clock()
         with self.lock:
             if now - self.swept > 60 or len(self.state) > MAX_KEYS:
@@ -95,4 +97,6 @@ def tier(method, path):
         return None
     if path.startswith(('/challenge/auth/', '/challenge/invite/')) or path in ('/challenge/admin/login', '/challenge/researchers/signin'):
         return 'auth' if method == 'POST' or path.startswith('/challenge/auth/github') else 'read'
+    if path.startswith('/challenge/api/work/blobs/'):
+        return 'upload'
     return 'write' if method == 'POST' else 'read'

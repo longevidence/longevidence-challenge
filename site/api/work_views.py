@@ -503,8 +503,89 @@ def map_hypotheses(c, m):
             if rows else '<p class="map-summary">No hypotheses yet.</p>')
 
 
-def map_page(c, base):
+MAP_VIEWS = [('landscape', 'Landscape', 'How areas, programs, missions, questions and records connect.'),
+             ('priorities', 'Priorities', 'What people chose to push: mission priority and target share, program weight, pinned questions.'),
+             ('activity', 'Activity', 'Agent-hours measured in the last 7 days. Solid: routed by Longevidence. Light: chosen by donors. Dashed “?”: claimed, time not measured.'),
+             ('evidence', 'Evidence', 'Hypotheses, reproduced estimates, independent observations and contradictions on record.'),
+             ('opportunities', 'Opportunities', 'Documented data gaps, pinned questions with no tasks and missions with no work queued.'),
+             ('experiments', 'Experiments', 'Experiment designs, open milestones and results still waiting for validation.')]
+EV_WORDS = (('hypothesis', 'hypotheses'), ('contradiction', 'contradictions'), ('reproduced', 'reproduced'), ('observation', 'observations'))
+NODE_TYPES = {'area': 'Area', 'program': 'Program', 'mission': 'Mission', 'question': 'Question', 'record': 'Record'}
+
+
+def map_value(n, view):
+    """Text equivalent of a branch's value in one view (mirrored in map.js)."""
+    if view == 'priorities':
+        return n.get('pri') or ''
+    if view == 'activity':
+        auto, chosen = n['h']
+        if not auto and not chosen:
+            return 'unknown' if n['u'] else '0 h'
+        return f'{auto + chosen:.1f} h' + (f' ({chosen:.1f} chosen)' if chosen else '')
+    if view == 'evidence':
+        parts = [f'{v} {w[0] if v == 1 else w[1]}' for v, w in zip(n['ev'], EV_WORDS) if v]
+        return ' · '.join(parts)
+    if view == 'opportunities':
+        return (n['op'][0]['text'] if n['op'] else '') + (f' ({n["opn"]})' if n.get('opn', 0) > 1 or (n.get('opn') and not n['op']) else '')
+    if view == 'experiments':
+        parts = ([f'{n["ex"][0]} design{"" if n["ex"][0] == 1 else "s"}'] if n['ex'][0] else []) + ([f'{n["ex"][1]} awaiting validation'] if n['ex'][1] else [])
+        return ' · '.join(parts)
+    return f'{n["open"]} open task{"" if n["open"] == 1 else "s"}' if n['type'] != 'record' else (n.get('kind') or '').capitalize()
+
+
+def map_landscape(data, focus, view):
+    nodes = data['nodes']
+    kids = {}
+    for n in nodes:
+        kids.setdefault(n['parent'], []).append(n)
+    index = {n['id']: n for n in nodes}
+    path, p = set(), focus if focus in index else None
+    while p:
+        path.add(p)
+        p = index[p]['parent']
+
+    def items(parent, depth):
+        out = []
+        for n in kids.get(parent, []):
+            value = map_value(n, view)
+            sub = items(n['id'], depth + 1) if depth < 5 else ''
+            here = ' aria-current="location"' if n['id'] == focus else ''
+            label = f'<a href="?focus={E(n["id"])}&amp;view={view}#landscape"{here}>{E(n["title"])}</a>'
+            meta = f'<span class="lz-type">{NODE_TYPES[n["type"]]}</span> ' + (f'<span class="lz-val">{E(value)}</span>' if value else '')
+            if sub:
+                out.append(f'<li><details{" open" if n["id"] in path or depth == 0 else ""}><summary>{label} {meta}</summary><ul>{sub}</ul></details></li>')
+            else:
+                out.append(f'<li>{label} {meta}</li>')
+        return ''.join(out)
+    tabs = ''.join(f'<a role="tab" href="?view={k}{"&amp;focus=" + E(focus) if focus else ""}#landscape" data-view="{k}" aria-selected="{str(k == view).lower()}">{label}</a>'
+                   for k, label, _ in MAP_VIEWS)
+    legend = ''.join(f'<p class="lz-legend" data-view="{k}"{"" if k == view else " hidden"}>{E(text)}</p>' for k, _, text in MAP_VIEWS)
+    blob = json.dumps(dict(generated_at=data['generated_at'], period=data['period'], nodes=nodes, focus=focus, view=view),
+                      ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
+    stamp = data['generated_at'][:16].replace('T', ' ')
+    return f'''<section id="landscape" class="lz" aria-label="Research landscape">
+        <div class="lz-views" role="tablist" aria-label="Views">{tabs}</div>
+        {legend}
+        <div class="lz-bar" hidden>
+          <nav class="lz-crumbs" aria-label="Location"></nav>
+          <label class="lz-search">{doodles.icon("audit")}<input type="search" aria-label="Search the map" placeholder="Search branches" autocomplete="off"></label>
+        </div>
+        <ul class="lz-results" hidden></ul>
+        <div class="lz-body" hidden>
+          <div class="lz-chart"><svg role="tree" aria-label="Research branches"></svg></div>
+          <aside class="lz-detail" aria-live="polite"></aside>
+        </div>
+        <details class="lz-text" open><summary>All branches as a list</summary><ul class="lz-list">{items(None, 0) or '<li>No research areas yet.</li>'}</ul></details>
+        <p class="lz-stamp">Updated {E(stamp)} UTC{" · " + E(data["degraded"]) if data.get("degraded") else ""}</p>
+        <script type="application/json" id="lz-data">{blob}</script>
+      </section>'''
+
+
+def map_page(c, base, focus='', view='landscape'):
+    import portfolio_views
     m = engine.research_map(c, base)
+    view = view if view in [k for k, _, _ in MAP_VIEWS] else 'landscape'
+    data = portfolio_views.snapshot(c, public=True)
     areas = {'measurement': 'Measurement', 'mechanism': 'Mechanisms',
              'intervention': 'Interventions', 'enabling': 'Technology'}
     total = sum(len(qs) for qs in m['layers'].values())
@@ -520,16 +601,10 @@ def map_page(c, base):
     return f'''<div class="research-map">
       <header class="map-head">
         <div><h1>Research map</h1>
-          <p>Explore how questions about aging connect, from measuring decline to testing treatments.</p></div>
+          <p>Follow each branch of aging research from its area down to the questions and the evidence behind them.</p></div>
         <a href="/challenge/queue">Open tasks →</a>
       </header>
-      <section id="connections" aria-label="Question connections" hidden>
-        <div class="map-chart">
-          <svg role="group" aria-label="Research questions by area"></svg>
-          <p>Choose a dot to explore a question. Lines show dependencies.</p>
-        </div>
-        <div class="map-detail" aria-live="polite"></div>
-      </section>
+      {map_landscape(data, focus, view)}
       <nav class="map-nav" aria-label="Research records">
         <a href="#questions">Questions <span>{total}</span></a>
         <a href="#hypotheses">Hypotheses <span>{sum(m["funnel"].values())}</span></a>
@@ -547,7 +622,7 @@ def map_page(c, base):
         {map_hypotheses(c, m)}
       </section>
       <footer class="map-foot"><span>{m["available_assets"]} reusable assets · {m["pending_reviews"]} awaiting review</span>
-        <a href="/challenge/problems">All problems</a><a href="/challenge/api/work/map">Map data (JSON)</a></footer>
+        <a href="/challenge/problems">All problems</a><a href="/challenge/api/map/landscape">Landscape data (JSON)</a><a href="/challenge/api/work/map">Map data (JSON)</a></footer>
     </div>'''
 
 

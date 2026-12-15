@@ -22,7 +22,7 @@ EVENTS = {
     'commons_view': ('home', 'roadmap', 'map', 'questions', 'library', 'search', 'record'),
     'join_clicked': ('header', 'hero', 'steps'),
     'github_signup_clicked': (None,),
-    'prompt_copied': ('run', 'any', 'keep'),
+    'prompt_copied': ('run', 'any', 'keep'),  # 'keep' only from pages loaded before the single agent line
 }
 pending = queue.Queue(maxsize=512)
 
@@ -135,7 +135,7 @@ def document(base, target, headers, ip):
     args = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
     path = page_path(url.path, args)
     if path:
-        capture('$pageview', source_tags(args, headers), path, ip, headers)
+        return capture('$pageview', source_tags(args, headers), path, ip, headers)
 
 
 def properties(data):
@@ -185,6 +185,39 @@ def visit(ip, headers, now):
         return visitor, session
 
 
+# Tokens are per document, expire with the idle window and never go to PostHog.
+_views = collections.OrderedDict()
+_view_lock = threading.Lock()
+
+
+def followup(data):
+    token = data.get('view')
+    if not isinstance(token, str):
+        return False
+    event = data['event']
+    props = {}
+    if event == '$pageleave':
+        seconds = data.get('duration')
+        if type(seconds) in (int, float) and 0 <= seconds <= 1800:
+            props['$prev_pageview_duration'] = seconds
+    elif event == '$web_vitals' and isinstance(data.get('metrics'), dict):
+        for name in ('LCP', 'CLS', 'INP', 'FCP', 'TTFB'):
+            value = data['metrics'].get(name)
+            if type(value) in (int, float) and 0 <= value <= 1800000:
+                props[f'$web_vitals_{name}_value'] = value
+    if not props:
+        return False
+    with _view_lock:
+        row = _views.get(token)
+        if not row or row[0] <= time.monotonic() or event in row[3]:
+            return False
+        _, visitor, original, sent = row
+        sent.add(event)
+        if len(sent) == 2:
+            del _views[token]
+    return enqueue(event, visitor, {**original, **props})
+
+
 def capture(event, props, path='/challenge/', ip=None, headers=None):
     now = datetime.datetime.now(datetime.timezone.utc)
     if event == '$pageview':
@@ -192,19 +225,33 @@ def capture(event, props, path='/challenge/', ip=None, headers=None):
         props = {**props, '$session_id': session, 'lc_collection': 'navigation_v2'}
     else:
         visitor = str(uuid.uuid4())
+    props = {
+        '$process_person_profile': False, '$geoip_disable': True,
+        '$current_url': ORIGINS[0] + path, '$host': 'longevidence.org',
+        '$pathname': path, **props,
+    }
+    if enqueue(event, visitor, props, now) and event == '$pageview':
+        token = uuid.uuid4().hex
+        with _view_lock:
+            tick = time.monotonic()
+            while _views and (len(_views) >= 8192 or next(iter(_views.values()))[0] <= tick):
+                _views.popitem(last=False)
+            _views[token] = (tick + 1800, visitor, props, set())
+        return token
+
+
+def enqueue(event, visitor, props, now=None):
     payload = {
         'api_key': TOKEN, 'event': event, 'distinct_id': visitor,
-        'timestamp': now.isoformat(),
-        'properties': {
-            '$process_person_profile': False, '$geoip_disable': True,
-            '$current_url': ORIGINS[0] + path, '$host': 'longevidence.org',
-            '$pathname': path, **props,
-        },
+        'timestamp': (now or datetime.datetime.now(datetime.timezone.utc)).isoformat(),
+        'properties': props,
     }
     try:
         pending.put_nowait(payload)
+        return True
     except queue.Full:
         print('PostHog queue full, event dropped', file=sys.stderr)
+        return False
 
 
 def send(payload):

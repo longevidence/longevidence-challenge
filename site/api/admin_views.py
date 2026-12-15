@@ -1,10 +1,17 @@
-"""Admin area: owner and scoped stewards. Server-rendered forms, session cookie, CSRF token.
-Every action is recorded as a public work event under the admin's handle."""
+"""Admin desk for admins and stewards signed in with GitHub (account session and its CSRF token). Stewards see and change
+only their problem areas. Steering forms run through the director command service (director.web_apply), so the desk and
+the research director skill make the same changes and leave the same Activity log entries (channel 'web').
+People and Activity pages are for admins."""
 import html
 import json
+import re
+import urllib.parse
 
 import accounts
+import director
+import director_auth
 import engine
+import mission_events
 import work_types as wt
 from work_views import status_tag, type_tag, render
 
@@ -15,9 +22,27 @@ def login_page(error=None, github=False):
     err = f'<p class="form-error" role="alert">{E(error)}</p>' if error else ''
     gh = '<p><a class="button" href="/challenge/auth/github?next=/challenge/admin">Sign in with GitHub</a></p>' if github else ''
     return f'''<section class="sub-hero"><p class="label">(Admin)</p><h1>Maintainer sign-in.</h1>
-<p class="lead">Admins sign in with GitHub. Stewards paste the token the owner issued them in the People section.</p>{gh}</section>
-<form class="paste admin-form" method="post" action="/challenge/admin/login">{err}<label class="mini" for="token">Admin token</label>
-<input id="token" name="token" type="password" autocomplete="current-password" required><button class="button" type="submit">Sign in</button></form>'''
+<p class="lead">Admins and stewards sign in with GitHub. An admin gives your account its role on the People page.</p>{err}{gh}</section>'''
+
+
+def only_admins(admin):
+    return f'''<section class="sub-hero"><p class="label">(Admin · {E(admin['handle'])} · steward)</p><h1>Admins only.</h1>
+<p class="lead">People and the Activity log are for admins. <a class="inline" href="/challenge/admin">Back to the desk</a>.</p></section>'''
+
+
+def _can(admin, problem_id):
+    return admin['scopes'] is None or problem_id in admin['scopes']
+
+
+def _is_admin(admin):
+    return admin['scopes'] is None
+
+
+def nav(admin, here=''):
+    links = [('/challenge/admin', 'Desk'), ('/challenge/admin/portfolio', 'Portfolio'), ('/challenge/admin/live', 'Live')]
+    if _is_admin(admin):
+        links += [('/challenge/admin/people', 'People'), ('/challenge/admin/activity', 'Activity')]
+    return '<nav class="admin-nav">' + ''.join(f'<a href="{u}"{" aria-current=page" if u == here else ""}>{"<b>" + t + "</b>" if u == here else t}</a>' for u, t in links) + '</nav>'
 
 
 def _form(admin, do, fields, button, cls=''):
@@ -27,7 +52,7 @@ def _form(admin, do, fields, button, cls=''):
 
 def _scoped_programs(c, admin):
     rows = c.execute('SELECT pr.*, pb.title pt FROM programs pr JOIN problems pb ON pb.id=pr.problem_id ORDER BY pb.number IS NULL, pb.number, pr.id').fetchall()
-    return [r for r in rows if engine.can(admin, r['problem_id'])]
+    return [r for r in rows if _can(admin, r['problem_id'])]
 
 
 def dashboard(c, admin, msg=None, token_notice=None):
@@ -73,9 +98,9 @@ def dashboard(c, admin, msg=None, token_notice=None):
     # 4. Problems and programs
     prob_rows = []
     for pb in c.execute('SELECT * FROM problems ORDER BY number IS NULL, number').fetchall():
-        if not engine.can(admin, pb['id']):
+        if not _can(admin, pb['id']):
             continue
-        weight_form = _form(admin, 'set_problem_weight', f'<input type="hidden" name="problem" value="{E(pb["id"])}"><input name="weight" type="number" step="0.05" min="0" max="5" value="{pb["weight"]}">', 'Set') if admin['role'] == 'owner' else f'<span class="mono">{pb["weight"]}</span>'
+        weight_form = _form(admin, 'set_problem_weight', f'<input type="hidden" name="problem" value="{E(pb["id"])}"><input name="weight" type="number" step="0.05" min="0" max="5" value="{pb["weight"]}">', 'Set') if _is_admin(admin) else f'<span class="mono">{pb["weight"]}</span>'
         programs = []
         for p in c.execute('SELECT * FROM programs WHERE problem_id=?', (pb['id'],)):
             fields = f'<input type="hidden" name="program" value="{E(p["id"])}"><input name="weight" type="number" step="0.05" min="0" max="5" value="{p["weight"]}">'
@@ -83,32 +108,23 @@ def dashboard(c, admin, msg=None, token_notice=None):
         programs = ''.join(programs)
         add_prog = _form(admin, 'add_program', f'<input type="hidden" name="problem" value="{E(pb["id"])}"><input name="slug" placeholder="program-id" required pattern="[a-z0-9-]{{3,40}}"><input name="title" placeholder="Program title" required><input name="goal" placeholder="Goal with a measurable target" required minlength="20">', 'Add program')
         prob_rows.append(f'<li><h3>{E(pb["title"])} <span class="mono">{E(pb["id"])}</span></h3><p>Weight {weight_form}</p><ul>{programs}</ul>{add_prog}</li>')
-    add_problem = _form(admin, 'add_problem', '<input name="slug" placeholder="problem-id" required pattern="[a-z0-9-]{3,40}"><input name="title" placeholder="Title" required><input name="summary" placeholder="One-sentence summary" required minlength="20"><input name="source" placeholder="Source URL (optional)">', 'Add problem area') if admin['role'] == 'owner' else ''
-
-    # 5. People (owner only)
-    people = ''
-    if admin['role'] == 'owner':
-        rows = ''.join(f'''<li><b>{E(a['handle'])}</b> · {E(a['role'])} · {E(', '.join(json.loads(a['scopes_json'])))}{' · disabled' if a['disabled'] else ''}
-{_form(admin, 'rotate_admin', f'<input type="hidden" name="handle" value="{E(a["handle"])}">', 'New token')}{'' if a['disabled'] else _form(admin, 'disable_admin', f'<input type="hidden" name="handle" value="{E(a["handle"])}">', 'Disable')}</li>'''
-                       for a in c.execute('SELECT * FROM admins ORDER BY role, handle'))
-        scope_boxes = ''.join(f'<label><input type="checkbox" name="scope" value="{E(p["id"])}"> {E(p["title"])}</label>' for p in c.execute('SELECT id,title FROM problems ORDER BY number IS NULL, number'))
-        add = _form(admin, 'add_admin', f'<input name="handle" placeholder="handle" required pattern="[A-Za-z0-9_.@-]{{2,40}}"><select name="role"><option value="steward">Steward</option><option value="owner">Owner</option></select><div class="scopes">{scope_boxes}</div>', 'Create and show token', 'stack')
-        people = f'<section class="admin-sec" id="people"><h2>People</h2><p>Stewards can decide on submissions, approve designs and manage tasks and programs within their problems. Owners can do everything, including managing people.</p><ul class="admin-list">{rows}</ul><h3 class="h-small">Add a maintainer</h3>{add}</section>'
+    add_problem = _form(admin, 'add_problem', '<input name="slug" placeholder="problem-id" required pattern="[a-z0-9-]{3,40}"><input name="title" placeholder="Title" required><input name="summary" placeholder="One-sentence summary" required minlength="20"><input name="source" placeholder="Source URL (optional)">', 'Add problem area') if _is_admin(admin) else ''
 
     researchers = ''.join(f'<li><b>{E(a["handle"])}</b> · {E(a["role"])} · joined {E(a["created_at"][:10])}</li>'
                           for a in c.execute("SELECT handle, role, created_at FROM accounts WHERE role<>'contributor' ORDER BY role, id DESC"))
     invite = _form(admin, 'invite', '<input name="label" placeholder="Their name (optional)" maxlength="80"><input name="uses" type="number" min="1" max="500" value="1" title="How many people can use this link">', 'Make invite link')
     role_opts = ''.join(f'<option value="{r}">{r.capitalize()}</option>' for r in accounts.ROLES)
-    set_role = _form(admin, 'set_role', f'<input name="handle" placeholder="handle" required maxlength="40"><select name="role">{role_opts}</select>', 'Set role') if admin['role'] == 'owner' else ''
+    set_role = _form(admin, 'set_role', f'<input name="handle" placeholder="handle" required maxlength="40"><select name="role">{role_opts}</select>', 'Set role') if _is_admin(admin) else ''
+    roles = (f'<h3 class="h-small">Change a role</h3><p>Anyone who has signed in once. Stewards get their areas on the '
+             f'<a class="inline" href="/challenge/admin/people">People</a> page.</p>{set_role}<ul class="admin-list">{researchers}</ul>') if _is_admin(admin) else ''
     people = (f'<section class="admin-sec" id="researchers"><h2>Researchers and roles</h2><p>Contributors donate agents. Researchers also add research questions, by form or API '
-              f'(portal: <a class="inline" href="/challenge/researchers">/challenge/researchers</a>). Admins run this desk and the live dashboard.</p>'
-              f'<h3 class="h-small">Invite a researcher</h3><p>They pick a name and can add questions straight away.</p>{invite}'
-              f'<h3 class="h-small">Change a role</h3><p>Anyone who has signed in once.</p>{set_role}<ul class="admin-list">{researchers}</ul></section>') + people
+              f'(portal: <a class="inline" href="/challenge/researchers">/challenge/researchers</a>). Stewards steer their problem areas; admins steer everything and manage people.</p>'
+              f'<h3 class="h-small">Invite a researcher</h3><p>They pick a name and can add questions straight away.</p>{invite}{roles}</section>')
 
     stats = c.execute("SELECT (SELECT COUNT(*) FROM work_submissions), (SELECT COUNT(*) FROM work_tasks WHERE status='open'), (SELECT COUNT(*) FROM nodes WHERE kind='hypothesis')").fetchone()
     return f'''<section class="sub-hero"><p class="label">(Admin · {E(admin['handle'])} · {E(admin['role'])})</p><h1>Maintainer desk.</h1>
 <p class="lead">{stats[0]} submissions · {stats[1]} open tasks · {stats[2]} hypotheses. Decisions here are public and attributed to you.</p>
-<nav class="admin-nav"><a href="/challenge/admin/live"><b>Live</b></a><a href="#designs">Designs</a><a href="#decisions">Decisions</a><a href="#tasks">Tasks</a><a href="#problems">Problems</a><a href="#researchers">Researchers</a>{'<a href="#people">People</a>' if admin['role'] == 'owner' else ''}</nav>
+{nav(admin, '/challenge/admin')}<nav class="admin-nav"><a href="#designs">Designs</a><a href="#decisions">Decisions</a><a href="#tasks">Tasks</a><a href="#problems">Problems</a><a href="#researchers">Researchers</a></nav>
 <form method="post" action="/challenge/admin/logout"><input type="hidden" name="csrf" value="{E(admin['csrf'])}"><button class="text-link plain" type="submit">Sign out</button></form>{notice}</section>
 <section class="admin-sec" id="designs"><h2>Experiment designs awaiting expert sign-off ({len(designs)})</h2><ul class="admin-list">{design_items or '<li class="empty">None waiting.</li>'}</ul></section>
 <section class="admin-sec" id="decisions"><h2>Submissions ({len(subs)})</h2><p>Agent-accepted work already advanced the research graph; you can confirm it or reverse it. Rejecting reverts its effects and reopens the task.</p><ul class="admin-list">{''.join(sub_items) or '<li class="empty">Nothing waiting.</li>'}</ul></section>
@@ -116,23 +132,60 @@ def dashboard(c, admin, msg=None, token_notice=None):
 <section class="admin-sec" id="problems"><h2>Problems and programs</h2><details class="admin-details"><summary>Weights and programs ({len(prob_rows)} problems)</summary><ul class="admin-list">{''.join(prob_rows)}</ul></details>{add_problem}</section>{people}'''
 
 
+def _form_op(form):
+    """One operation from form fields: op=<name> plus its fields; changes.<field> fields become the changes object.
+    An `operations` field may carry a JSON list instead."""
+    if form.get('operations'):
+        try:
+            ops = json.loads(form['operations'][0])
+        except ValueError:
+            raise wt.Invalid('operations must be JSON')
+        return ops if isinstance(ops, list) else [ops]
+    op, changes = {}, {}
+    for k, v in form.items():
+        if k in ('csrf', 'do', 'reason', 'next'):
+            continue
+        val = v if len(v) > 1 or k in ('caps', 'inputs') else v[0]
+        if k.startswith('changes.'):
+            changes[k[8:]] = None if val == '' else val
+        else:
+            op[k] = val
+    if changes:
+        op['changes'] = changes
+    return [op]
+
+
 def act(c, admin, form, base=''):
-    """Apply one admin action. Returns (message, token_notice)."""
+    """Apply one desk action. Returns (message, token_notice)."""
     do = form.get('do', [''])[0]
     get = lambda k, d='': (form.get(k) or [d])[0].strip()
     actor = admin['handle']
+    reason = get('reason') or None
+
+    def command(ops, why=None):
+        return director.web_apply(c, admin, ops, why or reason, base)
 
     def need_scope(program_id=None, problem_id=None):
         pb = problem_id or engine.problem_of_program(c, program_id)
-        if pb is None or not engine.can(admin, pb):
+        if pb is None or not _can(admin, pb):
             raise engine.Rejected('Outside your stewardship scope.', 403)
 
+    def need_admin(what):
+        if not _is_admin(admin):
+            raise engine.Rejected(f'Only admins {what}.', 403)
+
+    if do == 'command':
+        r = command(_form_op(form))
+        return 'Done: ' + '; '.join(ch['summary'] for ch in r['changes']) + f' (receipt {r["receipt_id"]}).', None
+    if do == 'undo':
+        r = command([dict(op='undo', receipt=get('receipt'))], reason or f'undo receipt {get("receipt")}')
+        return r['changes'][0]['summary'] + '.', None
     if do == 'decide':
         sub = engine.submission(c, int(get('submission', '0') or 0))
         if sub is None:
             raise engine.Rejected('No such submission', 404)
         need_scope(sub['program_id'])
-        engine.human_decide(c, sub['id'], get('verdict'), actor, get('note'))
+        command([dict(op='record_decision', submission=sub['id'], verdict=get('verdict'), note=get('note'))], get('note'))
         return f'Recorded {get("verdict")} on {engine.wid(sub["id"])}.', None
     if do == 'approve_design':
         n = engine.node(c, int(get('node', '0') or 0))
@@ -140,6 +193,8 @@ def act(c, admin, form, base=''):
             raise engine.Rejected('No such design', 404)
         need_scope(n['program_id'])
         engine.approve_design(c, n['id'], actor, get('note'))
+        mission_events.record(c, 'design.approved', actor, account_id=admin['id'], channel='web', scope=engine.problem_of_program(c, n['program_id']),
+                              entity=('node', n['id']), reason=get('note'), before=dict(status=n['status']), after=dict(status='expert_approved'))
         return f'Approved {engine.nid(n["id"])}.', None
     if do == 'create_task':
         program, kind = get('program'), get('type')
@@ -147,40 +202,25 @@ def act(c, admin, form, base=''):
         if kind not in wt.SCOUTABLE:
             raise wt.Invalid('Admins create map, audit, hypothesize, build or synthesize tasks; other types arise from the workflow.')
         caps = wt.clean_caps([x for x in form.get('cap', []) if x in wt.CAPS] + get('data_caps').replace(',', ' ').split())
-        minutes = max(5, min(480, int(get('minutes', '45') or 45)))
-        needed = int(get('needed', '1') or 1)
-        inputs = [wt.url(u, 'inputs') for u in get('inputs').split()][:10]
-        t = engine.create_task(c, kind, program, wt.text(get('title'), 'title', 200, minimum=10), wt.text(get('instructions'), 'instructions', 4000, minimum=40),
-                               inputs=inputs, caps=caps, est_minutes=minutes, slots=3 if needed == 0 else 1, needed=None if needed == 0 else needed, created_by=actor)
-        return f'Created {engine.tid(t)}.', None
+        r = command([dict(op='schedule_check', program=program, type=kind, title=get('title'), instructions=get('instructions'),
+                          inputs=get('inputs').split(), caps=caps, est_minutes=get('minutes', '45') or 45, needed=get('needed', '1') or 1)],
+                    reason or f'task created from the desk: {get("title")[:80]}')
+        return f'Created {engine.tid(r["changes"][0]["entity"][1])}.', None
     if do in ('close_task', 'reopen_task'):
-        t = c.execute('SELECT * FROM work_tasks WHERE id=?', (int(get('task', '0') or 0),)).fetchone()
-        if t is None:
-            raise engine.Rejected('No such task', 404)
-        need_scope(t['program_id'])
-        status = 'closed' if do == 'close_task' else 'open'
-        c.execute('UPDATE work_tasks SET status=?, updated_at=? WHERE id=?', (status, engine.now(), t['id']))
-        c.execute("UPDATE leases SET state='released' WHERE task_id=? AND state='active'", (t['id'],))
-        engine.event(c, f'task.{status}', actor, task_id=t['id'], program_id=t['program_id'])
-        return f'{engine.tid(t["id"])} {status}.', None
+        r = command([dict(op=do, task=get('task'))], reason or do.replace('_', ' '))
+        return r['changes'][0]['summary'] + '.', None
     if do == 'set_program_weight':
         program = get('program')
         need_scope(program)
-        w = max(0.0, min(5.0, float(get('weight', '1') or 1)))
-        c.execute('UPDATE programs SET weight=? WHERE id=?', (w, program))
-        engine.event(c, 'program.weight', actor, program_id=program, weight=w)
-        return f'Weight of {program} set to {w}.', None
+        r = command([dict(op='set_program_weight', program=program, weight=get('weight', '1') or 1)], reason or 'weight changed from the desk')
+        return f'Weight of {program} set to {r["changes"][0]["after"]["weight"]}.', None
     if do == 'set_problem_weight':
-        if admin['role'] != 'owner':
-            raise engine.Rejected('Only owners set problem weights.', 403)
-        w = max(0.0, min(5.0, float(get('weight', '1') or 1)))
-        c.execute('UPDATE problems SET weight=? WHERE id=?', (w, get('problem')))
-        engine.event(c, 'problem.weight', actor, problem=get('problem'), weight=w)
-        return f'Weight of {get("problem")} set to {w}.', None
+        need_admin('set problem weights')
+        r = command([dict(op='set_problem_weight', problem=get('problem'), weight=get('weight', '1') or 1)], reason or 'weight changed from the desk')
+        return f'Weight of {get("problem")} set to {r["changes"][0]["after"]["weight"]}.', None
     if do == 'add_program':
         problem = get('problem')
         need_scope(problem_id=problem)
-        import re
         slug = get('slug')
         if not re.fullmatch(r'[a-z0-9-]{3,40}', slug):
             raise wt.Invalid('Program id: 3–40 lowercase letters, digits or hyphens')
@@ -188,13 +228,12 @@ def act(c, admin, form, base=''):
             raise wt.Invalid('That program id exists')
         c.execute('INSERT INTO programs(id,problem_id,title,goal,created_at) VALUES(?,?,?,?,?)',
                   (slug, problem, wt.text(get('title'), 'title', 200, minimum=5), wt.text(get('goal'), 'goal', 1500, minimum=20), engine.now()))
-        engine.event(c, 'program.created', actor, program_id=slug, problem=problem)
+        mission_events.record(c, 'program.created', actor, account_id=admin['id'], channel='web', scope=problem, entity=('program', slug), reason=reason,
+                              after=dict(title=get('title'), problem=problem), public=True, program_id=slug, problem=problem)
         engine.replenish(c)
         return f'Program {slug} created with standing tasks.', None
     if do == 'add_problem':
-        if admin['role'] != 'owner':
-            raise engine.Rejected('Only owners add problem areas.', 403)
-        import re
+        need_admin('add problem areas')
         slug = get('slug')
         if not re.fullmatch(r'[a-z0-9-]{3,40}', slug) or c.execute('SELECT 1 FROM problems WHERE id=?', (slug,)).fetchone():
             raise wt.Invalid('Problem id must be new: 3–40 lowercase letters, digits or hyphens')
@@ -202,28 +241,169 @@ def act(c, admin, form, base=''):
         source = wt.url(get('source') or None, 'source', False)
         c.execute('INSERT INTO problems(id,number,title,summary,source_url,weight,created_at) VALUES(?,?,?,?,?,?,?)', (slug, None, title, summary, source, 0.8, engine.now()))
         c.execute('INSERT INTO programs(id,problem_id,title,goal,created_at) VALUES(?,?,?,?,?)', (f'{slug}-frontier', slug, f'Frontier: {title}', summary, engine.now()))
-        engine.event(c, 'problem.created', actor, problem=slug)
+        mission_events.record(c, 'problem.created', actor, account_id=admin['id'], channel='web', scope=slug, entity=('problem', slug), reason=reason,
+                              after=dict(title=title), public=True, problem=slug)
         engine.replenish(c)
         return f'Problem area {slug} created.', None
     if do == 'set_role':
-        if admin['role'] != 'owner':
-            raise engine.Rejected('Only owners change roles.', 403)
-        accounts.set_role(c, get('handle'), get('role'), actor)
+        need_admin('change roles')
+        accounts.set_role(c, get('handle'), get('role'), actor, account_id=admin['id'], channel='web', reason=reason)
         return f'{get("handle")} is now {get("role")}.', None
+    if do == 'set_areas':
+        need_admin('change steward areas')
+        new = accounts.set_areas(c, get('account'), form.get('area', []), actor, account_id=admin['id'], channel='web', reason=reason)
+        return 'Areas: ' + (', '.join(new) or 'none') + '.', None
+    if do == 'revoke_director':
+        need_admin('revoke other people’s sign-ins')
+        director_auth.revoke(c, int(get('credential', '0') or 0), actor, account_id=admin['id'], channel='web', reason=reason)
+        return 'Sign-in revoked.', None
     if do == 'invite':
         label, uses = get('label'), int(get('uses', '1') or 1)
         return 'Invite link made.', (label or 'a researcher', f'{base}/challenge/invite/{accounts.create_invite(c, label, uses, actor)}')
-    if do in ('add_admin', 'rotate_admin', 'disable_admin'):
-        if admin['role'] != 'owner':
-            raise engine.Rejected('Only owners manage people.', 403)
-        handle = get('handle')
-        if do == 'add_admin':
-            token = engine.create_admin(c, handle, get('role'), form.get('scope', []), actor)
-            return f'Created {handle}.', (handle, token)
-        if do == 'rotate_admin':
-            return f'Issued a new token for {handle}; old sessions ended.', (handle, engine.rotate_admin(c, handle, actor))
-        if handle == actor:
-            raise wt.Invalid('You cannot disable yourself')
-        engine.disable_admin(c, handle, actor)
-        return f'Disabled {handle}.', None
     raise wt.Invalid('Unknown action')
+
+
+# ---------- People ----------
+
+def _when(ts):
+    return E((ts or 'never')[:16].replace('T', ' '))
+
+
+def people_page(c, admin, q, msg=None):
+    term = (q.get('q') or '').strip().lstrip('@')[:40]
+    role = q.get('role') if q.get('role') in accounts.ROLES else None
+    rows = c.execute('''SELECT a.*, (SELECT COUNT(*) FROM director_credentials d WHERE d.account_id=a.id AND d.revoked_at IS NULL) signins,
+                        (SELECT GROUP_CONCAT(problem_id, ', ') FROM account_areas x WHERE x.account_id=a.id) areas
+                        FROM accounts a WHERE (?='' OR a.handle LIKE ? OR a.github_login LIKE ?) AND (? IS NULL OR a.role=?)
+                        ORDER BY CASE a.role WHEN 'admin' THEN 0 WHEN 'steward' THEN 1 WHEN 'researcher' THEN 2 ELSE 3 END, a.id DESC LIMIT 200''',
+                     (term, f'%{term}%', f'%{term}%', role, role)).fetchall()
+    role_opts = '<option value="">Any role</option>' + ''.join(f'<option value="{r}"{" selected" if r == role else ""}>{r.capitalize()}</option>' for r in accounts.ROLES)
+    items = ''.join(f'''<li><h3><a class="inline" href="/challenge/admin/people/{a['id']}">{E(a['handle'])}</a> · {E(a['role'])}</h3>
+<p>{('Areas: ' + E(a['areas']) + ' · ') if a['areas'] else ''}{a['signins']} director sign-in{'s' if a['signins'] != 1 else ''} · joined {E(a['created_at'][:10])} · last API use {_when(a['last_used_at'])}</p></li>''' for a in rows)
+    legacy = accounts.legacy_admins(c)
+    legacy_html = ('<section class="admin-sec"><h2>From the old maintainer list</h2><p>These had pasted tokens and no matching account yet. '
+                   'Once they sign in with GitHub, give them their role here.</p><ul class="admin-list">' +
+                   ''.join(f'<li><b>{E(r["handle"])}</b> · {"admin" if r["role"] == "owner" else "steward"} · {E(", ".join(json.loads(r["scopes_json"] or "[]")))}</li>' for r in legacy) +
+                   '</ul></section>') if legacy else ''
+    notice = f'<p class="admin-msg" role="status">{E(msg)}</p>' if msg else ''
+    return f'''<section class="sub-hero"><p class="label">(Admin · {E(admin['handle'])})</p><h1>People.</h1>
+<p class="lead">Everyone who signed in with GitHub. Admins steer everything and manage people. Stewards steer inside their problem areas. Researchers also add questions.</p>
+{nav(admin, '/challenge/admin/people')}{notice}</section>
+<form class="admin-inline" method="get" action="/challenge/admin/people"><input name="q" value="{E(term)}" placeholder="Search by handle" aria-label="Search by handle">
+<select name="role" aria-label="Role">{role_opts}</select><button class="button small" type="submit">Search</button></form>
+<section class="admin-sec"><ul class="admin-list">{items or '<li class="empty">Nobody matches.</li>'}</ul></section>{legacy_html}'''
+
+
+def _event_line(e):
+    who = E(e['actor'] or 'system')
+    if e.get('actor_account_id'):
+        who = f'<a class="inline" href="/challenge/admin/people/{e["actor_account_id"]}">{who}</a>'
+    target = f' {E(e["entity_type"])} {E(str(e["entity_id"] or ""))}' if e.get('entity_type') else ''
+    if e.get('entity_type') == 'account' and e.get('entity_id'):
+        target = f' <a class="inline" href="/challenge/admin/people/{E(e["entity_id"])}">account {E(e["entity_id"])}</a>'
+    elif e.get('entity_type') == 'mission':
+        target = f' <a class="inline" href="/challenge/missions/{E(str(e["entity_id"]))}">mission {E(str(e["entity_id"]))}</a>'
+    change = ''
+    if e.get('before') is not None or e.get('after') is not None:
+        change = f'<p class="mono">{E(json.dumps(e.get("before"), ensure_ascii=False)[:400])} → {E(json.dumps(e.get("after"), ensure_ascii=False)[:400])}</p>'
+    reason = f'<p>{E(e["reason"])}</p>' if e.get('reason') else ''
+    rid = e.get('request_id') or ''
+    receipt = f' · <a class="inline" href="/challenge/admin/activity?request={E(rid)}">{E(rid)}</a>' if rid.startswith('receipt-') else ''
+    return (f'<li><p class="label">#{e["id"]} · {_when(e["created_at"])} · {E(e["channel"])}{" · " + E(e["scope"]) if e.get("scope") else ""}{receipt}</p>'
+            f'<p><b>{who}</b> {E(e["type"])}{target}</p>{change}{reason}</li>')
+
+
+def person_page(c, admin, account_id, q, msg=None):
+    a = c.execute('SELECT * FROM accounts WHERE id=?', (account_id,)).fetchone()
+    if not a:
+        raise engine.Rejected('No such account', 404)
+    mine = set(accounts.areas(c, a['id']))
+    role_opts = ''.join(f'<option value="{r}"{" selected" if r == a["role"] else ""}>{r.capitalize()}</option>' for r in accounts.ROLES)
+    back = f'<input type="hidden" name="next" value="/challenge/admin/people/{a["id"]}">'
+    role_form = _form(admin, 'set_role', f'<input type="hidden" name="handle" value="{E(a["handle"])}">{back}<select name="role" aria-label="Role">{role_opts}</select>'
+                                         '<input name="reason" placeholder="Why (kept in the Activity log)" maxlength="500">', 'Change role')
+    boxes = ''.join(f'<label><input type="checkbox" name="area" value="{E(p["id"])}"{" checked" if p["id"] in mine else ""}> {E(p["title"])}</label>'
+                    for p in c.execute('SELECT id, title FROM problems ORDER BY number IS NULL, number, id'))
+    area_form = _form(admin, 'set_areas', f'<input type="hidden" name="account" value="{a["id"]}">{back}<div class="scopes">{boxes}</div>'
+                                          '<input name="reason" placeholder="Why (kept in the Activity log)" maxlength="500">', 'Save areas', 'stack')
+    creds = director_auth.credentials(c, a['id'], include_revoked=True)
+    cred_items = []
+    for r in creds:
+        state = (f'· revoked {_when(r["revoked_at"])} by {E(r["revoked_by"] or "")}' if r['revoked_at'] else
+                 _form(admin, 'revoke_director', f'<input type="hidden" name="credential" value="{r["id"]}">{back}<input name="reason" placeholder="Why" maxlength="500">', 'Revoke'))
+        cred_items.append(f'<li><span class="mono">{E(r["hint"])}</span> {E(r["label"] or "")} · signed in {_when(r["created_at"])} · last used {_when(r["last_used_at"])} {state}</li>')
+    about = mission_events.history(c, 'account', a['id'], 100)
+    by = [mission_events.row(r) for r in c.execute('SELECT * FROM audit_events WHERE actor_account_id=? ORDER BY id DESC LIMIT 100', (a['id'],))]
+    hist = sorted({e['id']: e for e in about + by}.values(), key=lambda e: -e['id'])
+    notice = f'<p class="admin-msg" role="status">{E(msg)}</p>' if msg else ''
+    gh = f' · GitHub <a class="inline" href="https://github.com/{E(a["github_login"])}">{E(a["github_login"])}</a>' if a['github_login'] else ''
+    return f'''<section class="sub-hero"><p class="label">(People · <a class="inline" href="/challenge/admin/people">all</a>)</p><h1>{E(a['handle'])}</h1>
+<p class="lead">{E(a['role'].capitalize())}{gh} · joined {E(a['created_at'][:10])}{' · credited as anonymous' if a['anonymous'] else ''}</p>
+{nav(admin, '/challenge/admin/people')}{notice}</section>
+<section class="admin-sec"><h2>Role</h2>{role_form}</section>
+<section class="admin-sec"><h2>Steward areas</h2><p>A steward steers missions, priorities inside the area, pauses, checks and decisions in these problems.</p>{area_form}</section>
+<section class="admin-sec"><h2>Research director sign-ins</h2><ul class="admin-list">{''.join(cred_items) or '<li class="empty">None.</li>'}</ul></section>
+<section class="admin-sec"><h2>History</h2><p>Changes to this person and changes they made, newest first.</p><ul class="admin-list">{''.join(_event_line(e) for e in hist) or '<li class="empty">Nothing yet.</li>'}</ul></section>'''
+
+
+# ---------- Activity log ----------
+
+PAGE = 50
+
+
+def activity_query(c, q):
+    """Newest first. Filters: person (handle or id), area (problem id), type (prefix such as "mission." or an exact type),
+    channel, request (receipt-N). Paging with before=<event id>. Returns (rows, cursor for older or None)."""
+    where, args = [], []
+    person = (q.get('person') or '').strip()
+    if person:
+        acct = accounts.find(c, person)
+        if not acct:
+            return [], None
+        where.append('(actor_account_id=? OR (entity_type=? AND entity_id=?))')
+        args += [acct['id'], 'account', str(acct['id'])]
+    if q.get('area'):
+        where.append('scope=?')
+        args.append(q['area'].strip())
+    if q.get('type'):
+        t = q['type'].strip()
+        prefix = t.endswith(('.', '*'))
+        where.append('type LIKE ?' if prefix else 'type=?')
+        args.append(t.rstrip('*') + '%' if prefix else t)
+    if q.get('channel') in mission_events.CHANNELS:
+        where.append('channel=?')
+        args.append(q['channel'])
+    if q.get('request'):
+        where.append('request_id=?')
+        args.append(q['request'].strip())
+    if (q.get('before') or '').isdigit():
+        where.append('id<?')
+        args.append(int(q['before']))
+    rows = [mission_events.row(r) for r in c.execute(f'SELECT * FROM audit_events {"WHERE " + " AND ".join(where) if where else ""} ORDER BY id DESC LIMIT ?',
+                                                     args + [PAGE + 1])]
+    return rows[:PAGE], (rows[PAGE - 1]['id'] if len(rows) > PAGE else None)
+
+
+def activity_page(c, admin, q, msg=None):
+    rows, older = activity_query(c, q)
+    keep = {k: q[k] for k in ('person', 'area', 'type', 'channel', 'request') if q.get(k)}
+    areas = ''.join(f'<option value="{E(p[0])}"{" selected" if q.get("area") == p[0] else ""}>{E(p[0])}</option>' for p in c.execute('SELECT id FROM problems ORDER BY number IS NULL, number, id'))
+    types = sorted({r[0].split('.')[0] + '.' for r in c.execute('SELECT DISTINCT type FROM audit_events')})
+    type_opts = ''.join(f'<option value="{E(t)}"{" selected" if q.get("type") == t else ""}>{E(t.rstrip("."))}</option>' for t in types)
+    channels = ''.join(f'<option value="{ch}"{" selected" if q.get("channel") == ch else ""}>{ch}</option>' for ch in mission_events.CHANNELS)
+    more = f'<p><a class="button small" href="/challenge/admin/activity?{E(urllib.parse.urlencode(dict(keep, before=older)))}">Older</a></p>' if older else ''
+    undo = ''
+    if (q.get('request') or '').startswith('receipt-'):
+        undo = _form(admin, 'undo', f'<input type="hidden" name="receipt" value="{E(q["request"][8:])}"><input type="hidden" name="next" value="/challenge/admin/activity?request={E(q["request"])}">'
+                                    '<input name="reason" placeholder="Why undo (kept in the log)" maxlength="500">', 'Undo this change')
+    refused = ''.join(f'<li><p class="label">{_when(r["created_at"])} · {E(r["channel"] or "")} · {r["code"]}</p><p><b>{E(r["actor"] or "unknown")}</b>: {E(r["error"])}</p>'
+                      f'<p class="mono">{E(r["operation_json"][:300])}</p></li>' for r in c.execute('SELECT * FROM rejected_actions ORDER BY id DESC LIMIT 20'))
+    notice = f'<p class="admin-msg" role="status">{E(msg)}</p>' if msg else ''
+    return f'''<section class="sub-hero"><p class="label">(Admin · {E(admin['handle'])})</p><h1>Activity log.</h1>
+<p class="lead">Every change to roles, areas, sign-ins, missions, priorities, shares, pauses and decisions: who, when, from the desk or the skill, before and after, and why.</p>
+{nav(admin, '/challenge/admin/activity')}{notice}</section>
+<form class="admin-inline" method="get" action="/challenge/admin/activity"><input name="person" value="{E(q.get('person') or '')}" placeholder="Person" aria-label="Person">
+<select name="area" aria-label="Area"><option value="">Any area</option>{areas}</select><select name="type" aria-label="Action"><option value="">Any action</option>{type_opts}</select>
+<select name="channel" aria-label="Channel"><option value="">Any channel</option>{channels}</select><button class="button small" type="submit">Filter</button></form>{undo}
+<section class="admin-sec"><ul class="admin-list">{''.join(_event_line(e) for e in rows) or '<li class="empty">Nothing matches.</li>'}</ul>{more}</section>
+<section class="admin-sec"><h2>Refused</h2><p>Requests that were turned down, newest first.</p><ul class="admin-list">{refused or '<li class="empty">None.</li>'}</ul></section>'''

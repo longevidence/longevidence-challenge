@@ -9,9 +9,27 @@ FROM node:22-bookworm
 # Tools a research task commonly needs, plus gnome-keyring and dbus: Antigravity stores its login in a
 # Linux keyring, so each container gets its own private one (kept in its volume, never your keychain).
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 python3-pip python3-venv python3-dev build-essential git curl wget ca-certificates \
+      python3 python3-requests python3-yaml python3-matplotlib python3-pip python3-venv python3-dev build-essential git curl wget ca-certificates \
       jq unzip sudo ripgrep gnome-keyring dbus-x11 libsecret-1-0 \
  && rm -rf /var/lib/apt/lists/*
+
+# Keep the upstream layout (scripts import packages/bioagent_core) outside the mounted home.
+# Update the commit and archive checksum together. Specialist dependencies are task-specific.
+RUN set -eu; \
+    rev=a1aa5073a1197ceffab2fc7cec6cd96920f98626; \
+    sha=f4eb0a0bbdfc26881a49f66f23654165a9128deba0163f63f2d4cf4c86e53467; \
+    curl -fsSL --retry 3 "https://codeload.github.com/ssinder/bioinformatics-agent-skills/tar.gz/$rev" -o /tmp/skills.tar.gz; \
+    echo "$sha  /tmp/skills.tar.gz" | sha256sum -c -; \
+    mkdir -p /opt/research; \
+    tar -xzf /tmp/skills.tar.gz --strip-components=1 --no-same-owner -C /opt/research; \
+    rm /tmp/skills.tar.gz; \
+    cd /opt/research; \
+    chmod -R a+rX .; \
+    python3 -c 'import requests, yaml, matplotlib'; \
+    for skill in literature-search paper-fulltext-extract scientific-figures; do test -r "skills/$skill/SKILL.md"; done; \
+    for script in literature-search/scripts/search_literature paper-fulltext-extract/scripts/extract_fulltext scientific-figures/scripts/make_figures; do \
+      python3 -B "skills/$script.py" --help >/dev/null; \
+    done
 
 # The four agent CLIs: Codex, Claude Code and OpenCode from npm, Antigravity from Google's installer.
 RUN npm install -g @openai/codex @anthropic-ai/claude-code opencode-ai \
@@ -41,6 +59,23 @@ ENV HOME=/home/lc PIP_BREAK_SYSTEM_PACKAGES=1 PATH=/home/lc/.local/bin:$PATH \
 WORKDIR /home/lc
 ENTRYPOINT ["/usr/local/bin/lc-session"]
 
-# Default command: fetch the current worker (https://longevidence.org/challenge/worker.py) and run it.
-# It claims a task, runs your agent on it, submits the result and claims the next until stopped.
-CMD ["sh", "-c", "curl -fsSL \"${LC_BASE:-https://longevidence.org}/challenge/worker.py\" -o /tmp/worker.py && exec python3 /tmp/worker.py --base \"${LC_BASE:-https://longevidence.org}\""]
+# The worker command: read the live release (https://longevidence.org/challenge/releases/current.json), fetch its
+# worker.py into the volume, check it against the release's SHA-256 before running it, then run it. The worker fetches
+# and checks the rest of that release (its instructions and mission_client.py) the same way, so every file comes from
+# one release. It claims a task, runs your agent on it, saves checkpoints, submits and claims the next until stopped.
+RUN printf '%s\n' \
+      '#!/bin/sh' \
+      'set -eu' \
+      'B=${LC_BASE:-https://longevidence.org}' \
+      'info=$(curl -fsSL --retry 5 --retry-all-errors "$B/challenge/releases/current.json")' \
+      'field() { printf "%s" "$info" | python3 -c "import json,sys; print(json.load(sys.stdin)[sys.argv[1]])" "$1"; }' \
+      'v=$(field version); sum=$(field worker_sha256); d="$HOME/.longevidence/releases/$v"' \
+      'mkdir -p "$d"' \
+      'if ! echo "$sum  $d/worker.py" | sha256sum -c - >/dev/null 2>&1; then' \
+      '  curl -fsSL --retry 5 "$B/challenge/releases/$v/worker.py" -o "$d/worker.py.new"' \
+      '  echo "$sum  $d/worker.py.new" | sha256sum -c - >/dev/null || { echo "worker.py does not match release $v" >&2; exit 1; }' \
+      '  mv "$d/worker.py.new" "$d/worker.py"' \
+      'fi' \
+      'exec python3 "$d/worker.py" --base "$B" "$@"' > /usr/local/bin/lc-worker \
+ && chmod 755 /usr/local/bin/lc-worker
+CMD ["/usr/local/bin/lc-worker"]

@@ -1,0 +1,300 @@
+import json
+import sqlite3
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import accounts
+import engine
+import handoffs
+import knowledge as kb
+import mission_events
+import missions as ms
+import portfolio_views as pv
+import work_views
+
+
+def setup_db():
+    c = sqlite3.connect(':memory:')
+    c.row_factory = sqlite3.Row
+    engine.migrate(c)
+    accounts.migrate(c)
+    ms.migrate(c)
+    handoffs.migrate(c)
+    pv.migrate(c)
+    for pid, n, title in (('mp-02', 2, 'Cryopreservation'), ('aging', None, 'Aging biology')):
+        c.execute('INSERT INTO problems(id,number,title,summary,created_at) VALUES(?,?,?,?,?)', (pid, n, title, title, engine.now()))
+    for prog, pid in (('mp-02-frontier', 'mp-02'), ('aging-interventions', 'aging')):
+        c.execute('INSERT INTO programs(id,problem_id,title,goal,created_at) VALUES(?,?,?,?,?)', (prog, pid, 'Program ' + prog, 'Goal', engine.now()))
+    return c
+
+
+def account(c, handle, anonymous=0, role='contributor'):
+    return c.execute('INSERT INTO accounts(handle,anonymous,role,created_at) VALUES(?,?,?,?)', (handle, anonymous, role, engine.now())).lastrowid
+
+
+def attempt(c, task_id, account_id, seconds, chosen=False, state='active', mission=True):
+    task = c.execute('SELECT * FROM work_tasks WHERE id=?', (task_id,)).fetchone()
+    lease = engine.token_hash(f'lease-{task_id}-{account_id}-{seconds}')
+    c.execute('INSERT INTO leases(token_hash,task_id,handle,created_at,expires_at,account_id) VALUES(?,?,?,?,?,?)',
+              (lease, task_id, 'x', engine.now(), engine.later(600), account_id))
+    a = handoffs.start_attempt(c, lease, task, account_id, 'model', choice={'kind': 'mission', 'id': 'x'} if chosen else None)
+    c.execute('UPDATE attempts SET state=? WHERE id=?', (state, a))
+    c.execute('''INSERT INTO attempt_intervals(attempt_id,account_id,task_id,mission_id,program_id,chosen,model,started_at,ended_at,seconds)
+                 VALUES(?,?,?,?,?,?,?,?,?,?)''', (a, account_id, task_id, task['mission_id'] if mission else None, task['program_id'], int(chosen),
+                                                 'model', engine.ago(minutes=30), engine.now(), seconds))
+    return a
+
+
+class Portfolio(unittest.TestCase):
+    def setUp(self):
+        self.c = c = setup_db()
+        self.addCleanup(c.close)
+        ms.create_area(c, 'biotech', 'Enabling biotechnology', 'admin')
+        ms.create_area(c, 'cryobiology', 'Cryobiology', 'admin', parent_id='biotech')
+        ms.create_area(c, 'organ-repair', 'Organ repair', 'admin')
+        ms.create_area(c, 'empty-area', 'Nothing here yet', 'admin')
+        ms.link_area(c, 'cryobiology', 'program', 'mp-02-frontier', 'admin')
+        ms.link_area(c, 'organ-repair', 'program', 'mp-02-frontier', 'admin')   # cross-link: same program under two areas
+        self.q = engine.create_node(c, 'mp-02-frontier', 'question', 'Which cryoprotectant mixtures protect tissue with the least toxicity?', 'pinned', {})
+        self.q2 = engine.create_node(c, 'mp-02-frontier', 'question', 'Does simulation add predictive value?', 'open', {'depends_on': [self.q]})
+        self.m = ms.create_mission(c, dict(slug='cryo-sim', program_id='mp-02-frontier', title='Computational cryoprotectant discovery',
+                                           objective='Find out whether molecular simulation beats the mixture model.', priority='P0', target_share=0.2,
+                                           next_decision='Which partition is held out?',
+                                           milestones=[dict(key='audit', title='Audit the workbook', required_evidence='A rerunnable table')],
+                                           links=[dict(target_type='question', target_id=self.q, relation='evidence')]), 'admin', reason='Flagship for organ banking')
+        self.task = engine.create_task(c, 'map', 'mp-02-frontier', 'Audit the workbook units', 'Check units and ratios.', question_id=self.q2)
+        c.execute('UPDATE work_tasks SET mission_id=? WHERE id=?', (self.m['id'], self.task))
+        self.alice = account(c, 'alice', anonymous=1)
+        self.bob = account(c, 'bob')
+        attempt(c, self.task, self.alice, 1800, state='abandoned')           # predecessor, hands off
+        attempt(c, self.task, self.bob, 3600, chosen=True)                     # successor, chose this mission
+        mission_events.record(c, 'decision.needed', 'system', scope='mp-02', entity=('mission', self.m['id']), reason='Approve the held-out split')
+        c.commit()
+
+    def test_public_and_private_projections(self):
+        private = pv.snapshot(self.c, fresh=True)
+        public = pv.snapshot(self.c, public=True)
+        m = private['missions'][0]
+        self.assertEqual(m['stalled_attempts'] + m['active_attempts'], 2)
+        self.assertEqual([d['text'] for d in m['decisions_needed']], ['Which partition is held out?', 'Approve the held-out split'])
+        pm = public['missions'][0]
+        for k in pv.PRIVATE:
+            self.assertNotIn(k, pm)
+        self.assertTrue(all('att' not in n for n in public['nodes']))
+        blob = json.dumps(public)
+        for secret in ('Approve the held-out split', 'lease', 'heartbeat', 'quota', 'lck_', 'token'):
+            self.assertNotIn(secret, blob)
+        self.assertEqual(pm['priority'], 'P0')
+        self.assertEqual(pm['public_reason']['text'], 'Flagship for organ banking')
+
+    def test_totals_match_intervals_and_cross_links_count_once(self):
+        data = pv.snapshot(self.c, fresh=True)
+        measured = self.c.execute('SELECT SUM(seconds) FROM attempt_intervals').fetchone()[0] / 3600
+        t = data['totals']
+        self.assertAlmostEqual(t['auto_hours'] + t['chosen_hours'], measured, 2)
+        self.assertAlmostEqual(t['chosen_hours'], 1.0, 2)
+        roots = [n for n in data['nodes'] if n['parent'] is None]
+        self.assertAlmostEqual(sum(sum(n['h']) for n in roots), measured, 2)
+        progs = [n for n in data['nodes'] if n['id'] == 'p:mp-02-frontier']
+        self.assertEqual(len(progs), 1)
+        self.assertEqual(progs[0]['parent'], 'a:cryobiology')
+        organ = next(n for n in data['nodes'] if n['id'] == 'a:organ-repair')
+        self.assertIn('p:mp-02-frontier', organ['cross'])
+        self.assertEqual(organ['h'], [0, 0])
+        m = data['missions'][0]
+        self.assertAlmostEqual(m['auto_hours'] + m['chosen_hours'], measured, 2)
+        self.assertEqual(m['open_tasks'], self.c.execute("SELECT COUNT(*) FROM work_tasks WHERE status='open' AND (mission_id=? OR question_id=?)",
+                                                         (self.m['id'], self.q)).fetchone()[0])
+        self.assertEqual(sum(n['open'] for n in roots), self.c.execute("SELECT COUNT(*) FROM work_tasks WHERE status='open'").fetchone()[0])
+        # The linked question sits under the mission; its dependent stays under the program and links across.
+        nodes = {n['id']: n for n in data['nodes']}
+        self.assertEqual(nodes['q:%d' % self.q]['parent'], 'm:cryo-sim')
+        self.assertEqual(nodes['q:%d' % self.q2]['deps'], ['q:%d' % self.q])
+
+    def test_two_author_continuation_credits_both_once_and_keeps_anonymity(self):
+        self.c.execute('''INSERT INTO work_submissions(task_id,type,program_id,handle,result_json,report_md,digest,status,account_id,created_at,updated_at)
+                          VALUES(?,'map','mp-02-frontier','bob','{}','r','d1','agent_accepted',?,?,?)''', (self.task, self.bob, engine.now(), engine.now()))
+        self.c.commit()
+        m = pv.snapshot(self.c, fresh=True, public=True)['missions'][0]
+        self.assertEqual(m['contributors'], dict(named=['bob'], anonymous=1))
+        page = pv.mission_page(self.c, 'cryo-sim')
+        self.assertIn('bob, anonymous', page)
+        self.assertNotIn('alice', page)
+        self.assertIn('/challenge/account?mission=cryo-sim', page)
+        self.assertIn('Flagship for organ banking', page)
+
+    def test_empty_area_and_no_work_are_visible(self):
+        self.c.execute("UPDATE work_tasks SET status='closed'")
+        self.c.execute("UPDATE attempts SET state='abandoned'")
+        self.c.commit()
+        data = pv.snapshot(self.c, fresh=True)
+        empty = next(n for n in data['nodes'] if n['id'] == 'a:empty-area')
+        self.assertEqual((empty['open'], empty['h'], empty['ev']), (0, [0, 0], [0, 0, 0, 0]))
+        m = data['missions'][0]
+        self.assertTrue(m['pinned_no_work'])
+        q = next(n for n in data['nodes'] if n['id'] == 'q:%d' % self.q)
+        self.assertEqual(q['op'][0]['kind'], 'pinned')
+        html = work_views.map_page(self.c, 'https://example.org', focus='a:empty-area', view='opportunities')
+        self.assertIn('Nothing here yet', html)
+        self.assertIn('No work is queued for this mission.', html)
+        self.assertIn('id="lz-data"', html)
+        self.assertNotIn('</script><', html.split('id="lz-data">')[1].split('</script>')[0])
+
+    def test_unknown_is_not_zero(self):
+        task = engine.create_task(self.c, 'map', 'aging-interventions', 'Legacy claim', 'Old client.')
+        self.c.execute('INSERT INTO leases(token_hash,task_id,handle,created_at,expires_at) VALUES(?,?,?,?,?)', ('legacy', task, 'x', engine.now(), engine.later(60)))
+        self.c.commit()
+        data = pv.snapshot(self.c, fresh=True)
+        node = next(n for n in data['nodes'] if n['id'] == 'p:aging-interventions')
+        self.assertEqual((node['h'], node['u']), ([0, 0], 1))
+        self.assertEqual(work_views.map_value(node, 'activity'), 'unknown')
+        empty = next(n for n in data['nodes'] if n['id'] == 'a:empty-area')
+        self.assertEqual(work_views.map_value(empty, 'activity'), '0 h')
+
+    def test_scopes_limit_a_steward(self):
+        data = pv.snapshot(self.c, scopes={'aging'})
+        self.assertEqual(data['missions'], [])
+        self.assertTrue(all(n.get('problem') in (None, 'aging') or n['type'] == 'area' for n in data['nodes']))
+        self.assertNotIn('p:mp-02-frontier', {n['id'] for n in data['nodes']})
+
+    def test_stale_snapshot_is_reused_until_the_cursor_moves_and_survives_a_failed_read(self):
+        first = pv.snapshot(self.c, fresh=True)
+        self.c.execute("UPDATE missions SET title='Renamed quietly'")   # no event: cursor unchanged
+        self.assertEqual(pv.snapshot(self.c)['missions'][0]['title'], first['missions'][0]['title'])
+        ms.revise_mission(self.c, 'cryo-sim', {'priority': 'P1'}, 'admin', 'Second priority now')
+        self.c.execute("UPDATE portfolio_snapshots SET built_at=?", (engine.ago(minutes=1),))
+        again = pv.snapshot(self.c)
+        self.assertEqual(again['missions'][0]['priority'], 'P1')
+        self.assertEqual(again['missions'][0]['public_reason']['text'], 'Second priority now')
+        original = pv.build
+
+        def broken(c):
+            raise sqlite3.OperationalError('database is locked')
+        pv.build = broken
+        self.addCleanup(setattr, pv, 'build', original)
+        degraded = pv.snapshot(self.c, fresh=True)
+        self.assertIn('database is locked', degraded['degraded'])
+        self.assertEqual(degraded['missions'][0]['priority'], 'P1')
+
+    def test_commons_links_back_to_missions(self):
+        g = kb.Graph()
+        g.challenge(self.c, 'https://example.org/challenge')
+        self.assertEqual(g.records['M-cryo-sim'][0], 'mission')
+        self.assertEqual(g.records['M-cryo-sim'][3], 'https://example.org/challenge/missions/cryo-sim')
+        self.assertIn(('M-cryo-sim', 'mission_evidence', kb.ref('N', self.q)), g.edges)
+        self.assertNotIn('Approve the held-out split', str(g.records))
+
+    def test_operations_from_the_desk_form(self):
+        batch = pv.operations({'mission': ['cryo-sim'], 'action': ['steer'], 'revision': ['1'], 'priority': ['P0'], 'target_share': ['25'],
+                               'brief': ['b'], 'next_decision': [''], 'reason': ['Protect ITP']})
+        self.assertEqual(batch['base_revisions'], {'cryo-sim': 1})
+        self.assertEqual(batch['operations'][0]['changes']['target_share'], 0.25)
+        self.assertIsNone(batch['operations'][0]['changes']['next_decision'])
+        rows = pv._diff_rows({'results': [{'mission': 'cryo-sim', 'diff': {'priority': ['P1', 'P0']}}]})
+        self.assertEqual(rows, [('cryo-sim', 'priority', 'P1', 'P0')])
+
+
+class Routes(unittest.TestCase):
+    def setUp(self):
+        import server
+        self.server = server
+        server.ratelimit.buckets = server.ratelimit.Buckets()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.old_db = server.DB_PATH
+        server.DB_PATH = str(Path(self.tmp.name) / 'p.db')
+        self.addCleanup(setattr, server, 'DB_PATH', self.old_db)
+        server.TASKS_DIR = Path(__file__).resolve().parents[1] / 'dist/challenge/tasks'
+        server.init_db()
+        with server.db() as c:
+            ms.create_area(c, 'cryobiology', 'Cryobiology', 'admin')
+            ms.link_area(c, 'cryobiology', 'problem', 'mp-02', 'admin')
+            ms.create_mission(c, dict(slug='cryo-sim', program_id='mp-02-frontier', title='Computational cryoprotectant discovery',
+                                      objective='Find out whether simulation helps.'), 'admin')
+            admin = account(c, 'boss', role='admin')
+            self.admin = accounts.new_session(c, admin)
+            self.user = accounts.new_session(c, account(c, 'carol'))
+        self.http = ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (self.http.shutdown(), self.http.server_close()))
+        self.base = f'http://127.0.0.1:{self.http.server_port}'
+
+    def get(self, path, sid=None):
+        req = urllib.request.Request(self.base + path, headers={'Cookie': f'lc_user={sid}'} if sid else {})
+        opener = urllib.request.build_opener(type('NoRedirect', (urllib.request.HTTPRedirectHandler,), {'redirect_request': lambda *a: None}))
+        try:
+            with opener.open(req) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.read().decode()
+
+    def test_public_routes(self):
+        code, page = self.get('/challenge/map?focus=m:cryo-sim&view=priorities')
+        self.assertEqual(code, 200)
+        self.assertIn('Computational cryoprotectant discovery', page)
+        self.assertIn('aria-current="location"', page)
+        self.assertIn('Live hypothesis pipeline', page)
+        code, page = self.get('/challenge/missions/cryo-sim')
+        self.assertEqual(code, 200)
+        self.assertIn('Work on this mission', page)
+        self.assertEqual(self.get('/challenge/missions/nope')[0], 404)
+        code, body = self.get('/challenge/api/map/landscape?after=0')
+        data = json.loads(body)
+        self.assertEqual(code, 200)
+        self.assertIn('mission.created', [e['type'] for e in data['events']])
+        self.assertNotIn('decisions_needed', body)
+        self.assertEqual(self.get('/challenge/api/map/landscape?after=x')[0], 400)
+
+    def test_admin_portfolio_needs_an_admin_or_steward(self):
+        self.assertEqual(self.get('/challenge/admin/portfolio')[0], 303)
+        self.assertEqual(self.get('/challenge/admin/portfolio', self.user)[0], 403)
+        code, page = self.get('/challenge/admin/portfolio?sort=hours&dir=desc', self.admin)
+        self.assertEqual(code, 200)
+        self.assertIn('No work queued', page)
+        self.assertIn('/challenge/admin/live', page)
+        code, page = self.get('/challenge/admin/portfolio?mission=cryo-sim', self.admin)
+        self.assertIn('Preview change', page)
+
+    def post(self, path, form, sid):
+        import urllib.parse
+        req = urllib.request.Request(self.base + path, data=urllib.parse.urlencode(form).encode(), headers={'Cookie': f'lc_user={sid}'})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.read().decode()
+
+    def test_desk_previews_then_applies_through_the_command_service(self):
+        try:
+            import director  # noqa: F401
+        except ImportError:
+            self.skipTest('command service not installed')
+        with self.server.db() as c:
+            csrf = accounts.session(c, self.admin)['csrf']
+        form = dict(csrf=csrf, mission='cryo-sim', revision='1', action='steer', priority='P2', target_share='', brief='', next_decision='',
+                    reason='Exploratory until the audit lands')
+        self.assertEqual(self.post('/challenge/admin/portfolio/preview', dict(form, csrf='wrong'), self.admin)[0], 403)
+        code, page = self.post('/challenge/admin/portfolio/preview', form, self.admin)
+        self.assertEqual(code, 200, page)
+        self.assertIn('Apply this change', page)
+        with self.server.db() as c:
+            self.assertEqual(ms.mission(c, 'cryo-sim')['priority'], 'P1')
+        batch = __import__('html').unescape(page.split('name="batch" value="')[1].split('"')[0])
+        code, page = self.post('/challenge/admin/portfolio/apply', dict(csrf=csrf, batch=batch), self.admin)
+        self.assertEqual(code, 200)
+        self.assertIn('Applied', page)
+        with self.server.db() as c:
+            self.assertEqual(ms.mission(c, 'cryo-sim')['priority'], 'P2')
+        page = self.get('/challenge/missions/cryo-sim')[1]
+        self.assertIn('Exploratory until the audit lands', page)
+
+
+if __name__ == '__main__':
+    unittest.main()

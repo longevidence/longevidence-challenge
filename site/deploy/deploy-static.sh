@@ -9,11 +9,18 @@ SSH_KEY=${SSH_KEY:?Set SSH_KEY to your deployment key path}
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 -i $SSH_KEY"
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 
+# join.txt, the worker release and the copy lines are generated from instructions/.
+python3 scripts/build-instructions.py
+python3 scripts/build-instructions.py --check
+# The research director skill installs with curl .../challenge/director/install.sh | sh.
+mkdir -p dist/challenge/director/scripts
+for f in SKILL.md INSTALL.md SHA256SUMS install.sh scripts/director.py; do cp "../.agents/skills/research-director/$f" "dist/challenge/director/$f"; done
+
 $SSH "$HOST" "cp -a /opt/longevidence-challenge/challenge /opt/longevidence-challenge/challenge.backup-$STAMP"
 rsync -rlpt -e "$SSH" dist/challenge/ "$HOST:/opt/longevidence-challenge/challenge/"
 echo "Backup on server: /opt/longevidence-challenge/challenge.backup-$STAMP"
 
-for path in /challenge/ /challenge/style.css /challenge/app.js /challenge/join.txt /challenge/tasks/lc-001.json /challenge/assets/archivo-expanded.woff2; do
+for path in /challenge/ /challenge/style.css /challenge/app.js /challenge/join.txt /challenge/releases/current.json /challenge/tasks/lc-001.json /challenge/assets/archivo-expanded.woff2; do
   printf '%s %s\n' "$(curl -s -o /dev/null -w '%{http_code}' "https://longevidence.org$path")" "$path"
 done
 local_sha=$(shasum -a 256 dist/challenge/index.html | cut -d' ' -f1)

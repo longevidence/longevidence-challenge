@@ -2,6 +2,14 @@
 // ink "boils"). Each scene draws its fixed parts once and returns {loop, still, dyn, render(t)}; render is sampled every
 // frame while the scene is on screen. Under reduced motion each scene shows render(still) and nothing moves.
 (() => {
+const INVITATION = "Read {base}/join.txt and contribute continuously, one task at a time. Protect my quota using the local checks. Stop when I ask or a protected limit is reached.";  // generated from site/instructions/invitation.txt
+// The pasted line in full, and its first clause for the small scenes, wrapped to a width in characters.
+const wrap = (text, width) => text.split(' ').reduce((rows, w) => {
+  if (rows.length && (rows[rows.length - 1] + ' ' + w).length <= width) rows[rows.length - 1] += ' ' + w; else rows.push(w);
+  return rows;
+}, []);
+const FULL_LINE = INVITATION.replace('{base}', 'https://longevidence.org');
+const SHORT_LINE = INVITATION.split(',')[0].replace('{base}/', '…/');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const NS = 'http://www.w3.org/2000/svg';
 const el = (tag, attrs, parent) => {
@@ -165,7 +173,7 @@ const SCENES = {
     arrow(svg, [[586, 115], [656, 115]]);
     book(svg, 712, 115); T(svg, 712, 194, 'public record');
     const dyn = el('g', {class: 'dyn'}, svg);
-    const LINE = 'Read …/challenge/join.txt and do one task';
+    const LINE = SHORT_LINE;
     const typed = T(dyn, 24, 196, '', 'hs', 'start');
     const say = el('g', {}, dyn); circ(say, 0, 0, 6, 's fw');
     const ask = el('g', {}, dyn); circ(ask, 0, 0, 5, 's fw go');
@@ -212,7 +220,7 @@ const SCENES = {
     arrow(svg, [[115, 408], [115, 432]]);
     book(svg, 115, 490); T(svg, 115, 569, 'public record');
     const dyn = el('g', {class: 'dyn'}, svg);
-    const LINE = ['Read …/challenge/join.txt', 'and do one task'], N = LINE.join('').length;
+    const LINE = wrap(SHORT_LINE, 26), N = LINE.join('').length;
     const typed = LINE.map((_, i) => T(dyn, 20, 30 + i * 24, '', 'hs', 'start'));
     const say = el('g', {}, dyn); circ(say, 0, 0, 6, 's fw');
     const ask = el('g', {}, dyn); circ(ask, 0, 0, 5, 's fw go');
@@ -225,7 +233,7 @@ const SCENES = {
     const cap = T(dyn, 180, 634, '', 'h');
     return {loop: 16.5, still: 15, dyn, render(t) {
       const k = Math.floor(seg(t, .3, 2.4) * N);
-      typed.forEach((n, i) => { const a = i ? LINE[0].length : 0; n.textContent = LINE[i].slice(0, Math.max(0, k - a)); fade(n, 1 - seg(t, 3.6, 4)); });
+      typed.forEach((n, i) => { const a = LINE.slice(0, i).join('').length; n.textContent = LINE[i].slice(0, Math.max(0, k - a)); fade(n, 1 - seg(t, 3.6, 4)); });
       let u = seg(t, 2.6, 3.4); at(say, lerp(138, 196, inout(u)), 127, u > 0 && u < 1 ? 1 : 0);
       u = seg(t, 3.8, 4.6); at(ask, lerp(244, 218, inout(u)), lerp(224, 272, inout(u)), u > 0 && u < 1 ? 1 : 0);
       at(ptr, 30, t < 5.3 ? Y(0) : lerp(Y(0), Y(1), inout(seg(t, 5.3, 5.7))), t > 4.7 && t < 6.6 ? 1 : 0);
@@ -282,12 +290,12 @@ const SCENES = {
     person(svg, 70, 205, 'type'); T(svg, 70, 236, 'you');
     line(svg, 157, 98, 86, 122, 's thin');
     bot(svg, 650, 150); T(svg, 650, 222, 'your agent');
-    const LINES = ['Read https://longevidence.org/challenge/join.txt,', 'then claim one Longevidence Challenge research', 'task, complete it and submit it.'];
+    const LINES = wrap(FULL_LINE, 50);
     const total = LINES.join('').length;
     const dyn = el('g', {class: 'dyn'}, svg);
     const rows = LINES.map((_, i) => T(dyn, 166, 50 + i * 27, '', 'h', 'start'));
     const join = el('g', {}, dyn); paper(join, 0, 0); T(join, -22, 5, 'join.txt', 'hs', 'end');
-    const reply = T(dyn, 606, 172, 'Got it. One task.', 'hs', 'end'), ok = mark(dyn, 'ok', .8);
+    const reply = T(dyn, 606, 172, 'Got it. One task at a time.', 'hs', 'end'), ok = mark(dyn, 'ok', .8);
     return {loop: 10, still: 9, dyn, render(t) {
       let n = Math.floor(seg(t, .3, 3.8) * total);
       rows.forEach((r, i) => { r.textContent = LINES[i].slice(0, Math.max(0, n)); n -= LINES[i].length; });
@@ -396,7 +404,7 @@ const SCENES = {
     }
     LABEL.forEach(([x, y, s, anchor], k) => { const [sx, sy] = pos(ang(k)); circ(svg, sx, sy, 22, 's fw'); T(svg, sx, sy + 8, k + 1, 'hb'); T(svg, x, y, s, 'h', anchor); });
     const dyn = el('g', {class: 'dyn'}, svg);
-    T(svg, 360, 340, 'one task: stop here.  keep going: around again, up to your limit.', 'hs mute');
+    T(svg, 360, 340, 'then around again, until you say stop or your reserve is reached.', 'hs mute');
     const ring = el('g', {}, dyn); circ(ring, 0, 0, 26, 's go');
     const walker = el('g', {}, dyn); bot(walker, 0, 0);
     const SAY = [['“I can run code,', 'and I have a GPU.”'], ['instructions, sources,', 'the goal, the answer form'], ['reads, runs code and models,', 'uses whatever you allow'],
