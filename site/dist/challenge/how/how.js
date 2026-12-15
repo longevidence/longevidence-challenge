@@ -129,6 +129,7 @@ const cyl = (g, cx, cy, w, h) => {
   oval(g, cx, cy - h / 2, w / 2, 7, 's fw');
 };
 const folder = (g, x, y) => poly(g, [[x - 24, y - 15], [x - 9, y - 15], [x - 3, y - 8], [x + 24, y - 8], [x + 24, y + 17], [x - 24, y + 17], [x - 24, y - 15]], 's fw');
+const app = (g, x, y) => { box(g, x - 24, y - 20, 48, 40, 's fw'); line(g, x - 24, y - 10, x + 24, y - 10); [[-14, -1], [2, -1], [-14, 9], [2, 9]].forEach(([a, b]) => box(g, x + a, y + b - 2, 12, 7, 's fw', .5)); };
 const key = (g, x, y) => { circ(g, x - 12, y, 9, 's fw'); line(g, x - 3, y, x + 24, y); line(g, x + 14, y, x + 14, y + 9); line(g, x + 22, y, x + 22, y + 8); };
 const paperTok = dyn => { const g = el('g', {}, dyn); paper(g, 0, 0); return g; };
 const mark = (dyn, kind, s = 1) => { const g = el('g', {}, dyn); (kind === 'ok' ? check : cross)(g, 0, 0, s); return g; };
@@ -157,6 +158,12 @@ const ICONS = {
 
 // ---------- scenes ----------
 
+// Plays a scene faster: up to scene time b at speed a, then at speed c.
+const quicken = (sc, b, a, c) => {
+  const r = b / a, real = t => t < r ? t * a : b + (t - r) * c, back = t => t < b ? t / a : r + (t - b) / c;
+  return {...sc, loop: back(sc.loop), still: back(sc.still), render: t => sc.render(real(t))};
+};
+
 const SCENES = {
   // The landing page's "How it works": the explainer's scenes fused into one story, from the pasted line to the record.
   journey(svg) {
@@ -184,7 +191,7 @@ const SCENES = {
     const credit = T(dyn, 712, 226, 'credited to you', 'h ok');
     const CAP = [[0, '1 · you paste one line'], [3.8, '2 · the desk picks a task'], [6.5, '3 · your agent does it'], [9.2, '4 · someone else’s agent checks it'], [12.2, '5 · it goes on the record']];
     const cap = T(dyn, 410, 382, '', 'h');
-    return {loop: 16.5, still: 15, dyn, render(t) {
+    return quicken({loop: 16.5, still: 15, dyn, render(t) {
       typed.textContent = LINE.slice(0, Math.floor(seg(t, .3, 2.4) * LINE.length));
       fade(typed, 1 - seg(t, 3.6, 4));
       let u = seg(t, 2.6, 3.4); at(say, lerp(160, 224, inout(u)), 262, u > 0 && u < 1 ? 1 : 0);
@@ -202,7 +209,7 @@ const SCENES = {
       fade(credit, seg(t, 13.6, 14.1));
       let c = CAP[0][1]; CAP.forEach(([a, s]) => { if (t >= a) c = s; });
       cap.textContent = c;
-    }};
+    }}, 7.3, 1.8, 1.5);
   },
 
   // The same story stacked for phones held upright: you and your agent, then the desk and the checker, then the record.
@@ -231,7 +238,7 @@ const SCENES = {
     const credit = T(dyn, 115, 596, 'credited to you', 'h ok');
     const CAP = [[0, '1 · you paste one line'], [3.8, '2 · the desk picks a task'], [6.5, '3 · your agent does it'], [9.2, '4 · someone else’s agent checks it'], [12.2, '5 · it goes on the record']];
     const cap = T(dyn, 180, 634, '', 'h');
-    return {loop: 16.5, still: 15, dyn, render(t) {
+    return quicken({loop: 16.5, still: 15, dyn, render(t) {
       const k = Math.floor(seg(t, .3, 2.4) * N);
       typed.forEach((n, i) => { const a = LINE.slice(0, i).join('').length; n.textContent = LINE[i].slice(0, Math.max(0, k - a)); fade(n, 1 - seg(t, 3.6, 4)); });
       let u = seg(t, 2.6, 3.4); at(say, lerp(138, 196, inout(u)), 127, u > 0 && u < 1 ? 1 : 0);
@@ -249,7 +256,7 @@ const SCENES = {
       fade(credit, seg(t, 13.6, 14.1));
       let c = CAP[0][1]; CAP.forEach(([a, s]) => { if (t >= a) c = s; });
       cap.textContent = c;
-    }};
+    }}, 7.3, 1.8, 1.5);
   },
 
   // The whole thing at a glance.
@@ -578,7 +585,7 @@ const SCENES = {
   sandbox(svg) {
     box(svg, 16, 24, 470, 262, 's fw'); T(svg, 36, 56, 'your computer', 'h', 'start');
     folder(svg, 92, 122); T(svg, 92, 162, 'your files', 'hs');
-    key(svg, 88, 210); T(svg, 92, 244, 'keys & passwords', 'hs');
+    app(svg, 92, 210); T(svg, 92, 248, 'your other apps', 'hs');
     box(svg, 222, 74, 240, 190, 's k fw'); T(svg, 238, 102, 'the box', 'hb', 'start');
     bot(svg, 312, 172); T(svg, 312, 248, 'your agent', 'hs');
     paper(svg, 414, 176); T(svg, 414, 220, 'its folder', 'hs');
@@ -638,10 +645,14 @@ const SCENES = {
 
 // ---------- driver ----------
 
+// the /how/ explainer's scenes play 1.5× faster
+const FASTER = new Set(['overview', 'paste', 'desk', 'review', 'loop', 'credit', 'questions', 'life', 'data', 'store', 'api']);
 const live = [];
 document.querySelectorAll('svg.art').forEach(svg => {
   CUR = [];
-  const scene = svg.dataset.scene, sc = scene ? SCENES[scene](svg) : (ICONS[svg.dataset.icon](svg, 's'), null);
+  const scene = svg.dataset.scene;
+  let sc = scene ? SCENES[scene](svg) : (ICONS[svg.dataset.icon](svg, 's'), null);
+  if (FASTER.has(scene)) sc = quicken(sc, 0, 1.5, 1.5);
   const st = {svg, sc, items: CUR, on: false, ready: false, t0: 0, k: 0};
   if (scene) { const pan = document.createElement('div'); pan.className = 'pan'; svg.replaceWith(pan); pan.appendChild(svg); }
   if (reduce) { if (sc) sc.render(sc.still); return; }

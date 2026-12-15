@@ -8769,15 +8769,15 @@
   },
   {
     "file": "site/dist/challenge/how/how.js",
-    "sha256": "c883dc56d170a005ea5287efeaa291271442d0c7c20acc0aab5934644c14d4a3"
+    "sha256": "37498af4a94134909c580d550e29a563f3df2913170cee3602200a6e08e2299a"
   },
   {
     "file": "site/dist/challenge/how/index.html",
-    "sha256": "535664f17deb860c98cea78b944e9f0e34c85c28bc5d9e429f4450b503350d80"
+    "sha256": "42f90bc4a689a26498710a7af93e6ecc090edf1c6beb6e3240e7889d16230245"
   },
   {
     "file": "site/dist/challenge/index.html",
-    "sha256": "03c3ee1727a6be27d71425d6d29c57c0a6a569a18f9b9a146e4beb7cf5b6eb5c"
+    "sha256": "a6f6b87c0af750024949639616b12ae4c3c8fac557555fb64cfefe27e3e12719"
   },
   {
     "file": "site/dist/challenge/join.txt",
@@ -8965,7 +8965,7 @@
   },
   {
     "file": "site/dist/challenge/security/index.html",
-    "sha256": "2f210086e831185b94aa7b7442db16f7e16c12bb4b036d1b1eb134c6067bb802"
+    "sha256": "50bfccd31e7b5228afa17eab1c2c21b47e8554a9d7af3117fbff4c57ae6fc96b"
   },
   {
     "file": "site/dist/challenge/security/security.css",
@@ -9034,6 +9034,10 @@
   {
     "file": "site/docs/collaboration-live-checks.json",
     "sha256": "d59cd4aad4ae3e115b2bd1131244065725bdafc994b4e3fd20e09401b6e7d870"
+  },
+  {
+    "file": "site/docs/previews/launcher/index.html",
+    "sha256": "b236228814b06c5b7460dc9f7c71c034ac4f42d5cf6422061a768bdfba2b8b1a"
   },
   {
     "file": "site/docs/research-commons.md",
