@@ -42,7 +42,7 @@ COPY_ICON = ('<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke
 
 
 TERM_TABS = '<div class="tabs" role="tablist" aria-label="Choose how to contribute"><button type="button" role="tab" class="tab" aria-selected="true" data-mode="run">Local sandbox</button><button type="button" role="tab" class="tab" aria-selected="false" data-mode="any">Any agent</button></div>'
-TERM_SCRIPT = '<script src="/challenge/term.js?v=20261214i" defer></script>'
+TERM_SCRIPT = '<script src="/challenge/term.js?v=20261215copy" defer></script>'
 
 
 def public_term_box():

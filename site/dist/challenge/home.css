@@ -58,10 +58,12 @@ h2[data-draw]::after{content:"";display:block;width:132px;height:14px;margin:14p
 .tab{border:0;background:none;color:#8d8c86;font:500 11.5px/1 var(--mono);letter-spacing:.03em;text-transform:uppercase;padding:7px 10px;border-radius:99px;transition:background .2s,color .2s}
 .tab:hover{color:#e9e8e1}
 .tab[aria-selected="true"]{background:rgba(255,255,255,.1);color:var(--paper)}
-.term-text{padding:20px 20px 18px;font:400 15px/1.65 var(--mono);color:#f4f3ee;word-break:break-word}
+.term-text{position:relative;-webkit-user-select:none;user-select:none;cursor:pointer;padding:20px 20px 18px;font:400 15px/1.65 var(--mono);color:#f4f3ee;word-break:break-word}
 .term-text::before{content:"› ";color:var(--signal)}
 .term-text.shell::before{content:"$ "}
 .term-text:focus{outline:none;background:rgba(255,255,255,.04)}
+.term-text.just-copied::after{content:attr(data-copied);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:0 16px;text-align:center;background:var(--ink);color:var(--signal);font:600 15px/1.4 var(--sans);animation:copied-in .2s var(--ease)}
+@keyframes copied-in{from{opacity:0}to{opacity:1}}
 .term-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 12px 12px 20px}
 .hint{font-size:12.5px;color:#8d8c86}
 .copy{flex:none;display:inline-flex;align-items:center;gap:9px;border:0;border-radius:99px;padding:12px 18px;background:var(--signal);color:var(--ink);font-weight:600;font-size:14.5px;transition:transform .2s var(--ease),background .2s}

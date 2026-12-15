@@ -629,10 +629,11 @@ details[open] .lg-more{display:none}
 .term .tab{border:0;background:none;color:#8d8c86;font:500 11.5px/1 var(--mono);letter-spacing:.03em;text-transform:uppercase;padding:7px 10px;border-radius:99px;cursor:pointer;transition:background .2s,color .2s}
 .term .tab:hover{color:#e9e8e1}
 .term .tab[aria-selected="true"]{background:rgba(255,255,255,.1);color:#fff}
-.term .term-text{margin:0;padding:20px 20px 18px;font:400 15px/1.65 var(--mono);color:#f4f3ee;word-break:break-word}
+.term .term-text{position:relative;-webkit-user-select:none;user-select:none;cursor:pointer;margin:0;padding:20px 20px 18px;font:400 15px/1.65 var(--mono);color:#f4f3ee;word-break:break-word}
 .term .term-text::before{content:"› ";color:var(--signal)}
 .term .term-text.shell::before{content:"$ "}
 .term .term-text:focus{outline:none;background:rgba(255,255,255,.04)}
+.term .term-text.just-copied::after,.app .code .term-text.just-copied::after{content:attr(data-copied);position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:0 16px;text-align:center;background:var(--ink,#18181b);color:var(--signal);font-weight:600;font-family:var(--sans,inherit)}
 .term .term-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 12px 12px 20px}
 .term .hint{font-size:12.5px;color:#8d8c86}
 .term .copy{flex:none;display:inline-flex;align-items:center;gap:9px;border:0;border-radius:99px;padding:12px 18px;background:var(--signal);color:var(--ink);font-weight:600;font-size:14.5px;cursor:pointer;transition:transform .2s var(--ease),background .2s}
@@ -768,7 +769,7 @@ table.evidence{display:block;max-width:100%;overflow-x:auto}
 .app .tab:hover{color:var(--fg)}
 .app .tab[aria-selected=true]{background:var(--card);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .app .code{position:relative;border-radius:8px;background:#09090b;color:#fafafa}
-.app .code .term-text{margin:0;padding:14px 96px 14px 16px;font:13px/1.65 var(--mono);word-break:break-word;color:#fafafa}
+.app .code .term-text{position:relative;-webkit-user-select:none;user-select:none;cursor:pointer;margin:0;padding:14px 96px 14px 16px;font:13px/1.65 var(--mono);word-break:break-word;color:#fafafa}
 .app .code .term-text::before{content:"› ";color:#71717a}
 .app .code .term-text.shell::before{content:"$ ";color:var(--signal)}
 .app .code .term-text:focus{outline:none}

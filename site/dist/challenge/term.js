@@ -30,25 +30,37 @@ if (term) {
   const button = term.querySelector('#copy-prompt');
   const label = button.querySelector('span');
   let timer;
-  button.addEventListener('click', async () => {
+  // After a copy, the button turns to "Copied ✓" and the prompt itself says where to paste it.
+  const copied = mode => {
+    term.dispatchEvent(new CustomEvent('prompt-copied', {bubbles: true, detail: mode}));
+    promptElement.dataset.copied = mode === 'run' ? 'Copied ✓ Now paste it in your terminal' : 'Copied ✓ Now paste it into your agent';
+    promptElement.classList.add('just-copied');
+    label.textContent = 'Copied ✓';
+    button.classList.add('copied');
+    statusElement.textContent = '';
+    clearTimeout(timer);
+    timer = setTimeout(() => { label.textContent = 'Copy'; button.classList.remove('copied'); promptElement.classList.remove('just-copied'); }, 2400);
+  };
+  const copy = async () => {
     const mode = term.querySelector('[aria-selected="true"]').dataset.mode;
     try {
       await navigator.clipboard.writeText(promptText);
-      term.dispatchEvent(new CustomEvent('prompt-copied', {bubbles: true, detail: mode}));
-      label.textContent = 'Copied ✓';
-      button.classList.add('copied');
-      clearTimeout(timer);
-      timer = setTimeout(() => { label.textContent = 'Copy'; button.classList.remove('copied'); }, 2400);
+      copied(mode);
     } catch {
-      const range = document.createRange();
-      range.selectNodeContents(promptElement);
-      const selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
-      promptElement.focus({preventScroll: true});
-      label.textContent = 'Copy';
-      button.classList.remove('copied');
-      statusElement.textContent = 'Copy is unavailable in this browser. The prompt is selected; copy it manually.';
+      // No Clipboard API (older browsers, plain http): copy through a hidden textarea instead.
+      const area = document.createElement('textarea');
+      area.value = promptText;
+      area.setAttribute('readonly', '');
+      area.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.append(area);
+      area.select();
+      const ok = document.execCommand('copy');
+      area.remove();
+      if (ok) copied(mode); else statusElement.textContent = 'This browser blocked copying.';
     }
-  });
+  };
+  // The text can't be selected (CSS); clicking it, or pressing Enter on it, copies.
+  button.addEventListener('click', copy);
+  promptElement.addEventListener('click', copy);
+  promptElement.addEventListener('keydown', event => { if (event.key === 'Enter') copy(); });
 }
