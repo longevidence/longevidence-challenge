@@ -126,8 +126,8 @@ main --agents codex $FLAG
 
     def test_running_or_stopped_runtimes(self):
         for env, expected in [({'TOOLS': 'docker ready'}, 'building'),
-                              ({'TOOLS': 'docker', 'CONTEXT': 'desktop-linux', 'APP': 'Docker'}, 'Starting Docker.'),
-                              ({'APP': 'OrbStack'}, 'Starting OrbStack.')]:
+                              ({'TOOLS': 'docker', 'CONTEXT': 'desktop-linux', 'APP': 'Docker'}, 'Starting Docker'),
+                              ({'APP': 'OrbStack'}, 'Starting OrbStack')]:
             r = self.setup_mac(**env)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn(expected, r.stderr + r.stdout)
@@ -140,6 +140,68 @@ main --agents codex $FLAG
             self.assertNotIn('building', r.stdout)
             self.assertNotIn('colima start', r.stdout)
         self.assertEqual(self.setup_mac('n').stdout, '')
+
+
+class LauncherDisplayTests(unittest.TestCase):
+    script = (STATIC / 'go').read_text().rsplit('main "$@"', 1)[0] + r"""
+DIR=$HOME BASE=example IMAGE=test DOCKER=fake
+curl() { echo 'FROM scratch'; }
+fake() { cat; sleep 0.4; echo diagnostic >&2; return "$RESULT"; }
+if [ -n "${ASK:-}" ]; then
+  before=$(stty -g </dev/tty)
+  KEY=$(read_key)
+  [ "$KEY" = lck_test_secret ] && [ "$before" = "$(stty -g </dev/tty)" ] || exit 9
+fi
+build_image
+"""
+
+    def terminal(self, result, **env):
+        with tempfile.TemporaryDirectory() as work:
+            pid, master = pty.fork()
+            if pid == 0:
+                os.execve('/bin/sh', ['sh', '-c', self.script],
+                          dict(HOME=work, PATH='/usr/bin:/bin', TERM=env.get('TERM', 'xterm'), RESULT=str(result)) | env)
+            output = b''
+            try:
+                while True:
+                    self.assertTrue(select.select([master], [], [], 5)[0], output)
+                    try:
+                        chunk = os.read(master, 8192)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    output += chunk
+                    if env.get('ASK') and b'API key' in output:
+                        os.write(master, b'lck_test_secret\n')
+                        env.pop('ASK')
+                self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), result, output)
+                self.assertFalse(list(Path(work).glob('build.*')))
+                return output.decode()
+            finally:
+                os.close(master)
+
+    def test_spinner_and_hidden_key(self):
+        output = self.terminal(0, ASK='yes')
+        self.assertNotIn('lck_test_secret', output)
+        self.assertIn('\033[1;36m', output)
+        self.assertIn('⠋', output)
+        self.assertIn('⠙', output)
+        self.assertIn('Sandbox ready', output)
+        self.assertNotIn('diagnostic', output)
+
+    def test_failed_build_clears_spinner_and_preserves_diagnostics(self):
+        output = self.terminal(7)
+        self.assertLess(output.rindex('\033[K'), output.index('diagnostic'))
+        self.assertNotIn('Sandbox ready', output)
+
+    def test_static_modes(self):
+        for env in ({'NO_COLOR': '1'}, {'TERM': 'dumb'}, {'LC_NO_ANIMATION': '1'}):
+            output = self.terminal(0, **env)
+            self.assertNotIn('\033[K', output)
+            if 'LC_NO_ANIMATION' not in env:
+                self.assertNotIn('\033', output)
+            self.assertIn('Sandbox ready', output)
 
 
 class LauncherTests(unittest.TestCase):
