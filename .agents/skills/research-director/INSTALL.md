@@ -1,5 +1,7 @@
 # Install the research director skill
 
+The guide for research directors is at https://longevidence.org/challenge/direct/.
+
 You need Python 3 and a GitHub account. Signing in creates your Longevidence account if you don't have one. Start your own problem area from the skill and you steer everything in it.
 
 ```

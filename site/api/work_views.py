@@ -215,6 +215,7 @@ Everything they find goes on a public page under your name.</p>
 </ol>
 <p>Example of a finished result: <a class="inline" href="/science/N-000018">the axolotl regeneration recount</a>.</p>
 <p>Run by Daniel Duma, PhD. <a class="inline" href="/challenge/about/">About</a></p>
+<h2 class="h-small">Want to run a whole area?</h2><p>Start a problem area and steer it from your own AI agent. <a class="inline" href="/challenge/direct/">How it works</a></p>
 <h2 class="h-small">Have an invite link?</h2><p>Open it. It sets you up in one step.</p>
 <h2 class="h-small">Already have a key?</h2>
 <form class="admin-inline" method="post" action="/challenge/researchers/signin"><input name="key" placeholder="Your key (lck_…)" required size="44"><button class="button small" type="submit">Sign in</button></form>
