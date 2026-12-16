@@ -9029,11 +9029,11 @@
   },
   {
     "file": "site/dist/challenge/lab/lab.css",
-    "sha256": "eceb24eea8743c6d9e0e7f6dfd5dafb8f847e668c4dc42470df86e52eba42d69"
+    "sha256": "1dd8c6b0a856a37ec8185b4682002d6d60dd034e955b9dc9674391666cc2550e"
   },
   {
     "file": "site/dist/challenge/lab/lab.js",
-    "sha256": "feed74f2b0c88973cf048c1a2c696ce7951fb5b7a50b8691574746b02a973bdf"
+    "sha256": "053d93e8690074ee93600c7db343aa94932ea38c63614064a17c569b66c2102b"
   },
   {
     "file": "site/dist/challenge/lab/lab.py",

@@ -1287,9 +1287,34 @@ function tileRooms() {
   });
 }
 addEventListener('resize', () => overview && tileRooms());
+// Each room in the mosaic shows what its speaker is saying, like the single room does.
+function tileSpeech(id, tile, canvas) {
+  const room = rooms[id];
+  const latest = room?.phase === 'demo' ? demo[8] : room?.events.at(-1);
+  const line = (latest?.text || '').replace(/^(?:Researcher|Assistant(?: \d+)?)(?: \d+)? · /, '');
+  let who;
+  if (room?.sandbox) {
+    const label = latest?.assistant ? 'Assistant ' + latest.assistant : 'Researcher';
+    who = tile.cast.find((p) => p.label === label) || tile.cast.find((p) => p.label?.startsWith(label)) || tile.cast[0];
+  } else who = tile.cast.find((p) => p.agent === latest?.agent) || tile.cast[0];
+  const show = line && who && latest.action !== 'goal' && room.phase !== 'paused' && canvas.clientWidth;
+  tile.bubble.hidden = !show;
+  if (!show) return;
+  if (tile.bubble.textContent !== line) tile.bubble.textContent = line.length > 90 ? line.slice(0, 87) + '…' : line;
+  // The scene is letterboxed inside its canvas, so map stage coordinates through the drawn area.
+  const scale = Math.min(canvas.clientWidth / 320, canvas.clientHeight / 192);
+  const left = canvas.offsetLeft + (canvas.clientWidth - 320 * scale) / 2;
+  const top = canvas.offsetTop + (canvas.clientHeight - 192 * scale) / 2;
+  const x = Math.min(270, Math.max(50, who.x));
+  tile.bubble.style.left = left + x * scale + 'px';
+  tile.bubble.style.top = top + (who.y - 48) * scale + 'px';
+  tile.bubble.style.setProperty('--tail', 50 + (who.x - x) * 0.6 + '%');
+}
 function drawTiles(t) {
-  for (const { paintTile, frame, button, cast } of tiles.values()) {
+  for (const [id, tile] of tiles) {
+    const { paintTile, frame, button, cast } = tile;
     paintTile(t, cast, null);
+    if ($('mosaic').classList.contains('tiled')) tileSpeech(id, tile, button.firstChild);
     const canvas = button.firstChild;
     const context = canvas.getContext('2d');
     if ($('mosaic').classList.contains('tiled')) {
@@ -1396,10 +1421,13 @@ function showRooms() {
       close.title = 'Close ' + room.title;
       close.setAttribute('aria-label', close.title);
       close.onclick = () => closeRoom(id);
-      card.append(button, close);
+      const bubble = document.createElement('div');
+      bubble.className = 'tileBubble';
+      bubble.hidden = true;
+      card.append(button, close, bubble);
       $('mosaic').insertBefore(card, $('mosaic').children[index] || null);
       const frame = document.createElement('canvas');
-      tiles.set(id, { card, button, frame, paintTile: renderer(frame, jobs[id]?.[2], 3) });
+      tiles.set(id, { card, button, frame, bubble, paintTile: renderer(frame, jobs[id]?.[2], 3) });
     }
     const tile = tiles.get(id);
     const { button } = tile;
