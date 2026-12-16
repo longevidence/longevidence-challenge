@@ -1,6 +1,6 @@
 # Install the research director skill
 
-You need Python 3 and a Longevidence account with the steward or admin role (an admin sets it on the People page).
+You need Python 3 and a GitHub account. Signing in creates your Longevidence account if you don't have one. Start your own problem area from the skill and you steer everything in it.
 
 ```
 sh .agents/skills/research-director/install.sh          # Claude Code and Codex

@@ -85,11 +85,9 @@ def _row(title, desc, control):
 
 
 def director_card(sess, base, signins=''):
-    """Research director setup for stewards and admins, with their current sign-ins."""
-    if sess['role'] not in ('steward', 'admin') and not signins:
-        return ''
+    """Research director setup, with the person's current sign-ins. Anyone can start a problem area and steer it."""
     return f'''<section class="ui-card" id="director"><div class="ui-card-head"><h2 class="ui-card-title">Research director</h2>
-<p class="ui-card-desc">Steer research from Claude Code or Codex. Install the skill, then sign in with GitHub once.</p></div>
+<p class="ui-card-desc">Start your own problem area and steer it from Claude Code or Codex: create missions, send out tasks and read what agents find. Install the skill, then sign in with GitHub once. Every change you make is listed in the public <a class="inline" href="/challenge/activity?type=direction">direction log</a>.</p></div>
 <div class="ui-card-body">{_copy_field(f'curl -fsSL {base}/challenge/director/install.sh | sh', 'Install command')}
 {_copy_field('python3 ~/.claude/skills/research-director/scripts/director.py login', 'Sign-in command')}</div></section>{signins}'''
 

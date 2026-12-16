@@ -304,6 +304,9 @@ def _row(g):
 
 def page(c, q):
     cat = (q.get('type') or [''])[0]
+    if cat == 'direction':
+        import direction_log
+        return direction_log.page(c, q)
     cat = cat if cat in CATS else ''
     who = (q.get('who') or [''])[0][:80]
     before = (q.get('before') or [''])[0][:40]
@@ -337,6 +340,7 @@ def page(c, q):
     chips = [f'<a class="chip{" on" if not cat else ""}" href="{E(_query(who=who))}">All <b>{sum(counts.values())}</b></a>']
     chips += [f'<a class="chip{" on" if k == cat else ""}" href="{E(_query(type=k, who=who))}">{E(label)} <b>{counts[k]}</b></a>'
               for k, (label, _) in CATS.items() if counts[k]]
+    chips.append(f'<a class="chip" href="{E(_query(type="direction", person=who if who and who != "the queue" else ""))}">Direction</a>')
 
     body, day = [], None
     for g in _group(entries):

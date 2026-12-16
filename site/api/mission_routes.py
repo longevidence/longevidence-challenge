@@ -17,7 +17,7 @@ Shared request contract (claim, mission discovery, heartbeat, checkpoints), prot
 import importlib
 import re
 
-MODULES = ('director', 'dispatch', 'handoffs', 'portfolio_views', 'release_routes')
+MODULES = ('director', 'dispatch', 'handoffs', 'portfolio_views', 'release_routes', 'direction_log')
 _routes = None
 
 

@@ -15,6 +15,7 @@ from pathlib import Path
 import accounts
 import director_auth
 import engine
+import mission_events
 import goals
 import server
 
@@ -160,6 +161,76 @@ class Director(unittest.TestCase):
             return [dict(r) for r in c.execute(f'SELECT * FROM audit_events WHERE {q} ORDER BY id', tuple(where.values()))]
 
     # ---- tests ----
+    def test_anyone_can_start_a_problem_area_and_steer_it(self):
+        with server.db() as c:
+            aid = c.execute("INSERT INTO accounts(handle,github_login,role,created_at) VALUES('sysbio','sysbio','contributor',?)", (engine.now(),)).lastrowid
+            self.cred['sysbio'] = director_auth.issue(c, aid, 'test')
+        r = self.apply('sysbio', [
+            dict(op='create_problem', id='systems-bio', title='Systems biology of aging interventions',
+                 summary='Find overlooked connections between intervention papers through shared networks.'),
+            dict(op='create_mission', mission=dict(slug='overlooked-links', program_id='systems-bio-frontier', title='Overlooked links',
+                                                   objective='Find intervention pairs that act through the same network and test them.')),
+            dict(op='link_goal', target_type='mission', target_id='overlooked-links', goal='Test treatments')],
+            reason='Start the systems biology area')
+        self.assertTrue(r['links']['log'].endswith(f'/challenge/activity?type=direction&request={r["request_id"]}'))
+        with server.db() as c:
+            acct = c.execute('SELECT role FROM accounts WHERE id=?', (aid,)).fetchone()
+            self.assertEqual(acct['role'], 'steward')
+            self.assertEqual(accounts.areas(c, aid), ['systems-bio'])
+            self.assertEqual(c.execute("SELECT problem_id FROM programs WHERE id='systems-bio-frontier'").fetchone()[0], 'systems-bio')
+        port = self.api('sysbio', 'portfolio')[1]
+        self.assertEqual(port['who']['areas'], ['systems-bio'])
+        self.assertIn('overlooked-links', [m['slug'] for m in port['missions']])
+        # their area only
+        self.apply('sysbio', [dict(op='set_priority', mission='cpa-sim-value', priority='P0')], expect=403)
+        self.apply('sysbio', [dict(op='set_priority', mission='overlooked-links', priority='P0')])
+        # a contributor with no areas gets pointed at create_problem
+        r = self.api('carl', 'apply', dict(operations=[dict(op='set_priority', mission='cpa-sim-value', priority='P0')], reason='Try it',
+                                           idempotency_key='carl-try-0001', base_revisions={}))
+        self.assertEqual(r[0], 403)
+        self.assertIn('create_problem', r[1]['error'])
+        # a taken id is refused
+        self.apply('carl', [dict(op='create_problem', id='systems-bio', title='Again', summary='Twenty characters of summary text.')], expect=400)
+
+    def test_public_direction_log(self):
+        with server.db() as c:   # donor machine events share the table and stay private
+            mission_events.record(c, 'checkpoint.saved', 'cryo', scope='mp-02', entity=('attempt', 1), after=dict(checkpoint_id=1))
+        self.apply('cryo', [dict(op='set_priority', mission='cpa-sim-value', priority='P0'),
+                            dict(op='link_goal', target_type='mission', target_id='cpa-sim-value', goal='Test treatments')],
+                   reason='Make it the flagship')
+        with server.db() as c:
+            c.execute("UPDATE accounts SET anonymous=1 WHERE handle='rubi'")
+        self.apply('rubi', [dict(op='set_priority', mission='rubisco-kinetics', priority='P1')], reason='Quietly bump it')
+        code, page, _ = self.req('/challenge/activity?type=direction')
+        self.assertEqual(code, 200)
+        self.assertIn('Direction log', page)
+        self.assertIn('Make it the flagship', page)
+        self.assertIn('created the mission', page)
+        self.assertIn('set the goals of', page)
+        self.assertIn('Quietly bump it', page)
+        self.assertNotIn('>rubi<', page)
+        self.assertNotIn('lcd_', page)
+        self.assertNotIn('director.signin', page)
+        code, body, _ = self.req('/challenge/api/direction')
+        self.assertEqual(code, 200)
+        types = {e['type'] for e in body['events']}
+        self.assertIn('mission.steered', types)
+        self.assertFalse(types & {'director.signin', 'director.revoked', 'checkpoint.saved'})
+        self.assertNotIn('lcd_', json.dumps(body))
+        self.assertIn('anonymous', {e['who'] for e in body['events']})
+        flagship = next(e for e in body['events'] if e['reason'] == 'Make it the flagship' and e['type'] == 'mission.steered')
+        self.assertEqual(flagship['who'], 'cryo')
+        # filters
+        only = self.req('/challenge/api/direction?person=cryo')[1]['events']
+        self.assertTrue(only and all(e['who'] == 'cryo' or e['target'] == 'cryo' for e in only))
+        self.assertEqual(self.req('/challenge/api/direction?person=rubi')[1]['events'], [])   # anonymous people can't be looked up
+        goals_only = self.req('/challenge/api/direction?action=goals.')[1]['events']
+        self.assertEqual({e['type'] for e in goals_only}, {'goals.set'})
+        page = self.req(f'/challenge/activity?type=direction&request={flagship["request"]}')[1]
+        self.assertIn('Make it the flagship', page)
+        self.assertNotIn('Quietly bump it', page)
+        self.assertIn('>Direction</a>', self.req('/challenge/activity')[1])
+
     def test_goals(self):
         with server.db() as c:
             titles = {g['title']: g['id'] for g in goals.goals(c)}
@@ -211,7 +282,7 @@ class Director(unittest.TestCase):
                                           VALUES(?,?,?,?,?,?,?,?,?)''', (task, 'hypothesize', prog, json.dumps(dict(statement=text, cheapest_test='Rerun it.')),
                                                                          '', 'd-' + slug, 'unreviewed', engine.now(), engine.now())).lastrowid
         self.assertEqual(self.req('/challenge/admin/api/findings')[0], 401)
-        self.assertEqual(self.api('rita', 'findings')[0], 403)
+        self.assertEqual(self.api('rita', 'findings')[1]['items'], [])                          # no areas: nothing to read
         code, body = self.api('cryo', 'findings')
         self.assertEqual(code, 200, body)
         self.assertEqual([f['id'] for f in body['items']], [ids['cpa-sim-value']])
@@ -232,7 +303,8 @@ class Director(unittest.TestCase):
         self.assertEqual(code, 403)
         self.assertIn('can’t steer', body['error'])
         for who in ('rita', 'carl'):
-            self.assertEqual(self.api(who, 'portfolio')[0], 403)
+            code, port = self.api(who, 'portfolio')                                             # anyone signed in reads their own (empty) areas
+            self.assertEqual((code, port['missions'], port['who']['areas']), (200, [], []))
             self.apply(who, [dict(op='set_priority', mission='cpa-sim-value', priority='P0')], expect=403)
         code, port = self.api('cryo', 'portfolio')
         self.assertEqual(code, 200)
@@ -335,7 +407,7 @@ class Director(unittest.TestCase):
         self.assertEqual(self.desk('founder', dict(do='set_role', handle='cryo', role='contributor', reason='Stepping back.'))[0], 303)
         self.apply('cryo', [dict(op='set_priority', mission='cpa-sim-value', priority='P1')], expect=403)
         self.apply('cryo', [dict(op='set_priority', mission='cpa-sim-value', priority='P0')], key='demote-test-01', expect=403)
-        self.assertEqual(self.api('cryo', 'portfolio')[0], 403)
+        self.assertEqual(self.api('cryo', 'portfolio')[1]['missions'], [])
         self.desk('founder', dict(do='set_role', handle='cryo', role='steward'))
         self.assertEqual(self.api('cryo', 'portfolio')[0], 200)
         # an admin revokes the sign-in from the People page
@@ -445,7 +517,7 @@ class Director(unittest.TestCase):
         FakeGitHub.approved[f'dev-{FakeGitHub.n}'] = 'tok-sci'
         code, done, _ = self.req('/challenge/auth/device/poll', dict(device_id=start['device_id']))
         self.assertEqual((code, done['role']), (200, 'contributor'))
-        self.assertEqual(self.api(done['credential'], 'portfolio')[0], 403)
+        self.assertEqual(self.api(done['credential'], 'portfolio')[0], 200)
         # declined on GitHub
         code, start, _ = self.req('/challenge/auth/device/start', {})
         FakeGitHub.approved[f'dev-{FakeGitHub.n}'] = None

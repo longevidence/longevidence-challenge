@@ -12,6 +12,7 @@ import director
 import director_auth
 import engine
 import mission_events
+import missions
 import work_types as wt
 from work_views import status_tag, type_tag, render
 
@@ -234,16 +235,7 @@ def act(c, admin, form, base=''):
         return f'Program {slug} created with standing tasks.', None
     if do == 'add_problem':
         need_admin('add problem areas')
-        slug = get('slug')
-        if not re.fullmatch(r'[a-z0-9-]{3,40}', slug) or c.execute('SELECT 1 FROM problems WHERE id=?', (slug,)).fetchone():
-            raise wt.Invalid('Problem id must be new: 3–40 lowercase letters, digits or hyphens')
-        title, summary = wt.text(get('title'), 'title', 200, minimum=3), wt.text(get('summary'), 'summary', 1000, minimum=20)
-        source = wt.url(get('source') or None, 'source', False)
-        c.execute('INSERT INTO problems(id,number,title,summary,source_url,weight,created_at) VALUES(?,?,?,?,?,?,?)', (slug, None, title, summary, source, 0.8, engine.now()))
-        c.execute('INSERT INTO programs(id,problem_id,title,goal,created_at) VALUES(?,?,?,?,?)', (f'{slug}-frontier', slug, f'Frontier: {title}', summary, engine.now()))
-        mission_events.record(c, 'problem.created', actor, account_id=admin['id'], channel='web', scope=slug, entity=('problem', slug), reason=reason,
-                              after=dict(title=title), public=True, problem=slug)
-        engine.replenish(c)
+        slug, _ = missions.create_problem(c, get('slug'), get('title'), get('summary'), actor, get('source'), channel='web', account_id=admin['id'], reason=reason)
         return f'Problem area {slug} created.', None
     if do == 'set_role':
         need_admin('change roles')

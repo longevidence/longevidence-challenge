@@ -185,6 +185,22 @@ def set_areas(c, who, problem_ids, actor, *, account_id=None, channel='web', rea
     return wanted
 
 
+def adopt_problem(c, account_id, problem_id, actor, *, channel='skill', request_id=None, reason=None):
+    """Whoever creates a problem area looks after it: add it to their areas and make them a steward if they weren't one."""
+    row = c.execute('SELECT * FROM accounts WHERE id=?', (account_id,)).fetchone()
+    if not row or row['role'] == 'admin':
+        return
+    before = areas(c, account_id)
+    c.execute('INSERT OR IGNORE INTO account_areas(account_id,problem_id,granted_by,created_at) VALUES(?,?,?,?)', (account_id, problem_id, actor, engine.now()))
+    mission_events.record(c, 'account.areas', actor, account_id=account_id, channel=channel, scope=problem_id, entity=('account', account_id),
+                          request_id=request_id, reason=reason, before=dict(areas=before), after=dict(areas=areas(c, account_id)))
+    if row['role'] != 'steward':
+        c.execute("UPDATE accounts SET role='steward', seeder=1 WHERE id=?", (account_id,))
+        mission_events.record(c, 'account.role', actor, account_id=account_id, channel=channel, scope=problem_id, entity=('account', account_id),
+                              request_id=request_id, reason=reason, before=dict(role=row['role']), after=dict(role='steward'),
+                              public=True, handle=row['handle'], role='steward')
+
+
 # ---------- keys ----------
 
 def new_key(c, account_id):

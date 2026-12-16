@@ -850,3 +850,12 @@ table.evidence{display:block;max-width:100%;overflow-x:auto}
 .source-row .muted,.source-meta{font-size:13px;color:var(--muted)}
 .source-directory p+p,.source-row .muted{margin-top:8px}
 @media(max-width:700px){.source-row{grid-template-columns:1fr;gap:10px}}
+
+/* Direction log (/challenge/activity?type=direction) */
+.dl-list{list-style:none;padding:0;margin:24px 0;max-width:820px}
+.dl-item{border-top:1px solid #e6e6e2;padding:14px 0}
+.dl-item p{margin:0}
+.dl-meta{color:#6b6f6a;font-size:13px}
+.dl-what{margin-top:4px!important;font-size:16px}
+.dl-diff{margin-top:6px!important;font-size:14px;color:#3f3f46;line-height:1.5;overflow-wrap:anywhere}
+.dl-why{margin-top:6px!important;font-style:italic}

@@ -279,6 +279,21 @@ def create_area(c, area_id, title, actor, summary='', parent_id=None, *, channel
     return area_id
 
 
+def create_problem(c, slug, title, summary, actor, source=None, *, channel='system', account_id=None, request_id=None, reason=None):
+    """A new problem area with its frontier program and standing tasks. Returns (problem id, program id)."""
+    if not isinstance(slug, str) or not re.fullmatch(r'[a-z0-9-]{3,40}', slug) or c.execute('SELECT 1 FROM problems WHERE id=?', (slug,)).fetchone():
+        raise wt.Invalid('Problem id must be new: 3–40 lowercase letters, digits or hyphens')
+    title, summary = wt.text(title, 'title', 200, minimum=3), wt.text(summary, 'summary', 1000, minimum=20)
+    source = wt.url(source or None, 'source', False)
+    program = f'{slug}-frontier'
+    c.execute('INSERT INTO problems(id,number,title,summary,source_url,weight,created_at) VALUES(?,?,?,?,?,?,?)', (slug, None, title, summary, source, 0.8, engine.now()))
+    c.execute('INSERT INTO programs(id,problem_id,title,goal,created_at) VALUES(?,?,?,?,?)', (program, slug, f'Frontier: {title}', summary, engine.now()))
+    mission_events.record(c, 'problem.created', actor, account_id=account_id, channel=channel, scope=slug, entity=('problem', slug), reason=reason,
+                          request_id=request_id, after=dict(title=title, summary=summary, program=program), public=True, problem=slug)
+    engine.replenish(c)
+    return slug, program
+
+
 def move_area(c, area_id, parent_id, actor, *, channel='system', account_id=None, request_id=None):
     r = c.execute('SELECT * FROM areas WHERE id=?', (area_id,)).fetchone()
     if not r:

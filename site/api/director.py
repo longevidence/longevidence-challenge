@@ -12,6 +12,7 @@ Auth: `Authorization: Bearer lcd_...` (director_auth.py), checked on every reque
 Admins steer everything; stewards steer inside their problem areas; nobody else steers. Research API keys never steer.
 
 Operations (typed, validated server-side; every nested object is scope-checked):
+  create_problem {id, title, summary, source?}               anyone signed in; the creator becomes its steward
   create_area {id, title, summary?, parent_id?}             admin
   link_area {area_id, target_type, target_id, kind?}         admin
   move_area {area_id, parent_id}                             admin
@@ -72,15 +73,19 @@ def principal(c, account, channel, credential=None, csrf=None):
 
 
 def _need_steer(who):
-    if who['role'] not in STEER_ROLES:
-        raise engine.Rejected(f'Steering needs the steward or admin role. {who["handle"]} is a {who["role"]}.', 403)
+    """Anyone signed in may use the director: every operation checks the caller's areas itself, and anyone may start
+    a problem area of their own with create_problem."""
+    if not who or not who.get('id'):
+        raise engine.Rejected('Sign in first: director.py login', 401)
 
 
 def _need_scope(who, problem_id, what=''):
     if problem_id is None:
         raise engine.Rejected(f'{what or "That"} has no problem area', 404)
     if who['scopes'] is not None and problem_id not in who['scopes']:
-        raise engine.Rejected(f'{what or problem_id} is in {problem_id}, outside your areas ({", ".join(sorted(who["scopes"])) or "none"}).', 403)
+        mine = ', '.join(sorted(who['scopes']))
+        raise engine.Rejected(f'{what or problem_id} is in {problem_id}, outside your areas ({mine}).' if mine else
+                              f'{what or problem_id} is in {problem_id}, and you have no problem areas yet. Start one with create_problem.', 403)
 
 
 def _need_admin(who, what):
@@ -234,6 +239,18 @@ def op_set_problem_weight(ctx, op):
          public=True, problem=pb['id'], weight=w)
     return dict(entity=['problem', pb['id']], summary=f'{pb["id"]} weight {pb["weight"]} → {w}', before=dict(weight=pb['weight']), after=dict(weight=w),
                 undo=[dict(op='set_problem_weight', problem=pb['id'], weight=pb['weight'])])
+
+
+def op_create_problem(ctx, op):
+    c, who = ctx['c'], ctx['who']
+    pid, program = missions.create_problem(c, op.get('id'), op.get('title'), op.get('summary'), who['handle'], op.get('source'),
+                                           reason=ctx['reason'], **_kw(ctx))
+    accounts.adopt_problem(c, who['id'], pid, who['handle'], channel=who['channel'], request_id=ctx['request_id'], reason=ctx['reason'])
+    if who['scopes'] is not None:   # later operations in this batch can use the new area
+        who['scopes'] = who['scopes'] | {pid}
+        who['role'] = 'steward'
+    return dict(entity=['problem', pid], summary=f'problem area {pid} created with program {program}; {who["handle"]} looks after it',
+                program=program, undo=[])
 
 
 def op_create_area(ctx, op):
@@ -642,6 +659,7 @@ def execute(c, who, batch, base, digest=None):
                    admin_only=any(ch['op'] in ('set_share', 'set_problem_weight', 'create_area', 'link_area', 'move_area') for ch in changes),
                    undo=dict(op='undo', receipt=rid), forecast=dict(next=after.get('next') or [], **_compare(c, before, after)),
                    links=dict(activity=f'{base}/challenge/admin/activity?request={request_id}',
+                              log=f'{base}/challenge/activity?type=direction&request={request_id}',
                               missions=sorted({f'{base}/science/missions/{ch["slug"]}' for ch in touched})))
     c.execute('UPDATE director_requests SET receipt_json=? WHERE id=?', (json.dumps(receipt, ensure_ascii=False, default=str), rid))
     return receipt
