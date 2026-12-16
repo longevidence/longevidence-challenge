@@ -1213,7 +1213,7 @@ def get_mission(h, match, query):
         m = body and ms.mission(c, match.group(1))
     if not body:
         return h.html(404, srv.page('Mission not found', '<section class="sub-hero"><h1>No such mission.</h1><p class="lead"><a class="inline" href="/science">See the research tree</a></p></section>'))
-    h.html(200, srv.page(m['title'], body, m['objective'][:200], head='<link rel="stylesheet" href="/challenge/map.css?v=6">'))
+    h.html(200, srv.page(m['title'], body, m['objective'][:200], head='<link rel="stylesheet" href="/challenge/map.css?v=7">'))
 
 
 def get_landscape(h, match, query):

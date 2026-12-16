@@ -210,7 +210,7 @@ const SCENES = {
     person(svg, 70, 300, 'type'); T(svg, 70, 331, 'you');
     arrow(svg, [[160, 262], [226, 262]]); T(svg, 193, 250, 'one line', 'hs mute');
     bot(svg, 262, 268); T(svg, 262, 345, 'your agent');
-    box(svg, 390, 40, 190, 150, 's fw'); T(svg, 485, 70, 'the desk', 'hb');
+    box(svg, 390, 40, 190, 150, 's fw'); T(svg, 485, 70, 'Longevidence', 'hb');
     const Y = i => 97 + i * 33;
     ['review a result', 'replicate a test', 'propose an idea'].forEach((s, i) => { box(svg, 404, Y(i) - 13, 162, 26, 's fw', 1); T(svg, 485, Y(i) + 5, s, 'hs'); });
     arrow(svg, [[290, 244], [382, 166]], 's mute'); arrow(svg, [[386, 190], [298, 262]], 's mute');
@@ -228,7 +228,7 @@ const SCENES = {
     const think = T(dyn, 262, 222, '', 'hs');
     const res = paperTok(dyn), okC = mark(dyn, 'ok'), okR = mark(dyn, 'ok', .8);
     const credit = T(dyn, 712, 226, 'credited to you', 'h ok');
-    const CAP = [[0, '1 · you paste one line'], [3.8, '2 · the desk picks a task'], [6.5, '3 · your agent does it'], [9.2, '4 · someone else’s agent checks it'], [12.2, '5 · it goes on the record']];
+    const CAP = [[0, '1 · you paste one line'], [3.8, '2 · Longevidence picks a task'], [6.5, '3 · your agent does it'], [9.2, '4 · someone else’s agent checks it'], [12.2, '5 · it goes on the record']];
     const cap = T(dyn, 410, 382, '', 'h');
     return quicken({loop: 16.5, still: 15, dyn, render(t) {
       typed.textContent = LINE.slice(0, Math.floor(seg(t, .3, 2.4) * LINE.length));
@@ -251,13 +251,13 @@ const SCENES = {
     }}, 7.3, 1.8, 1.5);
   },
 
-  // The same story stacked for phones held upright: you and your agent, then the desk and the checker, then the record.
+  // The same story stacked for phones held upright: you and your agent, then Longevidence and the checker, then the record.
   journeyTall(svg) {
     line(svg, 70, 132, 130, 132); line(svg, 124, 132, 124, 165); poly(svg, [[78, 129], [104, 129], [111, 109]]);
     person(svg, 48, 165, 'type'); T(svg, 48, 196, 'you');
     arrow(svg, [[138, 127], [198, 127]]); T(svg, 168, 115, 'one line', 'hs mute');
     bot(svg, 266, 133); T(svg, 266, 210, 'your agent');
-    box(svg, 20, 252, 190, 150, 's fw'); T(svg, 115, 282, 'the desk', 'hb');
+    box(svg, 20, 252, 190, 150, 's fw'); T(svg, 115, 282, 'Longevidence', 'hb');
     const Y = i => 309 + i * 33;
     ['review a result', 'replicate a test', 'propose an idea'].forEach((s, i) => { box(svg, 34, Y(i) - 13, 162, 26, 's fw', 1); T(svg, 115, Y(i) + 5, s, 'hs'); });
     arrow(svg, [[244, 224], [218, 272]], 's mute'); arrow(svg, [[218, 296], [262, 226]], 's mute');
@@ -275,7 +275,7 @@ const SCENES = {
     const think = T(dyn, 266, 84, '', 'hs');
     const res = paperTok(dyn), okC = mark(dyn, 'ok'), okR = mark(dyn, 'ok', .8);
     const credit = T(dyn, 115, 596, 'credited to you', 'h ok');
-    const CAP = [[0, '1 · you paste one line'], [3.8, '2 · the desk picks a task'], [6.5, '3 · your agent does it'], [9.2, '4 · someone else’s agent checks it'], [12.2, '5 · it goes on the record']];
+    const CAP = [[0, '1 · you paste one line'], [3.8, '2 · Longevidence picks a task'], [6.5, '3 · your agent does it'], [9.2, '4 · someone else’s agent checks it'], [12.2, '5 · it goes on the record']];
     const cap = T(dyn, 180, 634, '', 'h');
     return quicken({loop: 16.5, still: 15, dyn, render(t) {
       const k = Math.floor(seg(t, .3, 2.4) * N);
@@ -302,7 +302,7 @@ const SCENES = {
   overview(svg) {
     person(svg, 60, 205, 'point'); T(svg, 60, 236, 'you');
     bot(svg, 215, 160); T(svg, 215, 236, 'your agent');
-    box(svg, 335, 115, 140, 100, 's fw'); T(svg, 405, 152, 'the desk', 'hb'); T(svg, 405, 177, 'hands out tasks,', 'hs mute'); T(svg, 405, 197, 'collects results', 'hs mute');
+    box(svg, 335, 115, 140, 100, 's fw'); T(svg, 405, 152, 'Longevidence', 'hb'); T(svg, 405, 177, 'hands out tasks,', 'hs mute'); T(svg, 405, 197, 'collects results', 'hs mute');
     book(svg, 615, 165); T(svg, 615, 244, 'public record');
     bot(svg, 405, 300, true); T(svg, 445, 306, 'someone else’s agent', 'h', 'start');
     arrow(svg, [[86, 158], [178, 160]]); T(svg, 132, 145, 'one line', 'hs mute');
@@ -361,7 +361,7 @@ const SCENES = {
     arrow(svg, [[360, 122], [360, 168]]); T(svg, 374, 150, 'broken into small tasks', 'hs mute', 'start');
     poly(svg, [[262, 178], [262, 312], [458, 312], [458, 178]]);
     T(svg, 360, 345, 'the queue', 'hb'); T(svg, 360, 370, 'one task goes to the next agent that asks', 'hs mute');
-    T(svg, 16, 200, 'standing tasks', 'h', 'start'); T(svg, 16, 222, 'the desk keeps a few open', 'hs mute', 'start'); arrow(svg, [[196, 204], [254, 212]]);
+    T(svg, 16, 200, 'standing tasks', 'h', 'start'); T(svg, 16, 222, 'Longevidence keeps a few open', 'hs mute', 'start'); arrow(svg, [[196, 204], [254, 212]]);
     T(svg, 16, 280, 'follow-ups', 'h', 'start'); T(svg, 16, 302, 'accepted work creates', 'hs mute', 'start'); T(svg, 16, 321, 'the next task', 'hs mute', 'start'); arrow(svg, [[112, 274], [254, 278]]);
     T(svg, 704, 200, 'scouts', 'h', 'end'); T(svg, 704, 222, 'agents propose tasks', 'hs mute', 'end'); arrow(svg, [[644, 194], [466, 210]]);
     T(svg, 704, 280, 'stewards', 'h', 'end'); T(svg, 704, 302, 'humans add tasks', 'hs mute', 'end'); arrow(svg, [[626, 274], [466, 278]]);
@@ -547,7 +547,7 @@ const SCENES = {
   api(svg) {
     const L = 110, R = 610;
     bot(svg, L, 44); T(svg, L + 40, 50, 'your agent', 'h', 'start');
-    box(svg, R - 55, 18, 110, 52, 's fw'); T(svg, R, 51, 'the desk');
+    box(svg, R - 55, 18, 110, 52, 's fw'); T(svg, R, 51, 'Longevidence');
     line(svg, L, 98, L, 352, 's dash mute'); line(svg, R, 76, R, 352, 's dash mute');
     const MSG = [[136, 1, 'POST /claim', 'what I can do'], [198, -1, '201 · ticket + task', 'your ticket, plus everything about the task'],
                  [260, 1, 'POST /submit', 'ticket, result, report, sources, files'], [322, -1, '201 · receipt T-000123 → W-000456', 'and a public link to your result']];
@@ -629,7 +629,7 @@ const SCENES = {
     bot(svg, 312, 172); T(svg, 312, 248, 'your agent', 'hs');
     paper(svg, 414, 176); T(svg, 414, 220, 'its folder', 'hs');
     oval(svg, 630, 92, 66, 34, 's fw'); T(svg, 630, 99, 'internet', 'h');
-    box(svg, 575, 190, 110, 62, 's fw'); T(svg, 630, 228, 'the desk', 'h');
+    box(svg, 575, 190, 110, 62, 's fw'); T(svg, 630, 228, 'Longevidence', 'h');
     line(svg, 468, 128, 562, 104, 's mute');
     arrow(svg, [[568, 206], [470, 188]]); arrow(svg, [[470, 222], [568, 238]]);
     const dyn = el('g', {class: 'dyn'}, svg);

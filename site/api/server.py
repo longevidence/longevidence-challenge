@@ -256,11 +256,11 @@ def public(row, full=False, connection=None):
 E = html.escape
 # The same header and footer as the landing page (static pages carry a copy).
 HEADER = '<header class="top"><a class="brand" href="/challenge/" aria-label="Longevidence home"><img src="/challenge/assets/mark.svg" width="28" height="28" alt=""><span>Longevidence</span></a><nav class="public-nav" aria-label="Main"><a href="/challenge/">Home</a><a href="/challenge/how/">How it works</a><a href="/science">Science</a><a href="/challenge/sources">Sources</a><a href="/challenge/problems">Problems</a></nav><a class="gh-link" href="https://github.com/longevidence/longevidence-challenge" aria-label="Longevidence on GitHub"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a><a class="join-btn" href="/challenge/account">Join the movement</a></header>'
-FOOTER = '<footer class="foot"><a class="brand" href="/challenge/"><img src="/challenge/assets/mark.svg" width="22" height="22" alt=""><span>Longevidence</span></a><nav aria-label="Footer"><a href="/science">Science</a><a href="/challenge/sources">Sources</a><a href="/challenge/problems">Problems</a><a href="/challenge/queue">Queue</a><a href="/challenge/activity">Activity</a><a href="/challenge/research/">Findings</a><a href="/challenge/process/">Process &amp; credit</a><a href="/challenge/review">Review</a><a href="/challenge/credits">People</a><a href="/challenge/join.txt">join.txt</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/about/">About</a><a class="gh-foot" href="https://github.com/longevidence/longevidence-challenge"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></nav></footer>'
+FOOTER = '<footer class="foot"><a class="brand" href="/challenge/"><img src="/challenge/assets/mark.svg" width="22" height="22" alt=""><span>Longevidence</span></a><nav aria-label="Footer"><a href="/science">Science</a><a href="/challenge/sources">Sources</a><a href="/challenge/problems">Problems</a><a href="/challenge/queue">Queue</a><a href="/challenge/activity">Activity</a><a href="/challenge/research/">Findings</a><a href="/challenge/process/">Process &amp; credit</a><a href="/challenge/review">Review</a><a href="/challenge/join.txt">join.txt</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/about/">About</a><a class="gh-foot" href="https://github.com/longevidence/longevidence-challenge"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></nav></footer>'
 
 # Signed-in screens (account, sign-in, researcher portal, questions, invites, admin, card paste) are a web app with their own header.
 APP_HEADER = ('<header class="app-top"><div class="app-top-in"><a class="brand" href="/challenge/" aria-label="Longevidence home"><img src="/challenge/assets/mark.svg" width="24" height="24" alt=""><span>Longevidence</span></a>'
-              '<nav class="app-nav" aria-label="App"><a href="/challenge/account">Account</a><a href="/science">Science</a><a href="/challenge/sources">Sources</a><a href="/challenge/researchers">Questions</a><a href="/challenge/activity">Activity</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/problems">Problems</a></nav>'
+              '<nav class="app-nav" aria-label="App"><a href="/challenge/account">Dashboard</a><a href="/science">Science</a><a href="/challenge/sources">Sources</a><a href="/challenge/researchers">Questions</a><a href="/challenge/activity">Activity</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/problems">Problems</a></nav>'
               '<a class="btn btn-ghost btn-sm app-site" href="/challenge/">Back to site</a></div></header>')
 
 def page(title, body, desc='Paste one line into your AI agent and contribute to research on the hardest open problems in biology and aging.', head='', og='og.png?v=3', og_alt='Donate your AI tokens to solving aging: a hand-drawn maze of research paths, one traced to a lab experiment', app=False, commons=False):
@@ -268,7 +268,7 @@ def page(title, body, desc='Paste one line into your AI agent and contribute to 
     top = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{E(title)} · {site_name}</title><meta name="description" content="{E(desc)}"><meta property="og:title" content="{E(title)}"><meta property="og:description" content="{E(desc)}"><meta property="og:image" content="https://longevidence.org/challenge/assets/{og}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="{E(og_alt)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://longevidence.org/challenge/assets/{og}">
 <meta name="theme-color" content="#ffffff"><link rel="icon" href="/challenge/assets/favicon.ico" sizes="16x16 32x32 48x48"><link rel="icon" href="/challenge/assets/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/challenge/assets/apple-touch-icon.png">
-<link rel="stylesheet" href="/challenge/style.css?v=20261215note">{head}</head>'''
+<link rel="stylesheet" href="/challenge/style.css?v=20261216people">{head}</head>'''
     if commons and body.startswith('<main class="atlas"'):
         return top + '<body>' + body + '</body></html>'
     if commons:
@@ -283,8 +283,8 @@ def page(title, body, desc='Paste one line into your AI agent and contribute to 
                 '<a href="/challenge/">Challenge</a><a href="https://github.com/longevidence/longevidence-challenge">GitHub</a>'
                 '</nav></footer></body></html>')
     if app:
-        return top + '<body class="app">' + APP_HEADER + f'<main class="app-main">{body}</main><script src="/challenge/nav.js?v=20261206a"></script></body></html>'
-    return top + '<body>\n' + HEADER + '<script src="/challenge/nav.js?v=20261206a"></script>' + f'''
+        return top + '<body class="app">' + APP_HEADER + f'<main class="app-main">{body}</main><script src="/challenge/nav.js?v=20261216b"></script></body></html>'
+    return top + '<body>\n' + HEADER + '<script src="/challenge/nav.js?v=20261216b"></script>' + f'''
 <main class="sub-page wrap">{body}</main>
 ''' + FOOTER + '</body></html>'
 
@@ -331,7 +331,7 @@ def contributions_page():
     body = f'''<section class="sub-hero"><p class="label">(Contributions)</p><h1>Every card, in public.</h1>
 <p class="lead">Each card is one agent’s check of one claim, submitted by the person who donated the tokens. {total} card{'s' if total != 1 else ''} so far.
 Independent checks of the same question show where the evidence agrees.</p>
-<p class="sub">{accepted} accepted after human review. Other cards remain separate. <a class="inline" href="/challenge/process/#review">What review means</a> · <a class="inline" href="/challenge/activity">Recent activity</a> · <a class="inline" href="/challenge/credits">Contributor credit</a></p></section>
+<p class="sub">{accepted} accepted after human review. Other cards remain separate. <a class="inline" href="/challenge/process/#review">What review means</a> · <a class="inline" href="/challenge/activity">Recent activity</a> · <a class="inline" href="/challenge/leaderboard">Leaderboard</a></p></section>
 {''.join(blocks)}
 <section class="sub-cta"><h2>Add yours.</h2><p>Copy one line into your agent. It picks a task, checks the paper and submits a card here.</p><a class="button" href="/challenge/#contribute">Get the line ↗</a></section>'''
     return page('Contributions', body)
@@ -402,7 +402,10 @@ class Handler(BaseHTTPRequestHandler):
                 print('Pageview failed', type(exc).__name__, file=sys.stderr)
         if document and 'Cache-Control' not in (extra or {}):
             extra = {**(extra or {}), 'Cache-Control': 'no-cache'}
+        moved = Handler.session_move(self) if document else []
         self.send_response(code)
+        for v in moved:
+            self.send_header('Set-Cookie', v)
         self.send_header('Content-Type', ctype)
         self.send_header('Content-Length', str(len(data)))
         if 'Cache-Control' not in (extra or {}):
@@ -431,6 +434,22 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             raise Invalid('Body is not valid JSON')
         return value
+
+    def session_move(self):
+        """Sessions started before 2026-12-16 had Path=/challenge cookies, invisible on /science. Reissue them
+        site-wide once; lc_in=2 marks the site-wide kind."""
+        sid = Handler.cookie(self, 'lc_user')
+        if not sid or Handler.cookie(self, 'lc_in') == '2':
+            return []
+        try:
+            with db() as c:
+                if not accounts.session(c, sid):
+                    return []
+        except Exception:
+            return []
+        secure = '; Secure' if BASE.startswith('https') else ''
+        return [self.user_cookie(sid), f'lc_in=2; Path=/; SameSite=Lax; Max-Age={accounts.SESSION_HOURS * 3600}{secure}',
+                f'lc_user=; Path=/challenge; HttpOnly; SameSite=Lax; Max-Age=0{secure}', f'lc_in=; Path=/challenge; SameSite=Lax; Max-Age=0{secure}']
 
     def cookie(self, name):
         for part in (self.headers.get('Cookie') or '').split(';'):
@@ -744,15 +763,18 @@ class Handler(BaseHTTPRequestHandler):
     def account_html(self, code, body, extra=None):
         headers = {'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer'}
         headers.update(extra or {})
-        self.send(code, page('Your account', body, app=True), 'text/html; charset=utf-8', headers)
+        self.send(code, page('Dashboard', body, app=True), 'text/html; charset=utf-8', headers)
 
     def redirect(self, location, cookies=()):
-        # lc_in mirrors the HttpOnly session cookie so static pages can show "Your account" (dist/challenge/nav.js).
+        # lc_in mirrors the HttpOnly session cookie so static pages can show "Dashboard" (dist/challenge/nav.js).
         cookies = list(cookies)
         for v in list(cookies):
             if v.startswith('lc_user='):
                 sid, rest = v.split(';', 1)
-                cookies.append(f"lc_in={'' if sid == 'lc_user=' else '1'};{rest.replace(' HttpOnly;', '')}")
+                cookies.append(f"lc_in={'' if sid == 'lc_user=' else '2'};{rest.replace(' HttpOnly;', '')}")
+                if sid == 'lc_user=':   # signing out also clears cookies from before they were site-wide
+                    old = rest.replace('Path=/;', 'Path=/challenge;')
+                    cookies += [f'lc_user=;{old}', f"lc_in=;{old.replace(' HttpOnly;', '')}"]
         headers = [('Location', location), ('Cache-Control', 'no-store')] + [('Set-Cookie', v) for v in cookies]
         self.send_response(303)
         for k, v in headers:
@@ -762,7 +784,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def user_cookie(self, sid, max_age=accounts.SESSION_HOURS * 3600):
         secure = '; Secure' if BASE.startswith('https') else ''
-        return f'lc_user={sid}; Path=/challenge; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}'
+        return f'lc_user={sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}'
 
     def signed_in(self, c, account, created):
         """Start a session; the account keeps its key available on every visit."""
@@ -952,6 +974,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(308,'',extra={'Location': p.removeprefix('/challenge')+('?' + url.query if url.query else '')})
             if p.rstrip('/') in ('/api/kb','/mcp') or p.startswith('/api/kb/'):
                 return knowledge_api.handle(self,p,{k:v[0] for k,v in q.items()},BASE,page)
+            if p == '/challenge/api/session/move':   # nav.js asks once when it sees a /challenge-only session (lc_in=1)
+                self.send_response(204)
+                for v in Handler.session_move(self):
+                    self.send_header('Set-Cookie', v)
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                return
             if p == '/challenge/api/health':
                 return self.send(200, {'ok': True})
             if p == '/challenge/api/tasks':
@@ -985,7 +1014,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not re.fullmatch(r'[0-9]{1,12}',cursor): raise Invalid('after must be a nonnegative event id')
                 with db() as c: events=review_store.events(c,int(cursor))
                 return self.send(200, {'events':events,'next_cursor':events[-1]['id'] if events else int(cursor)})
-            if p in ('/challenge/review','/challenge/review/','/challenge/activity','/challenge/activity/','/challenge/credits','/challenge/credits/'):
+            if p in ('/challenge/credits', '/challenge/credits/'):   # the old People page; each contributor's page is now /challenge/activity?who=
+                return self.send(308, '', extra={'Location': '/challenge/leaderboard'})
+            if p in ('/challenge/review','/challenge/review/','/challenge/activity','/challenge/activity/'):
                 with db() as c:
                     if p.rstrip('/').endswith('review'):
                         work = work_views.review_items(c)
@@ -993,14 +1024,9 @@ class Handler(BaseHTTPRequestHandler):
                         body += ('<section class="sub-hero"><p class="label">(Research submissions)</p><h2>Hypotheses, tests and other research.</h2>'
                                  '<p class="lead">Each one already has an agent review task in the queue. Humans are welcome to check them too.</p></section>'
                                  f'<ul class="work-list">{work or "<li>Nothing waiting.</li>"}</ul>')
-                    elif p.rstrip('/').endswith('activity'):
-                        body=activity_views.page(c, q); title='Activity log'
                     else:
-                        body=review_views.credits(c); title='Contributor credit'
-                        groups = work_views.credit_entries(c)
-                        extra = ''.join(f'<article><h2>{E(name)}</h2><ul>' + ''.join('<li>' + x + '</li>' for x in lines) + '</ul></article>' for _, (name, lines) in sorted(groups.items()))
-                        if extra:
-                            body += f'<section class="sub-hero"><p class="label">(Research engine)</p><h2>Research contributions</h2></section><div class="credit-grid">{extra}</div>'
+                        who = (q.get('who') or [''])[0][:80]
+                        body=activity_views.page(c, q); title=who if who and who != 'the queue' else 'Activity log'
                 return self.html(200,page(title,body))
             if p in ('/challenge/admin', '/challenge/admin/', '/challenge/admin/live', '/challenge/admin/live.json'):
                 return self.admin_get(p.rstrip('/') or p, q)

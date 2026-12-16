@@ -144,8 +144,8 @@ a.map-open:hover{background:#323630;text-decoration:none}
 .lz-results b{display:block;font-weight:600;font-size:14px}
 .lz-results small,.lz-none{color:var(--muted);font-size:12.5px}
 .lz-none{padding:10px 14px}
-.lz-body{display:grid;grid-template-columns:minmax(0,1fr) 340px;align-items:start;border:1px solid var(--rule);border-radius:8px;background:white}
-.lz-chart{border-right:1px solid var(--rule);min-width:0}
+.lz-body{border:1px solid var(--rule);border-radius:8px;background:white}
+.lz-chart{min-width:0}
 .lz-chart svg{display:block;width:100%;min-height:260px}
 .lz-head{font:600 11px var(--sans);letter-spacing:.07em;text-transform:uppercase;fill:var(--muted)}
 .lz-branch path{fill:none;stroke:var(--line);stroke-width:1}
@@ -180,7 +180,16 @@ a.map-open:hover{background:#323630;text-decoration:none}
 .g-observation,.sw.g-observation{fill:var(--c-obs);background:var(--c-obs)}
 .g-design,.sw.g-design{fill:#3b3b38;background:#3b3b38}
 .g-pending,.sw.g-pending{fill:#c8ccc4;background:#c8ccc4}
-.lz-detail{position:sticky;top:72px;max-height:calc(100vh - 88px);overflow:auto;scrollbar-width:thin;padding:20px 22px;font-size:14px}
+.lz-detail{position:fixed;z-index:20;right:24px;top:140px;width:min(380px,calc(100vw - 48px));max-height:calc(100vh - 164px);overflow:auto;scrollbar-width:thin;
+  padding:18px 22px 22px;font-size:14px;background:white;border:1px solid var(--rule);border-radius:8px;box-shadow:0 12px 40px #1a221c24}
+.lz-close{width:28px;height:28px;border:1px solid var(--rule);border-radius:6px;font-size:17px;line-height:1;color:var(--ink-2);cursor:pointer;background:white}
+.lz-close:hover{background:#f3f4f2}
+.lz-node .tog{fill:transparent;cursor:pointer}
+.lz-more{font:600 11.5px var(--mono);fill:var(--muted);cursor:pointer}
+.lz-more:hover{fill:var(--ink)}
+.lz-fold{display:flex;gap:6px;flex-wrap:wrap}
+.lz-fold button{height:32px;padding:0 11px;border:1px solid #d5dad3;border-radius:6px;font:500 13px var(--sans);color:var(--ink-2);cursor:pointer;background:white}
+.lz-fold button:hover{border-color:#a9aea7;color:var(--ink)}
 .lz-detail-head{display:flex;align-items:center;gap:7px}
 .lz-kind{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);margin-right:auto}
 .lz-detail-head .mono{font-size:11px;color:var(--muted)}
@@ -225,9 +234,8 @@ a.map-open:hover{background:#323630;text-decoration:none}
 .lz-val{font-size:13px;color:var(--muted)}
 .lz-stamp{margin-top:8px;font-size:12px;color:var(--muted)}
 @media(max-width:1100px){
-  .lz-body{grid-template-columns:1fr;padding-bottom:90px}
-  .lz-chart{border-right:0}
-  .lz-detail{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:20;max-height:96px;overflow:hidden;background:white;border-top:1px solid var(--rule);
+  .lz-body{padding-bottom:90px}
+  .lz-detail{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;z-index:20;max-height:96px;overflow:hidden;background:white;border-width:1px 0 0;
     border-radius:12px 12px 0 0;box-shadow:0 -6px 24px #1a221c1f;padding:14px 18px;transition:max-height .25s}
   .lz-detail.open{max-height:62vh;overflow:auto}
   .lz-node{scroll-margin:140px 0 120px}

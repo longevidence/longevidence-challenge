@@ -60,8 +60,9 @@ class PublicWorkflow(unittest.TestCase):
     def test_public_review_writes_are_not_authorized(self):
         self.assertEqual(self.request('/challenge/api/review',dict(status='accepted'))[0],404)
     def test_empty_pages_and_bad_cursor_have_clear_responses(self):
-        for path in ['/challenge/review','/challenge/activity','/challenge/credits']:
+        for path in ['/challenge/review','/challenge/activity','/challenge/activity?who=nobody']:
             code,body=self.request(path);self.assertEqual(code,200);self.assertIn('<h1>',body)
+        self.assertIn('<h1>Leaderboard</h1>',self.request('/challenge/credits')[1])
         self.assertEqual(self.request('/challenge/api/activity?after=bad')[0],400)
     def test_public_total_does_not_confuse_recent_list_limit_with_all_contributions(self):
         self.request('/challenge/api/submit',self.card)

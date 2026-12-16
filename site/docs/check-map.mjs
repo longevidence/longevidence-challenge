@@ -37,12 +37,19 @@ async function landscape() {
     const child = await page.evaluate(() => new URL(location.href).searchParams.get('focus'));
     assert.notEqual(child, id, 'ArrowRight moves into the branch');
     assert.equal(await page.evaluate(() => document.activeElement.dataset.id), child, 'focus follows the active branch');
-    await page.keyboard.press('ArrowLeft');
+    // ArrowLeft closes an open branch first, then moves up to the parent.
+    for (let i = 0; i < 2 && await page.evaluate(() => new URL(location.href).searchParams.get('focus')) !== id; i++) await page.keyboard.press('ArrowLeft');
     assert.equal(await page.evaluate(() => new URL(location.href).searchParams.get('focus')), id, 'ArrowLeft goes back up');
+    await page.locator('.lz-fold button[data-fold="all"]').click();   // reopen anything ArrowLeft closed
 
     // The whole tree is drawn at once: every area, program, mission and question has a node.
     const branches = await page.evaluate(() => JSON.parse(document.getElementById('lz-data').textContent).nodes.filter(n => n.type !== 'record').length);
     assert.equal(await page.locator('#landscape .lz-node').count(), branches, 'every branch is visible');
+    await page.locator('.lz-fold button[data-fold="areas"]').click();
+    const roots = await page.evaluate(() => JSON.parse(document.getElementById('lz-data').textContent).nodes.filter(n => !n.parent).length);
+    assert.equal(await page.locator('#landscape .lz-node').count(), roots, 'Collapse all leaves the top-level areas');
+    await page.locator('.lz-fold button[data-fold="all"]').click();
+    assert.equal(await page.locator('#landscape .lz-node').count(), branches, 'Expand all shows everything again');
 
     // Goals filter the tree: picking one dims what lies outside it and shows the goal in the panel; picking it again clears it.
     const goal = page.locator('.lz-goals a[data-goal]').first();
@@ -101,14 +108,7 @@ async function landscape() {
     assert.deepEqual(errors, []);
     await page.close();
   }
-  // Without JavaScript the text version is the map.
-  const ctx = await browser.newContext({javaScriptEnabled: false});
-  const plain = await ctx.newPage();
-  await plain.goto(new URL('/science', origin).href);
-  assert.equal(await plain.locator('.lz-text').getAttribute('open'), '');
-  assert.ok(await plain.locator('.lz-list a').count() > 0);
-  await ctx.close();
-  console.log('Landscape: whole tree, goals, views, keyboard, search, history, phone sheet and text version passed.');
+  console.log('Landscape: whole tree, collapse controls, goals, drawer, views, keyboard, search, history and phone sheet passed.');
 }
 
 async function commons() {

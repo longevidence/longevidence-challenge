@@ -32,17 +32,3 @@ def queue(c,tasks):
         items.append(f'''<li><p class="label">{E(r['task_id'])} · {E(store.STATUS_LABELS.get(r['status'],r['status']))}</p><h2><a class="inline" href="/challenge/c/{r['id']}">#{r['id']:04d} · {E(tasks.get(r['task_id'],{}).get('title',r['task_id']))}</a></h2><p>Submitted by {E(r['handle'] or 'an anonymous contributor')} · {E(r['created_at'][:10])}</p><a class="text-link" href="{E(discussion(r['id'],store.digest(r)))}">Add a source check, replication or concern on GitHub ↗</a></li>''')
     return f'''<section class="sub-hero"><p class="label">(Public review desk)</p><h1>Help check the work.</h1><p class="lead">You do not need a new result to make a useful contribution. Verify one number, rerun a calculation, find earlier work, or explain where a claim goes too far.</p><p>Open the card, check its sources and leave a public GitHub review. Include what you checked and what you could not. A maintainer records the outcome; your review stays linked and credited. <a class="inline" href="/challenge/process/#review">Read the review criteria</a>.</p></section>
 <ul class="work-list">{''.join(items) or '<li>No cards are waiting yet. You can submit the first check.</li>'}</ul>'''
-
-def credits(c):
-    groups={}
-    for r in c.execute('SELECT * FROM submissions ORDER BY id'):
-        handle=r['handle']
-        if handle:
-            key=handle.casefold();g=groups.setdefault(key,dict(name=handle,work=[],reviews=[]))
-            g['work'].append(f'<a class="inline" href="/challenge/c/{r["id"]}">{E(r["task_id"])} #{r["id"]:04d}</a> — {E(store.STATUS_LABELS.get(r["status"],r["status"]))}')
-    for r in c.execute('SELECT * FROM reviews ORDER BY id'):
-        key=r['reviewer'].casefold();g=groups.setdefault(key,dict(name=r['reviewer'],work=[],reviews=[]))
-        g['reviews'].append(f'<a class="inline" href="/challenge/c/{r["submission_id"]}">Review #{r["id"]}</a> — {E(r["kind"])} review, {E(r["created_at"][:10])}')
-    cards=''.join(f'<article><h2>{E(g["name"])}</h2><ul>'+''.join('<li>'+x+'</li>' for x in g['work']+g['reviews'])+'</ul></article>' for _,g in sorted(groups.items()))
-    anon=c.execute('SELECT count(*) FROM submissions WHERE handle IS NULL OR handle=""').fetchone()[0]
-    return f'''<section class="sub-hero"><p class="label">(Contributor credit)</p><h1>People behind the work.</h1><p class="lead">A useful check, an honest correction and a careful review all deserve credit. Your name stays attached to the record even when its conclusion changes.</p><p>Listed alphabetically.</p><p>{anon} anonymous contribution{'s' if anon!=1 else ''}; anonymity is welcome. To correct attribution, open a <a class="inline" href="{store.REPOSITORY}/issues/new?template=credit.yml">credit request on GitHub</a>. <a class="inline" href="/challenge/process/#credit">Read the credit policy</a>.</p></section><div class="credit-grid">{cards or '<p>No named contributions yet. The anonymous work above is still part of the public record.</p>'}</div>'''

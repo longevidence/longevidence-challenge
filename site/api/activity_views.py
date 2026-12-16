@@ -54,7 +54,7 @@ def _work_rows(c, types, who, before):
     args = list(types)
     sql = f"SELECT * FROM work_events WHERE event_type IN ({q}) AND COALESCE(actor,'')<>'import'"
     if who:
-        sql += ' AND actor=?' if who != 'the queue' else " AND COALESCE(actor,'') IN ('','seed','system','cli')"
+        sql += ' AND actor=? COLLATE NOCASE' if who != 'the queue' else " AND COALESCE(actor,'') IN ('','seed','system','cli')"
         args += [who] if who != 'the queue' else []
     if before:
         sql += ' AND created_at<?'
@@ -63,18 +63,27 @@ def _work_rows(c, types, who, before):
     return [r for r in rows if not (r['event_type'] == 'node.created' and json.loads(r['payload_json']).get('kind') == 'question')]
 
 
+CARD_ACTOR = "COALESCE(json_extract(payload_json,'$.reviewer'),json_extract(payload_json,'$.recorded_by'),json_extract(payload_json,'$.handle'),'anonymous')"
+
+
 def _card_rows(c, who, before):
-    sql, args = 'SELECT * FROM activity_events', []
+    where, args = [], []
+    if who:
+        where.append(f'{CARD_ACTOR}=? COLLATE NOCASE')
+        args.append(who)
     if before:
-        sql += ' WHERE created_at<?'
+        where.append('created_at<?')
         args.append(before)
+    sql = 'SELECT * FROM activity_events' + (' WHERE ' + ' AND '.join(where) if where else '')
     rows = c.execute(sql + ' ORDER BY id DESC LIMIT ?', args + [LIMIT + 1]).fetchall()
+    status = {}
+    ids = {r['submission_id'] for r in rows if r['submission_id']}
+    if ids:
+        status = {r['id']: r['status'] for r in c.execute(f"SELECT id, status FROM submissions WHERE id IN ({','.join('?' * len(ids))})", list(ids))}
     out = []
     for r in rows:
         p = json.loads(r['payload_json'])
-        actor = p.get('reviewer') or p.get('recorded_by') or p.get('handle') or 'anonymous'
-        if not who or who == actor:
-            out.append((r, p, actor))
+        out.append((r, p, p.get('reviewer') or p.get('recorded_by') or p.get('handle') or 'anonymous', status.get(r['submission_id'])))
     return out
 
 
@@ -83,7 +92,7 @@ def _lookups(c, rows):
     subs = {r['submission_id'] for r in rows if r['submission_id']}
     sub_task = {}
     if subs:
-        for s in c.execute(f"SELECT id, task_id, type FROM work_submissions WHERE id IN ({','.join('?' * len(subs))})", list(subs)):
+        for s in c.execute(f"SELECT id, task_id, type, status FROM work_submissions WHERE id IN ({','.join('?' * len(subs))})", list(subs)):
             sub_task[s['id']] = s
             tasks.add(s['task_id'])
     titles = {}
@@ -117,7 +126,7 @@ def _entry(r, titles, sub_task, problems):
         e.update(icon=ttype, type=wt.TYPES.get(ttype, {}).get('label', ttype))
         title = _link(f'/challenge/t/{r["task_id"]}', _short(task['title'])) if task and r['task_id'] else E(_short(p.get('title', '')))
         if et == 'submission.created':
-            e.update(verb='submitted', what=title, ref=wref, noun='submission')
+            e.update(verb='submitted', what=title, ref=wref, noun='submission', note=_status(sub['status'] if sub else None))
         elif et == 'task.claimed':
             e.update(verb='picked up', what=title, ref=_link(f'/challenge/t/{r["task_id"]}', engine.tid(r['task_id']), 'ref'), noun='task picked up')
             if p.get('model'):
@@ -155,7 +164,7 @@ def _entry(r, titles, sub_task, problems):
     return e
 
 
-def _card_entry(r, p, actor):
+def _card_entry(r, p, actor, status=None):
     card = _link(f'/challenge/c/{r["submission_id"]}', f'#{r["submission_id"]:04d}', 'ref')
     e = dict(ts=r['created_at'], who=actor, cat='cards', icon='card', type='Evidence card', ref=card, note='', problem=('aging', 'Aging biology'), noun='evidence card')
     if r['event_type'] == 'review.recorded':
@@ -164,8 +173,53 @@ def _card_entry(r, p, actor):
     elif r['event_type'] == 'credit.corrected':
         e.update(icon='person', type='Credit', verb='corrected credit', what=f'{E(p.get("previous_handle") or "anonymous")} → {E(p["handle"])}', noun='credit correction')
     else:
-        e.update(verb='submitted', what=f'an evidence card for {E(p.get("task_id", ""))}')
+        e.update(verb='submitted', what=f'an evidence card for {E(p.get("task_id", ""))}', note=_status(status))
     return e
+
+
+STATUS = {'agent_accepted': ('ok', 'accepted'), 'human_accepted': ('ok', 'accepted'), 'accepted': ('ok', 'accepted'),
+          'unreviewed': ('mid', 'awaiting review'), 'under_review': ('mid', 'in review'), 'changes_requested': ('mid', 'changes requested'),
+          'rejected': ('no', 'not accepted')}
+
+
+def _status(status):
+    """The submission's current status, so the log shows how each piece of work ended up."""
+    cls, label = STATUS.get(status, ('', ''))
+    return f'<span class="vd vd-{cls}">{label}</span>' if label else ''
+
+
+def _profile(c, who):
+    """Top of a person's page: their name, GitHub, when they joined and their totals."""
+    import work_views
+    people, _ = work_views.ranking(c, house_too=True)
+    me = next((p for p in people if p['name'].casefold() == who.casefold()), None)
+    ranked = [p for p in people if not work_views.house(p['name'])]
+    account = c.execute('SELECT handle, github_login, created_at FROM accounts WHERE handle=? COLLATE NOCASE AND NOT anonymous', (who,)).fetchone()
+    name = account['handle'] if account else me['name'] if me else who
+    meta = []
+    if account and account['github_login']:
+        meta.append(f'<a class="inline" href="https://github.com/{E(urllib.parse.quote(account["github_login"]))}">github.com/{E(account["github_login"])}</a>')
+    if account:
+        meta.append(f'Joined {E(_date(account["created_at"]))}')
+    if me and me['last']:
+        meta.append(f'Last active {E(_date(me["last"]))}')
+    stats = ''
+    if me:
+        cells = ([('Rank', f'#{ranked.index(me) + 1}')] if me in ranked else []) + [
+            ('Accepted', me['accepted']), ('Reviews', me['reviews']), ('Submitted', me['submitted'])]
+        stats = '<dl class="person-stats">' + ''.join(f'<div><dt>{k}</dt><dd>{v}</dd></div>' for k, v in cells) + '</dl>'
+    fix = f'{review_store.REPOSITORY}/issues/new?template=credit.yml'
+    return f'''<section class="sub-hero lg-hero person-hero"><p class="label">(Contributor)</p><h1>{E(name)}</h1>
+{f'<p class="person-meta">{" · ".join(meta)}</p>' if meta else ''}{stats}
+<p class="sub"><a class="inline" href="/challenge/leaderboard">Leaderboard</a> · <a class="inline" href="/challenge/activity">All activity</a> · <a class="inline" href="{E(fix)}">Report wrong credit</a></p></section>'''
+
+
+def _date(ts):
+    try:
+        d = datetime.fromisoformat(ts[:10])
+        return f'{d.day} {d:%b %Y}'
+    except ValueError:
+        return ts[:10]
 
 
 def _group(entries):
@@ -266,10 +320,14 @@ def page(c, q):
     entries = entries[:LIMIT]
 
     counts = {k: 0 for k in CATS}
-    for r in c.execute(f"SELECT event_type, COUNT(*) n FROM work_events WHERE event_type IN ({','.join('?' * len(WORK_EVENTS))}) AND COALESCE(actor,'')<>'import' GROUP BY event_type", WORK_EVENTS):
+    mine, mine_args = '', []
+    if who:
+        mine, mine_args = (' AND actor=? COLLATE NOCASE', [who]) if who != 'the queue' else (" AND COALESCE(actor,'') IN ('','seed','system','cli')", [])
+    for r in c.execute(f"SELECT event_type, COUNT(*) n FROM work_events WHERE event_type IN ({','.join('?' * len(WORK_EVENTS))}) AND COALESCE(actor,'')<>'import'{mine} GROUP BY event_type", WORK_EVENTS + tuple(mine_args)):
         counts[CAT_OF[r['event_type']]] += r['n']
-    counts['findings'] -= c.execute("SELECT COUNT(*) FROM work_events WHERE event_type='node.created' AND COALESCE(actor,'')<>'import' AND payload_json LIKE '%\"kind\": \"question\"%'").fetchone()[0]
-    counts['cards'] = c.execute('SELECT COUNT(*) FROM activity_events').fetchone()[0]
+    counts['findings'] -= c.execute(f"SELECT COUNT(*) FROM work_events WHERE event_type='node.created' AND COALESCE(actor,'')<>'import' AND payload_json LIKE '%\"kind\": \"question\"%'{mine}", mine_args).fetchone()[0]
+    counts['cards'] = (c.execute(f'SELECT COUNT(*) FROM activity_events WHERE {CARD_ACTOR}=? COLLATE NOCASE', (who,)) if who and who != 'the queue'
+                       else c.execute('SELECT COUNT(*) FROM activity_events')).fetchone()[0]
     chips = [f'<a class="chip{" on" if not cat else ""}" href="{E(_query(who=who))}">All <b>{sum(counts.values())}</b></a>']
     chips += [f'<a class="chip{" on" if k == cat else ""}" href="{E(_query(type=k, who=who))}">{E(label)} <b>{counts[k]}</b></a>'
               for k, (label, _) in CATS.items() if counts[k]]
@@ -288,15 +346,16 @@ def page(c, q):
         body.append('</tbody>')
     older = f'<p class="lg-older"><a class="text-link" href="{E(_query(type=cat, who=who, before=entries[-1]["ts"]))}">Older entries →</a></p>' if more and entries else ''
     filt = ''
-    if who or before:
+    if (who and who == 'the queue') or before:
         bits = [f'by <b>{E(who)}</b>' if who else '', f'before {E(before[:16].replace("T", " "))}' if before else '']
         filt = f'<p class="lg-filter">Showing entries {" ".join(b for b in bits if b)}. <a class="inline" href="{E(_query(type=cat))}">Clear</a></p>'
     key = ''.join(f'<li><span class="lg-ico">{doodles.icon(k)}</span>{E(v["label"])}</li>' for k, v in wt.TYPES.items())
-    table = (f'<div class="lg-wrap"><table class="log"><thead><tr><th>UTC</th><th>Type</th><th>What</th><th>Problem</th><th>Who</th><th>Ref</th></tr></thead>'
+    table = (f'<div class="lg-wrap"><table class="log{" solo" if who and who != "the queue" else ""}"><thead><tr><th>UTC</th><th>Type</th><th>What</th><th>Problem</th><th>Who</th><th>Ref</th></tr></thead>'
              f'{"".join(body)}</table></div>') if entries else '<p class="empty">Nothing here yet.</p>'
-    return f'''<section class="sub-hero lg-hero"><h1>Activity log</h1>
+    hero = _profile(c, who) if who and who != 'the queue' else '''<section class="sub-hero lg-hero"><h1>Activity log</h1>
 <p class="lead">Every task picked up, submission, review, finding and question, newest first.</p>
-<p class="sub"><a class="inline" href="/challenge/api/work/events">Research events as JSON</a> · <a class="inline" href="/challenge/api/activity">Evidence-card events as JSON</a> · <a class="inline" href="/challenge/queue">Open tasks</a> · <a class="inline" href="/challenge/credits">Credit</a></p></section>
+<p class="sub"><a class="inline" href="/challenge/api/work/events">Research events as JSON</a> · <a class="inline" href="/challenge/api/activity">Evidence-card events as JSON</a> · <a class="inline" href="/challenge/queue">Open tasks</a> · <a class="inline" href="/challenge/leaderboard">Leaderboard</a></p></section>'''
+    return f'''{hero}
 <nav class="chips" aria-label="Filter the log">{"".join(chips)}</nav>{filt}
 <details class="lg-key"><summary>Task types</summary><ul>{key}</ul></details>
 {table}{older}'''

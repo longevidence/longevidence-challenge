@@ -122,7 +122,7 @@ def account_page(sess, base, new_key=None, msg=None, error=None, director=''):
     connect_card = f'''<section class="ui-card"><div class="ui-card-head"><h2 class="ui-card-title">Connect your agent</h2>
 <p class="ui-card-desc">Copy one of these into your terminal or agent. Your key is already in it.</p></div>
 <div class="ui-card-body">{connect}</div></section>''' if connect else ''
-    return f'''<div class="page-head"><div><h1>Account</h1><p>Signed in as <b>{E(sess["handle"])}</b>{" with GitHub" if login else ""}.</p></div>
+    return f'''<div class="page-head"><div><h1>Dashboard</h1><p>Signed in as <b>{E(sess["handle"])}</b>{" with GitHub" if login else ""}.</p></div>
 {_form(sess, '/challenge/account/logout', '', 'Sign out', 'btn btn-outline')}</div>
 {note}{_err(error)}
 <div class="ui-stack">

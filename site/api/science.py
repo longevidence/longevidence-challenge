@@ -18,8 +18,8 @@ import engine
 import knowledge as kb
 import knowledge_api as api
 
-HEAD = ('<link rel="stylesheet" href="/challenge/knowledge.css?v=20261216science"><link rel="stylesheet" href="/challenge/map.css?v=6">'
-        '<script defer src="/challenge/map.js?v=4"></script><script defer src="/challenge/knowledge.js?v=20261216science"></script>')
+HEAD = ('<link rel="stylesheet" href="/challenge/knowledge.css?v=20261216b"><link rel="stylesheet" href="/challenge/map.css?v=7">'
+        '<script defer src="/challenge/map.js?v=5"></script><script defer src="/challenge/knowledge.js?v=20261216science"></script>')
 DESCRIPTION = 'The open graph of aging research: questions, hypotheses, tests and results, and the data behind them.'
 RECORD = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,120}')
 WORKFLOW = re.compile(r'([NW])-0*(\d{1,9})')

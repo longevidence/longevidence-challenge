@@ -20,7 +20,7 @@ window.mountTree = root => {
   const LANE = {area: 0, program: 1, mission: 2, question: 3};
   const LANES = ['Areas', 'Programs', 'Missions', 'Questions'];
   const EV = [['hypothesis', 'hypotheses'], ['contradiction', 'contradictions'], ['reproduced', 'reproduced'], ['observation', 'observations']];
-  const ROW = 28, GAP = 14, TOP = 40;
+  const ROW = 28, LINE = 17, GAP = 14, TOP = 40;
   const nodes = new Map(data.nodes.map(n => [n.id, Object.assign(n, {kids: [], back: [], goals: n.goals || []})]));
   const roots = [];
   for (const n of nodes.values()) (nodes.get(n.parent) || {kids: roots}).kids.push(n);
@@ -32,6 +32,12 @@ window.mountTree = root => {
   roots.sort((a, b) => size.get(b.id) - size.get(a.id));
   const goals = new Map((data.goals || []).map(g => [g.id, g]));
   const branchKids = n => n.kids.filter(k => k.type !== 'record');
+  // Collapsed branches hide everything below them; the tree starts fully open.
+  const collapsed = new Set();
+  const shownKids = n => collapsed.has(n.id) ? [] : branchKids(n);
+  const below = n => branchKids(n).reduce((a, k) => a + 1 + below(k), 0);
+  function reveal(n) { for (let p = n && nodes.get(n.parent); p; p = nodes.get(p.parent)) collapsed.delete(p.id); }
+  function toggle(n) { if (collapsed.has(n.id)) collapsed.delete(n.id); else collapsed.add(n.id); render(); }
   // Goals reached through each branch, for highlighting the path to a goal's questions.
   const reach = new Map();
   (function collect(list) {
@@ -139,9 +145,30 @@ window.mountTree = root => {
     probe.remove();
   }
 
+  // Areas, programs and missions show their full names, wrapped to the room they have. Questions stay on one line.
+  const wrapped = new Map();
+  function lines(n, room) {
+    if (n.type === 'question') return [n.title];
+    const key = n.id + '|' + Math.round(room);
+    if (wrapped.has(key)) return wrapped.get(key);
+    const probe = el('g', {class: 'lz-node', 'data-type': n.type, 'aria-hidden': 'true'}, svg);
+    const t = el('text', {class: 'lz-label'}, probe);
+    const out = [];
+    let line = '';
+    for (const word of n.title.split(/\s+/)) {
+      t.textContent = line ? line + ' ' + word : word;
+      if (line && t.getComputedTextLength() > room) { out.push(line); line = word; }
+      else line = t.textContent;
+    }
+    if (line) out.push(line);
+    probe.remove();
+    wrapped.set(key, out);
+    return out;
+  }
+
   // Lane widths follow their longest labels (capped); questions get the rest.
   function laneWidths(usable) {
-    const need = [0, 0, 0], caps = [230, 280, 230];
+    const need = [0, 0, 0], caps = [200, 230, 210];
     const walk = (n, nest) => {
       const lane = LANE[n.type];
       if (lane < 3) need[lane] = Math.max(need[lane], natural.get(n.id) + nest * 16 + 44);
@@ -156,7 +183,7 @@ window.mountTree = root => {
 
   function layout(width) {
     const lanes = width >= 820;
-    if (!natural.size) measure();
+    if (!natural.size) { measure(); wrapped.clear(); }
     const glyphW = width < 560 ? 0 : state.view === 'landscape' ? Math.min(170, width * .17) : Math.min(120, width * .14);
     const usable = width - glyphW - 24;
     const laneX = [8];
@@ -167,7 +194,7 @@ window.mountTree = root => {
       const x = lanes ? laneX[LANE[n.type]] + nest * 16 : 8 + depth * 16;
       pos.set(n.id, {x, row: r, depth});
       let last = r;
-      branchKids(n).forEach((k, i) => {
+      shownKids(n).forEach((k, i) => {
         const sameRow = lanes && i === 0 && LANE[k.type] > LANE[n.type];
         const kNest = LANE[k.type] === LANE[n.type] ? nest + 1 : 0;
         last = place(k, sameRow ? r : last + 1, depth + 1, kNest);
@@ -176,21 +203,33 @@ window.mountTree = root => {
     }
     const starts = [];
     roots.forEach((n, i) => { const r = i ? row + 1 : 0; starts.push(r); row = place(n, r, 0, 0); });
-    const rowY = new Map();
-    let y = TOP, gap = 0;
-    for (let r = 0; r <= row; r++) {
-      if (starts.includes(r) && r) gap += GAP;
-      rowY.set(r, y + r * ROW + gap + ROW / 2);
-    }
-    for (const p of pos.values()) p.y = rowY.get(p.row);
     // Label room: up to the next lane when a child sits on the same row, otherwise to the right-hand column.
+    const byRow = new Map();
     for (const [id, p] of pos) {
-      const n = nodes.get(id), first = branchKids(n)[0];
+      const n = nodes.get(id), first = shownKids(n)[0];
       const stop = first && pos.get(first.id).row === p.row ? pos.get(first.id).x - 26 : width - glyphW - 18;
-      p.room = Math.max(40, stop - p.x - 14);
+      p.room = Math.max(40, stop - p.x - 14 - (collapsed.has(id) ? 34 : 0));
+      p.lines = lines(n, p.room);
+      if (!byRow.has(p.row)) byRow.set(p.row, []);
+      byRow.get(p.row).push(p);
     }
+    // A wrapped name only pushes later rows down where they have something under it (same or an earlier lane).
+    const spans = [];
+    let y = TOP - ROW, bottom = 0;
+    for (let r = 0; r <= row; r++) {
+      const here = byRow.get(r) || [];
+      let next = y + ROW + (starts.includes(r) && r ? GAP : 0);
+      for (const sp of spans) if (here.some(p => p.x < sp.right)) next = Math.max(next, sp.bottom + ROW);
+      y = next;
+      for (const p of here) {
+        p.y = y + ROW / 2;
+        if (p.lines.length > 1) spans.push({right: p.x + p.room + 14, bottom: y + (p.lines.length - 1) * LINE});
+        bottom = Math.max(bottom, y + (p.lines.length - 1) * LINE);
+      }
+    }
+    y = Math.max(y, bottom) + ROW;
     order = [...pos.keys()].map(id => nodes.get(id)).sort((a, b) => pos.get(a.id).row - pos.get(b.id).row || pos.get(a.id).x - pos.get(b.id).x);
-    return {pos, lanes, laneX, glyphX: width - glyphW - 8, glyphW, height: y + (row + 1) * ROW + gap + 16};
+    return {pos, lanes, laneX, glyphX: width - glyphW - 8, glyphW, height: y + 16};
   }
 
   function inGoal(n) { return !state.goal || reach.get(n.id).has(state.goal); }
@@ -217,21 +256,34 @@ window.mountTree = root => {
     g.setAttribute('tabindex', n === (state.active || roots[0]) ? '0' : '-1');
     g.setAttribute('aria-selected', String(n === state.active));
     g.setAttribute('aria-level', String(ancestors(n).length));
-    if (branchKids(n).length) g.setAttribute('aria-expanded', 'true'); else g.removeAttribute('aria-expanded');
+    if (branchKids(n).length) g.setAttribute('aria-expanded', String(!collapsed.has(n.id))); else g.removeAttribute('aria-expanded');
     const val = value(n);
     g.setAttribute('aria-label', TYPES[n.type] + ': ' + n.title + (val ? '. ' + val : ''));
     el('title', {}, g, n.title + (val ? ' — ' + val : ''));
-    el('rect', {x: -8, y: -ROW / 2 + 1, width: p.room + 26, height: ROW - 2, class: 'hit', rx: 4}, g);
+    el('rect', {x: -8, y: -ROW / 2 + 1, width: p.room + 26, height: ROW - 2 + (p.lines.length - 1) * LINE, class: 'hit', rx: 4}, g);
     const r = {area: 5, program: 4.5, mission: 4.5, question: 3.5}[n.type];
     const cls = 'dot' + (hasResults(n) ? ' done' : '');
     if (n.type === 'area') el('rect', {x: -r, y: -r, width: r * 2, height: r * 2, rx: 1.5, class: cls}, g);
     else if (n.type === 'mission') el('path', {d: `M0,${-r - 1} L${r + 1},0 L0,${r + 1} L${-r - 1},0 Z`, class: cls}, g);
     else el('circle', {r, class: cls}, g);
-    const label = el('text', {x: 12, y: 4.5, class: 'lz-label'}, g, n.title);
+    if (branchKids(n).length) {
+      // The marker opens and closes the branch.
+      const hitbox = el('circle', {r: 11, class: 'tog'}, g);
+      hitbox.addEventListener('click', e => { e.stopPropagation(); toggle(n); });
+    }
+    const label = el('text', {x: 12, y: 4.5, class: 'lz-label'}, g);
     g.style.transform = `translate(${p.x}px, ${p.y}px)`;
     if (!g.isConnected) svg.append(g);
-    fit(n.title, label, p.room);
-    p.end = p.x + 12 + Math.min(p.room, label.getComputedTextLength()) + 6;
+    p.lines.forEach((line, i) => el('tspan', {x: 12, dy: i ? LINE : 0}, label, line));
+    if (p.lines.length === 1) fit(n.title, label, p.room);
+    const first = label.firstChild;
+    p.end = p.x + 12 + Math.min(p.room, (first.getComputedTextLength ? first : label).getComputedTextLength()) + 6;
+    if (collapsed.has(n.id)) {
+      const lastLine = label.lastChild.getComputedTextLength ? label.lastChild.getComputedTextLength() : label.getComputedTextLength();
+      const more = el('text', {x: 12 + Math.min(p.room, lastLine) + 8, y: 4.5 + (p.lines.length - 1) * LINE, class: 'lz-more'}, g, '+' + below(n));
+      more.addEventListener('click', e => { e.stopPropagation(); toggle(n); });
+      if (p.lines.length === 1) p.end += 8 + more.getComputedTextLength();
+    }
     if (!L.glyphW) return;
     const extra = el('g', {class: 'lz-glyph'}, g);
     extra.setAttribute('transform', `translate(${L.glyphX - p.x}, 0)`);
@@ -250,10 +302,11 @@ window.mountTree = root => {
     if (L.lanes) LANES.forEach((t, i) => el('text', {x: L.laneX[i], y: 20, class: 'lz-head'}, svg, t));
     const colHead = !L.glyphW ? '' : {landscape: 'Goal / result', priorities: 'Priority', activity: 'Agent time', evidence: 'Evidence', opportunities: 'Openings', experiments: 'Experiments'}[state.view];
     if (colHead) el('text', {x: L.glyphX, y: 20, class: 'lz-head'}, svg, colHead);
+    for (const [id, g] of els) if (!L.pos.has(id)) { g.remove(); els.delete(id); }
     for (const n of shown) paintNode(n, L.pos.get(n.id), L, s);
     // Connectors: right angles, drawn from the parent to each child.
     for (const n of shown) {
-      const a = L.pos.get(n.id), kids = branchKids(n);
+      const a = L.pos.get(n.id), kids = shownKids(n);
       if (!kids.length) continue;
       for (const k of kids) {
         const b = L.pos.get(k.id);
@@ -356,6 +409,7 @@ window.mountTree = root => {
     panel.replaceChildren();
     const head = h('div', '', 'lz-detail-head', panel);
     h('span', 'Goal', 'lz-kind', head);
+    closer(head);
     const title = h('h2', g.title, '', panel);
     title.tabIndex = -1;
     if (g.aim) h('p', g.aim, 'lz-summary', panel);
@@ -382,30 +436,32 @@ window.mountTree = root => {
     return title;
   }
 
-  function overview() {
-    panel.replaceChildren();
-    const title = h('h2', 'All branches', '', panel);
-    title.tabIndex = -1;
-    const count = t => [...nodes.values()].filter(n => n.type === t).length;
-    const dl = h('dl', '', 'lz-facts', panel);
-    row(dl, 'Areas', String(count('area')));
-    row(dl, 'Programs', String(count('program')));
-    row(dl, 'Missions', String(count('mission')));
-    row(dl, 'Questions', String(count('question')));
-    row(dl, 'Open tasks', String(roots.reduce((a, n) => a + n.open, 0)));
-    h('p', 'Select any branch for its details, or a goal above to see the questions behind it.', 'lz-note', panel);
-    const actions = h('p', '', 'lz-actions', panel);
-    const join = h('a', 'Join and let Longevidence choose', 'lz-join', actions);
-    join.href = '/challenge/account';
-    return title;
+  // The details drawer opens for a selected branch or goal and closes otherwise.
+  function closer(head) {
+    const b = h('button', '×', 'lz-close', head);
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Close details');
+    b.onclick = close;
   }
-
+  function close() {
+    if (state.active) select(null, {push: true});
+    else if (state.goal) setGoal(state.goal, true);
+  }
+  // On desktop the drawer never covers the controls above the tree: it starts at the tree's top edge.
+  const body = lz.querySelector('.lz-body');
+  function dock() {
+    if (panel.hidden || innerWidth <= 1100) { panel.style.top = ''; return; }
+    panel.style.top = Math.max(136, body.getBoundingClientRect().top + 8) + 'px';
+  }
   function detail(n) {
-    if (!n) return state.goal ? goalDetail(goals.get(state.goal)) : overview();
+    panel.hidden = !n && !state.goal;
+    requestAnimationFrame(dock);
+    if (!n) return state.goal ? goalDetail(goals.get(state.goal)) : null;
     panel.replaceChildren();
     const head = h('div', '', 'lz-detail-head', panel);
     h('span', TYPES[n.type] + (n.kind && n.type === 'record' ? ' · ' + n.kind : ''), 'lz-kind', head);
     if (n.ref) h('span', n.ref, 'mono', head);
+    closer(head);
     const sheet = h('button', 'Details', 'lz-sheet', head);
     sheet.type = 'button';
     sheet.setAttribute('aria-expanded', String(panel.classList.contains('open')));
@@ -486,13 +542,14 @@ window.mountTree = root => {
 
   function select(n, {push = false, replace = false, focus = false} = {}) {
     state.active = n;
+    reveal(n);
     render();
     crumbsFor(n);
     paintGoals();
     const title = detail(n);
     if (push) history.pushState(snapshot(), '', url());
     else if (replace) history.replaceState(snapshot(), '', url());
-    if (focus === 'title') title.focus({preventScroll: true});
+    if (focus === 'title' && title) title.focus({preventScroll: true});
     else if (focus && n) {
       const g = els.get(n.id);
       if (g) {
@@ -505,6 +562,7 @@ window.mountTree = root => {
 
   function setGoal(id, push) {
     state.goal = state.goal === id ? '' : id;
+    for (const n of nodes.values()) if (state.goal && n.goals.includes(state.goal)) reveal(n);
     if (state.active && state.goal && !inGoal(state.active)) state.active = null;
     select(state.goal ? null : state.active, {push, replace: !push});
   }
@@ -516,8 +574,11 @@ window.mountTree = root => {
     const n = state.active || roots[0], i = order.indexOf(n);
     const go = {
       ArrowDown: () => order[Math.min(order.length - 1, i + 1)], ArrowUp: () => order[Math.max(0, i - 1)],
-      ArrowRight: () => branchKids(n)[0], ArrowLeft: () => nodes.get(n.parent), Home: () => order[0], End: () => order[order.length - 1],
+      ArrowRight: () => { if (collapsed.has(n.id)) { toggle(n); return n; } return shownKids(n)[0]; },
+      ArrowLeft: () => { if (shownKids(n).length) { toggle(n); return n; } return nodes.get(n.parent); },
+      Home: () => order[0], End: () => order[order.length - 1],
     }[event.key];
+    if (event.key === 'Escape' && !panel.hidden) { event.preventDefault(); close(); return; }
     if (go) {
       event.preventDefault();
       const next = go();
@@ -587,7 +648,17 @@ window.mountTree = root => {
 
   lz.querySelector('.lz-bar').hidden = false;
   lz.querySelector('.lz-body').hidden = false;
-  lz.querySelector('.lz-text').open = false;
+  // Collapse all, show down to programs, or expand everything.
+  lz.querySelectorAll('.lz-fold button').forEach(b => b.addEventListener('click', () => {
+    collapsed.clear();
+    for (const n of nodes.values()) {
+      if (!branchKids(n).length) continue;
+      if (b.dataset.fold === 'areas' && !n.parent) collapsed.add(n.id);
+      if (b.dataset.fold === 'programs' && n.type === 'program') collapsed.add(n.id);
+    }
+    if (state.active && ancestors(state.active).slice(0, -1).some(p => collapsed.has(p.id))) select(null, {replace: true});
+    else render();
+  }));
   history.replaceState(snapshot(), '', location.href);
   select(state.active);
   if (state.active) requestAnimationFrame(() => select(state.active, {focus: true}));
@@ -596,5 +667,6 @@ window.mountTree = root => {
   let width = chart.clientWidth;
   const resize = new ResizeObserver(() => { if (chart.clientWidth !== width) { width = chart.clientWidth; render(); } });
   resize.observe(chart);
-  return {pop, dispose() { live = false; resize.disconnect(); }};
+  addEventListener('scroll', dock, {passive: true});
+  return {pop, dispose() { live = false; resize.disconnect(); removeEventListener('scroll', dock); }};
 };

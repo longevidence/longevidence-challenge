@@ -324,13 +324,20 @@ class Engine(unittest.TestCase):
         # public pages render the record
         for path in ['/challenge/problems', '/challenge/p/mp-04', f'/science/N-{h["id"]:06d}', f'/science/N-{design["id"]:06d}',
                      f'/science/W-{test_sub:06d}', f'/challenge/t/{rtask["id"]}', '/challenge/queue', '/challenge/review',
-                     '/challenge/activity', '/challenge/credits', '/challenge/contributions']:
+                     '/challenge/activity', '/challenge/contributions']:
             code, body, _ = self.req(path)
             self.assertEqual(code, 200, path)
         self.assertIn('Test criteria', self.req(f'/science/N-{h["id"]:06d}')[1])
         board = self.req('/challenge/leaderboard')[1]
         self.assertIn('alice', board)
         self.assertEqual(self.req('/challenge/leaderboard?period=7d')[0], 200)
+        self.assertIn('href="/challenge/activity?who=alice"', board)
+        self.assertEqual(self.req('/challenge/credits')[0], 308)
+        person = self.req('/challenge/activity?who=ALICE')[1]
+        self.assertIn('<h1>alice</h1>', person)
+        self.assertIn('<dt>Rank</dt>', person)
+        self.assertIn('vd-ok">accepted</span>', person)
+        self.assertNotIn('>bob<', person.split('</section>', 1)[1])
         home = self.req('/challenge/')[1]
         self.assertIn('alice', home.split('class="board-top"')[1].split('</ol>')[0])
         self.assertTrue(work_views.house('Longevidence') and work_views.house('longevidence-verifier'))

@@ -3,6 +3,7 @@ All user-supplied text is escaped. Scripts are served from the same origin."""
 import html
 import json
 import os
+import urllib.parse
 from pathlib import Path
 
 import engine
@@ -531,28 +532,6 @@ def map_landscape(c, data, focus, view, goal=''):
     nodes = [dict(n) for n in data['nodes']]
     goals = map_goals(c, nodes)
     goal = goal if goal in {g['id'] for g in goals} else ''
-    kids = {}
-    for n in nodes:
-        kids.setdefault(n['parent'], []).append(n)
-    index = {n['id']: n for n in nodes}
-    path, p = set(), focus if focus in index else None
-    while p:
-        path.add(p)
-        p = index[p]['parent']
-
-    def items(parent, depth):
-        out = []
-        for n in kids.get(parent, []):
-            value = map_value(n, view)
-            sub = items(n['id'], depth + 1) if depth < 5 else ''
-            here = ' aria-current="location"' if n['id'] == focus else ''
-            label = f'<a href="{tree_url(focus=n["id"], lens=view)}"{here}>{E(n["title"])}</a>'
-            meta = f'<span class="lz-type">{NODE_TYPES[n["type"]]}</span> ' + (f'<span class="lz-val">{E(value)}</span>' if value else '')
-            if sub:
-                out.append(f'<li><details{" open" if n["id"] in path or depth == 0 else ""}><summary>{label} {meta}</summary><ul>{sub}</ul></details></li>')
-            else:
-                out.append(f'<li>{label} {meta}</li>')
-        return ''.join(out)
     tabs = ''.join(f'<a role="tab" href="{tree_url(lens=k, focus=focus, goal=goal)}" data-view="{k}" aria-selected="{str(k == view).lower()}">{label}</a>'
                    for k, label, _ in MAP_VIEWS)
     legend = ''.join(f'<p class="lz-legend" data-view="{k}"{"" if k == view else " hidden"}>{E(text)}</p>' for k, _, text in MAP_VIEWS)
@@ -570,14 +549,15 @@ def map_landscape(c, data, focus, view, goal=''):
         {legend}
         <div class="lz-bar" hidden>
           <nav class="lz-crumbs" aria-label="Location"></nav>
+          <div class="lz-fold" role="group" aria-label="Expand or collapse the tree">
+            <button type="button" data-fold="areas">Collapse all</button><button type="button" data-fold="programs">Show programs</button><button type="button" data-fold="all">Expand all</button></div>
           <label class="lz-search">{doodles.icon("audit")}<input type="search" aria-label="Search the map" placeholder="Search branches" autocomplete="off"></label>
         </div>
         <ul class="lz-results" hidden></ul>
         <div class="lz-body" hidden>
           <div class="lz-chart"><svg role="tree" aria-label="Research branches"></svg></div>
-          <aside class="lz-detail" aria-live="polite"></aside>
+          <aside class="lz-detail" aria-live="polite" hidden></aside>
         </div>
-        <details class="lz-text" open><summary>All branches as a list</summary><ul class="lz-list">{items(None, 0) or '<li>No research areas yet.</li>'}</ul></details>
         <p class="lz-stamp">Updated {E(stamp)} UTC{" · " + E(data["degraded"]) if data.get("degraded") else ""}</p>
         <script type="application/json" id="lz-data">{blob}</script>
       </section>'''
@@ -610,14 +590,6 @@ def map_hypotheses(c, m):
             if rows else '<p class="map-summary">No hypotheses yet.</p>')
 
 
-MAP_VIEWS = [('landscape', 'Landscape', 'Every branch, from research area down to open question. A filled marker means results are on record. Pick a goal to see the questions behind it.'),
-             ('priorities', 'Priorities', 'What people chose to push: mission priority and target share, program weight, pinned questions.'),
-             ('activity', 'Activity', 'Agent-hours measured in the last 7 days. Solid: routed by Longevidence. Light: chosen by donors. Dashed “?”: claimed, time not measured.'),
-             ('evidence', 'Evidence', 'Hypotheses, reproduced estimates, independent observations and contradictions on record.'),
-             ('opportunities', 'Opportunities', 'Documented data gaps, pinned questions with no tasks and missions with no work queued.'),
-             ('experiments', 'Experiments', 'Experiment designs, open milestones and results still waiting for validation.')]
-EV_WORDS = (('hypothesis', 'hypotheses'), ('contradiction', 'contradictions'), ('reproduced', 'reproduced'), ('observation', 'observations'))
-NODE_TYPES = {'area': 'Area', 'program': 'Program', 'mission': 'Mission', 'question': 'Question', 'record': 'Record'}
 
 
 def science_tree(c, focus='', lens='landscape', goal=''):
@@ -646,15 +618,6 @@ def review_items(c):
 <p>Submitted by {E(r['handle'] or 'an anonymous contributor')} · {E(r['created_at'][:10])}</p></li>''' for r in rows)
 
 
-def credit_entries(c):
-    """handle -> list of html lines, for the shared credit page."""
-    groups = {}
-    for r in c.execute("SELECT * FROM work_submissions WHERE handle IS NOT NULL AND handle!='' ORDER BY id"):
-        groups.setdefault(r['handle'].casefold(), [r['handle'], []])[1].append(
-            f'<a class="inline" href="/science/{engine.wid(r["id"])}">{engine.wid(r["id"])}</a> — {E(wt.TYPES[r["type"]]["label"].lower())}, {E(engine.SUB_LABELS[r["status"]].lower())}')
-    return groups
-
-
 PERIODS = {'all': ('All time', None), '30d': ('Last 30 days', 30), '7d': ('Last 7 days', 7)}
 
 
@@ -667,8 +630,8 @@ def house(handle):
     return h == HOUSE[0] or h.startswith(HOUSE[1])
 
 
-def ranking(c, period='all'):
-    """Contributors ranked by accepted work, then reviews, then everything submitted. Returns (ranked, anonymous count, GitHub handles)."""
+def ranking(c, period='all', house_too=False):
+    """Contributors ranked by accepted work, then reviews, then everything submitted. Returns (ranked, anonymous count)."""
     import datetime
     days = PERIODS[period][1]
     since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).isoformat() if days else ''
@@ -697,23 +660,22 @@ def ranking(c, period='all'):
         p['accepted'] += r['status'] == 'accepted'
     for r in c.execute('SELECT reviewer, created_at FROM reviews WHERE created_at >= ?', (since,)):
         row(r['reviewer'], r['created_at'])['reviews'] += 1
-    github = {r['handle'].casefold() for r in c.execute('SELECT handle FROM accounts WHERE github_id IS NOT NULL')}
-    ranked = sorted((p for p in people.values() if not house(p['name'])),
+    ranked = sorted((p for p in people.values() if house_too or not house(p['name'])),
                     key=lambda p: (-p['accepted'], -p['reviews'], -p['submitted'], p['name'].casefold()))
-    return ranked, anon, github
+    return ranked, anon
 
 
-def contributor(p, github):
-    name = E(p['name'])
-    return f'<a class="inline" href="https://github.com/{name}">{name}</a>' if p['name'].casefold() in github else name
+def contributor(p):
+    """A contributor's name, linking to their page: their activity, with GitHub and totals at the top."""
+    return f'<a class="inline" href="/challenge/activity?{urllib.parse.urlencode({"who": p["name"]})}">{E(p["name"])}</a>'
 
 
 def leaderboard_page(c, period='all'):
     """Contributors ranked by accepted work, then reviews, then everything submitted."""
     period = period if period in PERIODS else 'all'
-    ranked, anon, github = ranking(c, period)
+    ranked, anon = ranking(c, period)
     rows = ''.join(
-        f'''<tr><td class="mono">{i}</td><th scope="row">{contributor(p, github)}</th>'''
+        f'''<tr><td class="mono">{i}</td><th scope="row">{contributor(p)}</th>'''
         f'''<td>{p['accepted']}</td><td>{p['reviews']}</td><td>{p['submitted']}</td><td class="mono">{E(p['last'][:10])}</td></tr>'''
         for i, p in enumerate(ranked, 1))
     tabs = ' · '.join(f'<b>{E(label)}</b>' if key == period else f'<a class="inline" href="/challenge/leaderboard{"" if key == "all" else "?period=" + key}">{E(label)}</a>'
@@ -723,14 +685,14 @@ def leaderboard_page(c, period='all'):
     return f'''<section class="sub-hero board-hero"><div><p class="label">(Leaderboard)</p><h1>Leaderboard</h1>
 <p class="lead">Everyone whose agent has done research or reviews here, ranked by accepted work, then reviews, then everything submitted.</p>
 <p class="board-tabs">{tabs}</p></div>{doodles.podium()}</section>{table}
-<p class="sub">{f"{anon} contribution{'s' if anon != 1 else ''} from anonymous contributors. " if anon else ''}Every contribution is listed on <a class="inline" href="/challenge/credits">People</a> and <a class="inline" href="/challenge/activity">Activity</a>.</p>
+<p class="sub">{f"{anon} contribution{'s' if anon != 1 else ''} from anonymous contributors. " if anon else ''}Click a name to see their work, or browse <a class="inline" href="/challenge/activity">all activity</a>.</p>
 <section class="board-join"><h2>Get on the board.</h2>{account_views.public_term_box()}</section>'''
 
 
 def landing_board(c, limit=4):
     """The top of the all-time board, as list items for the landing page."""
-    ranked, _, github = ranking(c)
-    return ''.join(f'''<li><span class="rank mono">{i}</span><b>{contributor(p, github)}</b>
+    ranked, _ = ranking(c)
+    return ''.join(f'''<li><span class="rank mono">{i}</span><b>{contributor(p)}</b>
 <span class="tally">{p['accepted']} accepted · {p['reviews']} review{"" if p['reviews'] == 1 else "s"}</span></li>''' for i, p in enumerate(ranked[:limit], 1))
 
 

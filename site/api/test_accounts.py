@@ -117,7 +117,8 @@ class Fixture(unittest.TestCase):
         status, _, h = self.req(f'/challenge/auth/github/callback?code={code}&state={state}', cookie=jar)
         self.assertEqual(status, 303)
         self.assertEqual(h['Location'], nxt if nxt and nxt.startswith('/challenge/') else '/challenge/account')
-        self.assertEqual(self.cookies(h)['lc_in'], '1', 'static pages read lc_in to show "Your account"')
+        self.assertEqual(self.cookies(h)['lc_in'], '2', 'static pages read lc_in to show "Dashboard"')
+        self.assertTrue(all('Path=/;' in c for c in h.get_all('Set-Cookie') if c.startswith(('lc_user=', 'lc_in='))), 'session cookies are site-wide')
         self.assertNotIn('HttpOnly', [c for c in h.get_all('Set-Cookie') if c.startswith('lc_in=')][0])
         return 'lc_user=' + self.cookies(h)['lc_user']
 
