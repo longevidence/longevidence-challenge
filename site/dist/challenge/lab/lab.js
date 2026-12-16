@@ -1248,11 +1248,42 @@ async function syncRooms() {
 
 const tiles = new Map();
 let overviewTick = 0;
+// Open rooms share the window: two side by side, three as two plus one wide, four as quadrants.
+// The last row stretches its rooms to fill the width. A tall window stacks instead.
+function tileRooms() {
+  const mosaic = $('mosaic');
+  const cards = [...mosaic.children].filter((c) => c.classList.contains('roomCard'));
+  const n = cards.length;
+  if (!n) return;
+  const top = mosaic.getBoundingClientRect().top + scrollY;
+  const height = Math.max(240, innerHeight - top);
+  const tall = height > innerWidth * 1.2;
+  let cols = Math.ceil(Math.sqrt(n));
+  let rows = Math.ceil(n / cols);
+  if (tall) [cols, rows] = [Math.ceil(n / Math.ceil(Math.sqrt(n))), Math.ceil(Math.sqrt(n))];
+  rows = Math.ceil(n / cols);
+  const last = n - cols * (rows - 1);
+  mosaic.classList.add('tiled');
+  mosaic.style.height = height + 'px';
+  mosaic.style.gridTemplateColumns = `repeat(${cols * last}, minmax(0, 1fr))`;
+  mosaic.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+  cards.forEach((card, i) => (card.style.gridColumn = 'span ' + (i >= cols * (rows - 1) ? cols : last)));
+}
+addEventListener('resize', () => overview && tileRooms());
 function drawTiles(t) {
   for (const { paintTile, frame, button, cast } of tiles.values()) {
     paintTile(t, cast, null);
     const canvas = button.firstChild;
     const context = canvas.getContext('2d');
+    if ($('mosaic').classList.contains('tiled')) {
+      // Each room shows whole, scaled to its share of the window.
+      if (canvas.width !== frame.width || canvas.height !== frame.height) {
+        canvas.width = frame.width;
+        canvas.height = frame.height;
+      }
+      context.drawImage(frame, 0, 0);
+      continue;
+    }
     const scale = frame.width / 320;
     const team = cast.length > 1;
     // Match the crop to the tile so the robot keeps its proportions.
@@ -1325,6 +1356,8 @@ function showRooms() {
   $('noRooms').hidden = !!open.length;
   $('roomTitle').textContent = 'Longevidence Lab';
   $('mosaic').classList.toggle('fewRooms', open.length < 5);
+  $('mosaic').dataset.count = open.length;
+  tileRooms();
   for (const [id, tile] of tiles) {
     if (!open.includes(id)) {
       tile.card.remove();
@@ -1349,7 +1382,7 @@ function showRooms() {
       card.append(button, close);
       $('mosaic').insertBefore(card, $('mosaic').children[index] || null);
       const frame = document.createElement('canvas');
-      tiles.set(id, { card, button, frame, paintTile: renderer(frame, jobs[id]?.[2], 2) });
+      tiles.set(id, { card, button, frame, paintTile: renderer(frame, jobs[id]?.[2], 3) });
     }
     const tile = tiles.get(id);
     const { button } = tile;
