@@ -633,6 +633,11 @@ class Engine(unittest.TestCase):
         self.assertIn('Maintainer desk', page)
         self.assertEqual(headers['Cache-Control'], 'no-store')
         csrf = page.split('name="csrf" value="')[1].split('"')[0]
+        self.assertIn('Review queue', page)
+        self.assertIn('name="verdict" value="changes_requested"', page)
+        self.assertIn('name="note" required minlength="10" rows="3"', page)
+        self.assertIn('Agent accepted', page)
+        self.assertIn('href="#review-', page)
         # wrong CSRF is refused
         self.assertEqual(self.req('/challenge/admin/action', form={'csrf': 'x', 'do': 'approve_design', 'node': design['id'], 'note': 'Expert reviewed.'}, cookie=cookie)[0], 403)
         code, _, _ = self.req('/challenge/admin/action', form={'csrf': csrf, 'do': 'approve_design', 'node': design['id'], 'note': 'Reviewed by a domain expert.'}, cookie=cookie)

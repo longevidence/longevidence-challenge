@@ -8529,7 +8529,7 @@
   },
   {
     "file": "site/api/admin_views.py",
-    "sha256": "45515a658c4ca685be7731943ecc11b4d1295fdec9f11dc67f4b6403ef6138d5"
+    "sha256": "2d9dca6eb65e7375fee3f488a7cc8235ec2878c97fd97dfa838dc6b59a987ecc"
   },
   {
     "file": "site/api/aging_catalog.py",
@@ -8697,7 +8697,7 @@
   },
   {
     "file": "site/api/test_engine.py",
-    "sha256": "2db4eb4532676c979b21379e539a39c68edceece9e7766b492a2a5a642edf530"
+    "sha256": "ef979578043ddba069eba2116dacc635ece96a001a1ae5fbeeb4c82c91c21f86"
   },
   {
     "file": "site/api/test_handoffs.py",
@@ -8938,6 +8938,14 @@
   {
     "file": "site/dist/challenge/copy.js",
     "sha256": "098b7a39707c9d6cbf614c8a884e96b70d201be6adadf2d9660ebf51805f757a"
+  },
+  {
+    "file": "site/dist/challenge/desk.css",
+    "sha256": "ce76df3abeceb9bd68820994fd5326c21b6804c0204f828bdbc1c58ee843f8b7"
+  },
+  {
+    "file": "site/dist/challenge/desk.js",
+    "sha256": "d659d91075eeb27ecbc7418543028edae3c295dc96686ecb37ac1dfa88c55e7d"
   },
   {
     "file": "site/dist/challenge/direct/index.html",

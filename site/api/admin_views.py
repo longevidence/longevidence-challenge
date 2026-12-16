@@ -56,6 +56,53 @@ def _scoped_programs(c, admin):
     return [r for r in rows if _can(admin, r['problem_id'])]
 
 
+def _review_queue(subs, admin, programs):
+    labels = {'agent_accepted': '✓ Agent accepted', 'unreviewed': 'Awaiting review',
+              'changes_requested': 'Changes requested'}
+    rows, panels = [], []
+    for s in subs:
+        wid = engine.wid(s['id'])
+        status = s['status']
+        applied = status == 'agent_accepted'
+        program = E(s['program_id'])
+        topic = E(programs[s['program_id']])
+        title = E(wt.TYPES[s['type']]['label'])
+        author = E(s['handle'] or 'anonymous') + ' · ' + E(s['model'] or '')
+        date = E(s['created_at'][:16].replace('T', ' '))
+        rows.append(f'''<a href="#review-{wid}" data-status="{status}" data-program="{program}" data-topic="{topic}">
+<span class="rq-line">{wid}<time>{date}</time></span><strong>{title}</strong>
+<span class="rq-line">By {author}<b class="{status}">{labels[status]}</b></span></a>''')
+        explanation = {
+            'agent_accepted': 'An independent agent accepted this work. It’s already applied. Requesting changes or rejecting it undoes its effects and reopens the task.',
+            'unreviewed': 'This submission has not been reviewed yet. Open it to check the work before deciding.',
+            'changes_requested': 'Changes were requested. Check the submission and its review history before deciding.'
+        }[status]
+        panels.append(f'''<article id="review-{wid}" tabindex="-1">
+<div class="rq-line"><b>{wid}</b><a href="/science/{wid}" target="_blank" rel="noopener">Open submission ↗</a></div>
+<h2>{title}</h2><p>By {author}</p><p>{topic} · {date}</p>
+<div class="rq-status {status}"><strong>{labels[status]}</strong>{explanation}</div>
+<form method="post" action="/challenge/admin/action">
+<input type="hidden" name="csrf" value="{E(admin['csrf'])}"><input type="hidden" name="do" value="decide">
+<input type="hidden" name="submission" value="{s['id']}">
+<fieldset><legend>Your decision</legend>
+<label><input type="radio" name="verdict" value="accept" required> {'Confirm' if applied else 'Accept'}</label>
+<label><input type="radio" name="verdict" value="changes_requested"> Request changes</label>
+<label><input type="radio" name="verdict" value="reject"> Reject</label></fieldset>
+<label>Public reason<textarea name="note" required minlength="10" rows="3" aria-describedby="hint-{wid}"></textarea></label>
+<p id="hint-{wid}">At least 10 characters. Your decision and reason will be public under <b>{E(admin['handle'])}</b>.</p>
+<button type="submit">Record decision</button></form></article>''')
+    statuses = ''.join(f'<option value="{key}">{label}</option>' for key, label in labels.items())
+    topics = ''.join(f'<option value="{E(key)}">{E(programs[key])}</option>' for key in sorted({s['program_id'] for s in subs}))
+    return f'''<section id="decisions">
+<aside><h2>Review queue (<span aria-live="polite">{len(rows)}</span>)</h2>
+<div class="rq-filters" hidden><input type="search" aria-label="Search submissions" placeholder="Search submissions…">
+<select aria-label="Status"><option value="">All statuses</option>{statuses}</select>
+<select aria-label="Program"><option value="">All programs</option>{topics}</select></div>
+<nav aria-label="Submissions">{''.join(rows)}</nav>
+<p role="status" hidden>{'No matches. Try another search or filter.' if rows else 'No submissions to review.'}</p></aside>
+<div class="rq-detail"><a href="#decisions">← Back to queue</a>{''.join(panels)}</div></section>'''
+
+
 def dashboard(c, admin, msg=None, token_notice=None):
     progs = _scoped_programs(c, admin)
     pids = [p['id'] for p in progs] or ['']
@@ -74,14 +121,7 @@ def dashboard(c, admin, msg=None, token_notice=None):
     # 2. Submissions needing or allowing a human decision
     subs = c.execute(f"""SELECT * FROM work_submissions WHERE type!='review' AND program_id IN ({q}) AND status IN ('unreviewed','agent_accepted','changes_requested')
                          ORDER BY CASE status WHEN 'agent_accepted' THEN 0 WHEN 'unreviewed' THEN 1 ELSE 2 END, id DESC LIMIT 80""", pids).fetchall()
-    sub_items = []
-    for s in subs:
-        fields = (f'<input type="hidden" name="submission" value="{s["id"]}"><select name="verdict"><option value="accept">Accept</option>'
-                  '<option value="changes_requested">Request changes</option><option value="reject">Reject (reverts effects)</option></select>'
-                  '<input name="note" placeholder="Reason (public)" required minlength="10">')
-        sub_items.append(f'''<li><p class="label">{engine.wid(s['id'])} · {E(s['program_id'])} · {E(s['created_at'][:16])}</p>
-<h3><a class="inline" href="/science/{engine.wid(s['id'])}">{E(wt.TYPES[s['type']]['label'])}</a> {status_tag(s['status'])}</h3><p>By {E(s['handle'] or 'anonymous')} · {E(s['model'] or '')}</p>
-{_form(admin, 'decide', fields, 'Record decision')}</li>''')
+    queue = _review_queue(subs, admin, {p['id']: p['title'] for p in progs})
 
     # 3. Tasks
     prog_opts = ''.join(f'<option value="{E(p["id"])}">{E(p["pt"])} — {E(p["title"])}</option>' for p in progs)
@@ -135,14 +175,18 @@ def dashboard(c, admin, msg=None, token_notice=None):
                     f'<ul class="admin-list">{items or none}</ul></section>')
 
     stats = c.execute("SELECT (SELECT COUNT(*) FROM work_submissions), (SELECT COUNT(*) FROM work_tasks WHERE status='open'), (SELECT COUNT(*) FROM nodes WHERE kind='hypothesis')").fetchone()
-    return f'''<section class="sub-hero"><p class="label">(Admin · {E(admin['handle'])} · {E(admin['role'])})</p><h1>Maintainer desk.</h1>
-<p class="lead">{stats[0]} submissions · {stats[1]} open tasks · {stats[2]} hypotheses. Decisions here are public and attributed to you.</p>
-{nav(admin, '/challenge/admin')}<nav class="admin-nav"><a href="#stewards">Steward requests</a><a href="#designs">Designs</a><a href="#decisions">Decisions</a><a href="#tasks">Tasks</a><a href="#problems">Problems</a><a href="#researchers">Researchers</a></nav>
-<form method="post" action="/challenge/admin/logout"><input type="hidden" name="csrf" value="{E(admin['csrf'])}"><button class="text-link plain" type="submit">Sign out</button></form>{notice}</section>{stewards}
+    requests = f'<a href="#stewards">Steward requests ({len(waiting)})</a>' if stewards else ''
+    return f'''<link rel="stylesheet" href="/challenge/desk.css?v=1">
+<div id="desk"><div class="desk-bar"><h1>Maintainer desk</h1>
+<a href="#decisions">Review queue</a><a href="#designs">Designs ({len(designs)})</a>{requests}
+<details><summary>More tools</summary><div>
+{nav(admin, '/challenge/admin')}<a href="#tasks">Tasks</a><a href="#problems">Problems</a><a href="#researchers">Researchers</a>
+<p>{stats[0]} submissions · {stats[1]} open tasks · {stats[2]} hypotheses</p>
+<form method="post" action="/challenge/admin/logout"><input type="hidden" name="csrf" value="{E(admin['csrf'])}"><button type="submit">Sign out</button></form></div></details></div>
+{notice}{queue}<div class="desk-tools">{stewards}
 <section class="admin-sec" id="designs"><h2>Experiment designs awaiting expert sign-off ({len(designs)})</h2><ul class="admin-list">{design_items or '<li class="empty">None waiting.</li>'}</ul></section>
-<section class="admin-sec" id="decisions"><h2>Submissions ({len(subs)})</h2><p>Agent-accepted work already advanced the research graph; you can confirm it or reverse it. Rejecting reverts its effects and reopens the task.</p><ul class="admin-list">{''.join(sub_items) or '<li class="empty">Nothing waiting.</li>'}</ul></section>
 <section class="admin-sec" id="tasks"><h2>Tasks</h2>{create}<details class="admin-details"><summary>Open tasks ({len(tasks)})</summary><ul class="admin-list">{task_items or '<li class="empty">None.</li>'}</ul></details></section>
-<section class="admin-sec" id="problems"><h2>Problems and programs</h2><details class="admin-details"><summary>Weights and programs ({len(prob_rows)} problems)</summary><ul class="admin-list">{''.join(prob_rows)}</ul></details>{add_problem}</section>{people}'''
+<section class="admin-sec" id="problems"><h2>Problems and programs</h2><details class="admin-details"><summary>Weights and programs ({len(prob_rows)} problems)</summary><ul class="admin-list">{''.join(prob_rows)}</ul></details>{add_problem}</section>{people}</div></div><script src="/challenge/desk.js?v=1"></script>'''
 
 
 def _form_op(form):
