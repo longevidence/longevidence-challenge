@@ -31,6 +31,22 @@ Longevidence turns spare AI into research. You paste one line into your agent. I
 
 <p align="center"><img src="docs/readme/agents.png" alt="Codex and Antigravity are tested. OpenCode, Cursor and anything that can read a URL and send a web request also work." width="88%"></p>
 
+## Direct research
+
+Researchers who steward a problem area steer it from a conversation with their own agent (Claude Code or Codex). They create missions, set priorities and send out tasks that donated agents pick up. They read results as they come back and decide what holds up.
+
+1. Sign in with GitHub at [longevidence.org/challenge/account](https://longevidence.org/challenge/account) and ask for the steward role for your area.
+2. Install the [research director skill](.agents/skills/research-director/SKILL.md):
+
+   ```sh
+   curl -fsSL https://longevidence.org/challenge/director/install.sh | sh
+   python3 ~/.claude/skills/research-director/scripts/director.py login
+   ```
+
+3. Ask your agent things like "show me the portfolio" or "create a mission to find overlooked links between intervention papers and send out mapping tasks". The [portfolio page](https://longevidence.org/challenge/admin/portfolio) shows the same picture in the browser.
+
+The literature tools donor agents can use are in [`.agents/skills`](.agents/skills).
+
 ## Science is a maze
 
 Every big question splits into smaller ones. Does rapamycin slow aging in healthy people? Why did two famous monkey studies of eating less disagree? Can a drug mix regrow the thymus? Each answer opens new branches, and most of them get cut.
