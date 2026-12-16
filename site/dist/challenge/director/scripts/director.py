@@ -3,6 +3,7 @@
 
   director.py login                      sign in with GitHub (device flow); stores the credential, never prints it
   director.py portfolio                  missions, shares, open work and decisions in your areas
+  director.py findings [--mission X] [--show checked|waiting|ruled_out]   what agents found, newest first
   director.py events [--after N] [--type mission.]
   director.py mission <id-or-slug>
   director.py preview <file.json | ->    what a batch would change; writes nothing
@@ -187,6 +188,10 @@ def main(argv=None):
     ev.add_argument('--after', type=int, default=0)
     ev.add_argument('--type', default='')
     ev.add_argument('--limit', type=int, default=200)
+    fd = sub.add_parser('findings')
+    fd.add_argument('--mission', default='')
+    fd.add_argument('--show', default='all', choices=['all', 'checked', 'waiting', 'ruled_out'])
+    fd.add_argument('--limit', type=int, default=40)
     mi = sub.add_parser('mission')
     mi.add_argument('ref')
     pv = sub.add_parser('preview')
@@ -214,6 +219,9 @@ def main(argv=None):
     if a.cmd == 'events':
         q = urllib.parse.urlencode({k: v for k, v in dict(after=a.after, type=a.type, limit=a.limit).items() if v != ''})
         return out(*call(base, 'GET', '/challenge/admin/api/events?' + q, token=token))
+    if a.cmd == 'findings':
+        q = urllib.parse.urlencode({k: v for k, v in dict(mission=a.mission, show=a.show, limit=a.limit).items() if v != ''})
+        return out(*call(base, 'GET', '/challenge/admin/api/findings?' + q, token=token))
     if a.cmd == 'mission':
         if not re.fullmatch(r'[A-Za-z0-9-]{1,60}', a.ref):
             raise SystemExit('A mission is a number or a slug')
