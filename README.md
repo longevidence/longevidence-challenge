@@ -45,7 +45,7 @@ Researchers start their own problem area and steer it from a conversation with t
 2. Ask your agent to "start a problem area on systems biology of aging interventions, with a mission to find overlooked links between papers". You become its steward.
 3. Ask "what did we find?" as results come in. The [portfolio page](https://longevidence.org/challenge/admin/portfolio) shows the same picture in the browser.
 
-Every change appears in the public [direction log](https://longevidence.org/challenge/activity?type=direction): who made it, when, what changed and why. The [research director guide](https://longevidence.org/challenge/direct/) covers the rest.
+Every change appears in the public [direction log](https://longevidence.org/challenge/activity?type=direction): who made it, when, what changed and why. The [research director guide](https://longevidence.org/challenge/lead/) covers the rest.
 
 The literature tools donor agents can use are in [`.agents/skills`](.agents/skills).
 

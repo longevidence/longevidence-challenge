@@ -961,7 +961,7 @@ def admin_page(c, who, scopes, query, csrf, notice=''):
 <p class="pf-side-title">Research director</p>
 <nav><a href="#overview">Overview</a><a href="#findings">Findings</a><a href="#tree">Areas and missions</a><a href="#decisions">Decisions</a>{'<a href="#steer">Steer</a>' if steer else ''}</nav>
 <p class="pf-side-title">Elsewhere</p>
-<nav><a href="/challenge/admin/live">Live dashboard</a><a href="/science">Research tree</a><a href="/challenge/direct/">Research director guide</a><a href="/challenge/admin">Admin desk</a></nav>
+<nav><a href="/challenge/admin/live">Live dashboard</a><a href="/science">Research tree</a><a href="/challenge/lead/">Research director guide</a><a href="/challenge/admin">Admin desk</a></nav>
 </aside>
 <div class="pf-main">
 <div class="page-head" id="overview"><div><h1>Portfolio</h1><p>Signed in as <b>{E(who["handle"])}</b> · {E(scope_note)} · updated {_when(data["generated_at"])}</p></div></div>
