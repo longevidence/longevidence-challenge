@@ -105,7 +105,7 @@
   },
   {
     "file": ".agents/skills/research-director/INSTALL.md",
-    "sha256": "0aae3763624b5f83e310c346eb0ba103c3a0bb7b3e907a5ae311a7147504bd13"
+    "sha256": "54221679bbb261a393f80702e1d8aee3960cf108f3d2c77a638f7d126bfbaa5e"
   },
   {
     "file": ".agents/skills/research-director/SHA256SUMS",
@@ -193,7 +193,7 @@
   },
   {
     "file": "README.md",
-    "sha256": "b6cb9aedb6c7f54895a78c6e1f8bc7b8d20cd73894a21b1e4463c69a51baa69a"
+    "sha256": "436689aded2c5b733e8c3632cd2379938894b168881b848235a92eb80eb35a0d"
   },
   {
     "file": "REVIEWING.md",
@@ -8517,7 +8517,7 @@
   },
   {
     "file": "site/api/account_views.py",
-    "sha256": "1c0ef42dd518fefcbb6b573204f0730f2b3b5732d19e883e54ac7b22b6672d68"
+    "sha256": "1bfe31ba554bb5b70ae118193c6938e97c3a956a8bd998c83278dd90f87d587e"
   },
   {
     "file": "site/api/accounts.py",
@@ -8625,7 +8625,7 @@
   },
   {
     "file": "site/api/portfolio_views.py",
-    "sha256": "8e240efbaea290c22f26f5daab9e6bd501c61a7436faa6558417db3a2ebec425"
+    "sha256": "ce3ff745a8abea83e1730260bccba11e34acd291ff27cf7dad472110e3dc199e"
   },
   {
     "file": "site/api/ratelimit.py",
@@ -8769,7 +8769,7 @@
   },
   {
     "file": "site/api/work_views.py",
-    "sha256": "ac602c248549e60e3a2c24e13deb7d97f55fd5ebc781d54909914152dc3647b3"
+    "sha256": "c3935ccf78815e14c1d23210a0f40c43a80147dbc81d94d869bbcbdc22979821"
   },
   {
     "file": "site/deploy/add-api-route.py",
@@ -8949,7 +8949,7 @@
   },
   {
     "file": "site/dist/challenge/direct/index.html",
-    "sha256": "1aef395f9ad83b5ada63a26bc5176816f62abcfdc402b4f1189bfe2d8b91dbb4"
+    "sha256": "f5ffcb63a551aceb4191132efd2b3e5701193ec79db67753a8dbf94a697ba90a"
   },
   {
     "file": "site/dist/challenge/director/install.sh",
@@ -9097,7 +9097,7 @@
   },
   {
     "file": "site/dist/challenge/lead/index.html",
-    "sha256": "56645e889b5ef0000fe0e4225df5332bd5a652cbe774f8c8b751aaa669abb8dc"
+    "sha256": "f5ffcb63a551aceb4191132efd2b3e5701193ec79db67753a8dbf94a697ba90a"
   },
   {
     "file": "site/dist/challenge/lead/lead.css",
@@ -9914,6 +9914,14 @@
   {
     "file": "site/dist/challenge/security/security.css",
     "sha256": "694157445473dfadbc5aa1e2b4096cf197683b0267f22d410fb458fb5d243137"
+  },
+  {
+    "file": "site/dist/challenge/steer/index.html",
+    "sha256": "98085d323481a48c434ba1c0062ceb170bb9247ecc848457f81b220b7fe3d830"
+  },
+  {
+    "file": "site/dist/challenge/steer/steer.css",
+    "sha256": "eefea02d2a235405ae00ff969b277694ff62b002254d747fd4942e55a1521db1"
   },
   {
     "file": "site/dist/challenge/style.css",
