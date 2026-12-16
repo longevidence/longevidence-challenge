@@ -438,6 +438,7 @@ function render(index, animate = true) {
 // Every update in the room, newest first. The goal has its own note.
 // Rebuild only when the feed changes so seeking keeps the scroll position.
 let listed;
+const openUpdates = new WeakSet();
 function listUpdates() {
   const box = $('updates');
   if (listed?.events !== events || listed.length !== events.length) {
@@ -469,7 +470,14 @@ function listUpdates() {
         words.append(why);
       }
       button.append(kind, words);
-      button.onclick = () => seek(i);
+      // Reading the list never moves the story. Only the player does that.
+      button.classList.toggle('open', openUpdates.has(e));
+      button.setAttribute('aria-expanded', String(openUpdates.has(e)));
+      button.onclick = () => {
+        const open = !openUpdates.delete(e) && !!openUpdates.add(e);
+        button.classList.toggle('open', open);
+        button.setAttribute('aria-expanded', String(open));
+      };
       box.append(button);
     }
     if (!box.children.length) box.innerHTML = '<p class="empty">Updates will appear here.</p>';
@@ -603,6 +611,27 @@ function draw(dt) {
     tags.forEach((tag) => (tag.hidden = true));
   }
   paint(clock, cast, mail);
+  speak(room, cast);
+}
+// The short line floats over whoever said it. The log keeps the full version.
+function speak(room, cast) {
+  const bubble = $('bubble');
+  const line = (current.text || '').replace(/^(?:Researcher|Assistant(?: \d+)?)(?: \d+)? · /, '');
+  let who;
+  if (room?.sandbox) {
+    const label = current.assistant ? 'Assistant ' + current.assistant : 'Researcher';
+    who = cast.find((p) => p.label === label) || cast.find((p) => p.label?.startsWith(label)) || cast[0];
+  } else who = solo() ? bots[0] : bots[agents.indexOf(current.agent)];
+  if (overview || !line || !who || current === waiting) {
+    bubble.hidden = true;
+    return;
+  }
+  if (bubble.textContent !== line) bubble.textContent = line.length > 110 ? line.slice(0, 107) + '…' : line;
+  bubble.hidden = false;
+  const x = who.x / 3.2;
+  bubble.style.left = Math.min(80, Math.max(20, x)) + '%';
+  bubble.style.setProperty('--tail', 50 + (x - Math.min(80, Math.max(20, x))) * 2.5 + '%');
+  bubble.style.top = (who.y - 48) / 1.92 + '%';
 }
 function seek(index) {
   playing = false;
@@ -1018,8 +1047,8 @@ function showLog(agent) {
     for (const [e, i] of steps) {
       const row = document.createElement('div');
       row.className = 'event ' + e.agent + (i === pos ? ' current' : '');
-      const jump = document.createElement('button');
-      jump.title = 'Show this moment in the room';
+      const jump = document.createElement('div');
+      jump.className = 'logStep';
       const label = document.createElement('small');
       label.textContent = [
         e.assistant ? 'Assistant ' + e.assistant : !solo() && names[e.agent],
@@ -1031,10 +1060,6 @@ function showLog(agent) {
       const lead = document.createElement('strong');
       lead.textContent = e.text;
       jump.append(label, lead);
-      jump.onclick = () => {
-        dialog.close();
-        seek(i);
-      };
       row.append(jump);
       const more = [e.detail, !e.detail && e.why].filter(Boolean).join(' ');
       if (more) row.append(withLinks(document.createElement('p'), more));

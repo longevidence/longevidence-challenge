@@ -9001,7 +9001,7 @@
   },
   {
     "file": "site/dist/challenge/lab/index.html",
-    "sha256": "9b57b488921e8db48ac539828250bf1eca975e07023a233c84a2adb5ac353b38"
+    "sha256": "0119b1cb5cd6933b3b656839fd3eb53442eef1a0f0f9d88bc7ad5aa560abc298"
   },
   {
     "file": "site/dist/challenge/lab/jersey-OFL.txt",
@@ -9029,11 +9029,11 @@
   },
   {
     "file": "site/dist/challenge/lab/lab.css",
-    "sha256": "101dcc6045f74ad30df742ee6affdd50ecb84772cb6def2bffbb9271b1db5b05"
+    "sha256": "21de65132852805fba159da928d3f43648a37833dc4928389b6c1a39bd374550"
   },
   {
     "file": "site/dist/challenge/lab/lab.js",
-    "sha256": "34c0645eb5fe1e1f78ba1a1f51bf2501e834a7c5d05416b795be4ec90d16c1a5"
+    "sha256": "46b48a5415ba8a4dd2fa58af61e61c8cf54a5724e0c747f0d032521e102ae4be"
   },
   {
     "file": "site/dist/challenge/lab/lab.py",

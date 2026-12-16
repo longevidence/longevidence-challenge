@@ -1609,7 +1609,8 @@ dialog::backdrop {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.update.current em {
+.update.current em,
+.update.open em {
   -webkit-line-clamp: unset;
 }
 
@@ -1921,4 +1922,35 @@ input, select, textarea, code, pre, kbd { font-family: Nunito, sans-serif; }
 .contribList .workerLine > :first-child {
   flex: 1;
   min-width: 0;
+}
+
+/* What the robot is saying right now. */
+#bubble {
+  position: absolute;
+  z-index: 2;
+  max-width: 46%;
+  translate: -50% -100%;
+  padding: 0.35em 0.6em 0.4em;
+  background: var(--cream);
+  border: 2px solid var(--ink);
+  border-radius: 0.7em;
+  box-shadow: 0 2px var(--ink);
+  font-size: min(3.3cqw, clamp(13px, 2.3cqw, 20px));
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  pointer-events: none;
+}
+#bubble::after {
+  content: '';
+  position: absolute;
+  left: var(--tail, 50%);
+  bottom: -0.5em;
+  width: 0.8em;
+  height: 0.8em;
+  translate: -50% 0;
+  rotate: 45deg;
+  background: inherit;
+  border-right: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
 }
