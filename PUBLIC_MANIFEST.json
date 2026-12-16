@@ -9033,7 +9033,7 @@
   },
   {
     "file": "site/dist/challenge/lab/lab.js",
-    "sha256": "88544cde08f655a7ce5ee8cdf1b7a06f579fc9afc1f1fab9f56cfb89b2805f28"
+    "sha256": "feed74f2b0c88973cf048c1a2c696ce7951fb5b7a50b8691574746b02a973bdf"
   },
   {
     "file": "site/dist/challenge/lab/lab.py",
@@ -9085,7 +9085,7 @@
   },
   {
     "file": "site/dist/challenge/lab/sketch.js",
-    "sha256": "00812b7c52b4c5abe4764d20d621ebd4a48da8781c4a786a4870101e9f190502"
+    "sha256": "8cf76f716b344e1af0ff98bb2b79920642c3a2e8bc6eb5d6edb5fda93c442622"
   },
   {
     "file": "site/dist/challenge/lab/sprites.js",

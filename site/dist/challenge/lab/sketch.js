@@ -194,9 +194,6 @@ function drawSketchRobot(c, kind, x, y, t, action, flip = false) {
     path([-35, -5, -31, -1, -6, -1, -13, -5], ink, 1.25, glass);
     box(-33, -21, 18, 4, glass);
     for (let i = 0; i < 3; i++) line(-31, -14 + i * 3, -23 + ((i + step) % 5), -14 + i * 3, ink, 0.85);
-    const v = -15 + (step % 6);
-    dot(-22, v, 3, white);
-    line(-20, v + 2, -17, v + 5, ink, 1.6);
     arm(-1, -15, -5 - (step % 2) * 2);
     arm(1, -9, -7 + (step % 2) * 2);
   } else if (action === 'test') {
@@ -291,9 +288,8 @@ function makeSketchRoom(canvas, resident) {
   // Wall, floor and the long back bench.
   line(0, 79, 320, 79, grey, 0.8);
   line(0, 82, 320, 82, grey, 0.7);
-  for (const x of [18, 77, 243, 302]) line(x, 73, x, 91);
+  for (const x of [18, 77]) line(x, 73, x, 91);
   box(6, 68, 84, 5, glass);
-  box(230, 68, 84, 5, glass);
   for (let i = 0; i < 6; i++) line(31 + i * 5, 77, 34 + i * 5, 74, grey, 0.65);
   // Monitor and a stack of references.
   box(28, 34, 40, 28, white, ink, 1.3);
@@ -331,18 +327,47 @@ function makeSketchRoom(canvas, resident) {
   }
   line(103, 56, 211, 56, ink, 1.7);
   line(141, 54, 151, 54, trim, 2);
-  // Microscope, slide, small flask and clock.
-  oval(267, 66, 15, 2, glass);
-  curve(267, 45, 287, 49, 271, 65, ink, 4);
-  curve(267, 45, 287, 49, 271, 65, glass, 1.7);
-  path([260, 52, 256, 49, 266, 34, 271, 37], ink, 1.3, glass);
-  line(265, 34, 272, 38, ink, 2.4);
-  dot(274, 51, 3.2, trim);
-  line(252, 57, 269, 57, ink, 1.7);
-  line(257, 55, 264, 55, mint, 1.5);
-  path([238, 50, 238, 57, 232, 66, 246, 66, 242, 57, 242, 50], ink, 1, white);
-  line(237, 63, 242, 63, mint, 2.8);
-  dot(291, 20, 10, white, ink, 1.3);
+  // The wet lab: a fume hood on the wall with a clamped flask, and the clock beside the plot.
+  box(229, 20, 86, 58, white, ink, 1.4);
+  box(229, 20, 86, 7, glass, ink, 1.1);
+  for (let i = 0; i < 4; i++) line(236 + i * 6, 23.5, 239 + i * 6, 23.5, grey, 0.8);
+  box(234, 31, 76, 34, glass, ink, 1.1);
+  line(240, 62, 304, 62, ink, 2.2);
+  line(248, 61, 248, 37, ink, 1.2);
+  line(248, 41, 262, 41, ink, 1.1);
+  path([259, 41, 259, 46, 253, 55, 265, 55, 260, 46, 260, 41], ink, 1, white);
+  line(255, 52, 263, 52, rose, 2.4);
+  for (const [x, h, col] of [[280, 14, mint], [289, 18, '#c398ff'], [298, 12, rose]]) {
+    box(x - 3, 60 - h, 6, h, white, ink, 1);
+    box(x - 3, 60 - h * 0.45, 6, h * 0.45, col, ink, 0.8);
+    box(x - 1.6, 57 - h, 3.2, 3, glass, ink, 0.8);
+  }
+  box(229, 74, 86, 4, glass);
+  dot(219, 18, 8.5, white, ink, 1.3);
+  // The bench robots walk up to: a microscope, a tube rack, a centrifuge and a beaker on a stir plate.
+  box(196, 108, 122, 6, glass, ink, 1.4);
+  box(202, 114, 110, 21, white, ink, 1.2);
+  for (const x of [238, 275]) line(x, 114, x, 135, ink, 1);
+  for (const x of [220, 256, 293]) line(x - 4, 120, x + 4, 120, ink, 1.6);
+  oval(214, 107, 10, 1.7, glass);
+  curve(213, 89, 228, 93, 217, 106, ink, 3.6);
+  curve(213, 89, 228, 93, 217, 106, glass, 1.5);
+  path([207, 95, 204, 93, 211, 81, 215, 83], ink, 1.2, glass);
+  line(209, 81, 215, 84, ink, 2.2);
+  line(201, 99, 216, 99, ink, 1.6);
+  box(232, 101, 27, 7, white, ink, 1.1);
+  [mint, rose, '#c398ff', mint, '#5798c3'].forEach((col, i) => {
+    box(234 + i * 5, 90, 3.2, 14, white, ink, 0.9);
+    box(234 + i * 5, 98, 3.2, 6, col, ink, 0.6);
+  });
+  box(264, 93, 24, 15, white, ink, 1.3);
+  oval(276, 93, 10, 2.6, glass);
+  box(267, 99, 8, 4, glass, ink, 0.8);
+  dot(282, 101, 1.2, mint);
+  box(291, 104, 22, 4, glass, ink, 1);
+  path([295, 87, 295, 103, 309, 103, 309, 87], ink, 1.2, white);
+  path([295.6, 95, 308.4, 95, 308.4, 102.4, 295.6, 102.4], mint, 0.6, '#c8f0dc');
+  line(293, 87, 311, 87, ink, 1);
   // Loose floor hatching and two potted plants frame the open workspace.
   for (const [x, y] of [
     [84, 103],
@@ -350,7 +375,6 @@ function makeSketchRoom(canvas, resident) {
     [20, 145],
     [221, 155],
     [130, 174],
-    [283, 124],
     [68, 183],
   ])
     for (let i = 0; i < 3; i++) line(x + i * 4, y, x + 2 + i * 4, y - 2, grey, 0.58);
@@ -370,7 +394,6 @@ function makeSketchRoom(canvas, resident) {
     c.restore();
   }
   plant(15, 68, 0.78);
-  plant(300, 68, 0.8);
   plant(305, 185, 1.45);
   box(-4, 169, 65, 5, glass);
   line(55, 174, 55, 192);
@@ -389,9 +412,9 @@ function makeSketchRoom(canvas, resident) {
       p.curve(33 + i * 3, y, 37 + i * 3, y - 3, 33 + i * 3, y - 7, grey, 0.9);
     }
     // The lab keeps time and its instruments react to whoever is working.
-    const hand = (len, turn) => p.line(291, 20, 291 + len * Math.sin(turn), 20 - len * Math.cos(turn), ink, 1.1);
-    hand(6, t * 0.6);
-    hand(4, t * 0.05 + 2);
+    const hand = (len, turn) => p.line(219, 18, 219 + len * Math.sin(turn), 18 - len * Math.cos(turn), ink, 1.1);
+    hand(5, t * 0.6);
+    hand(3.4, t * 0.05 + 2);
     const busy = bots.some((b) => !['idle', 'done', 'walk'].includes(b.action));
     if (busy) {
       const rate = bots.some((b) => b.action === 'search') ? 9 : 4;
@@ -399,11 +422,16 @@ function makeSketchRoom(canvas, resident) {
         p.line(47, 42 + i * 4, 50 + ((Math.floor(t * rate) + i * 4) % 12), 42 + i * 4, ink, 0.9);
       if (t % 1.2 < 0.6) p.dot(62, 60, 1.1, trim, ink, 0);
     }
-    if (bots.some((b) => b.action === 'test' || modelStations[b.action]))
+    if (bots.some((b) => b.action === 'test' || modelStations[b.action])) {
       for (let i = 0; i < 3; i++) {
-        const rise = (t * 7 + i * 4) % 12;
-        p.dot(240 + Math.sin(i + rise / 2) * 1.5, 59 - rise, 0.8 + i * 0.25, white, ink, 0.6);
+        const rise = (t * 7 + i * 4) % 8;
+        p.dot(302 + Math.sin(i * 2 + rise) * 3, 101 - rise, 0.7 + i * 0.2, white, ink, 0.5);
       }
+      const spin = t * 9;
+      p.line(276 - 7 * Math.cos(spin), 93 - 1.8 * Math.sin(spin), 276 + 7 * Math.cos(spin), 93 + 1.8 * Math.sin(spin), ink, 1);
+      if (t % 0.8 < 0.4) p.dot(282, 101, 1.3, mint, ink, 0);
+      p.dot(209, 99, t % 1.4 < 0.7 ? 1.6 : 1, '#ffe79d', ink, 0.5);
+    }
     for (const { kind, x, y, action, flip } of bots) {
       p.oval(x, y + 1, 19, 2.1, '#e1e6e2', ink, 0);
       drawSketchRobot(ctx, kind, x, y, t, action, flip);

@@ -240,13 +240,19 @@ function missionCast(room, fallback, event = room?.events?.at(-1), replay = fals
   } else if (room.phase === 'paused') return [];
   if (!Array.isArray(people)) return fallback;
   const columns = Math.min(4, people.length);
-  return people.map(({ name, action, kind }, i) => ({
+  const cast = people.map(({ name, action, kind }, i) => ({
     kind: kind ?? i % robots.length,
     action: action ?? (i ? 'idle' : fallback[0]?.action || 'idle'),
     x: 160 + ((i % columns) - (columns - 1) / 2) * 69,
     y: people.length > 4 ? 93 + 66 * (Math.floor(i / 4) % 2) : 120,
     label: name,
   }));
+  // A small team works where its job is: the computer, the board or the lab bench.
+  if (cast.length <= 3) {
+    const spots = workSpots(new Map(cast.map((p, i) => [i, stationOf(p.action)])));
+    cast.forEach((p, i) => spots.has(i) && ([p.x, p.y] = spots.get(i)));
+  }
+  return cast;
 }
 function renderer(canvas, resident, scale = 3) {
   canvas.width = 320 * scale;
@@ -500,14 +506,19 @@ function listUpdates() {
 }
 // Allocate the closest side of the room first. On ties, the first robot
 // there keeps its place. Each column fits one 55px work area and name tag.
+const stationOf = (action) =>
+  ['cell', 'fold', 'sequence', 'search', 'test', 'write', 'think', 'goal', 'finding', 'assign', 'done', 'idle'].includes(action)
+    ? action
+    : modelStations[action] ? 'test' : 'idle';
 function workSpots(team) {
   const columns = [48, 104, 160, 216, 272];
   const stations = {
-    cell: [128, [4, 3, 2]],
-    fold: [138, [2, 3, 1]],
+    cell: [146, [4, 3, 2]],
+    fold: [146, [3, 4, 2]],
     sequence: [122, [0, 1, 2]],
     search: [116, [0, 1, 2]],
-    test: [116, [4, 3, 2]],
+    // Lab work happens at the bench on the right.
+    test: [146, [4, 3, 2]],
     write: [158, [2, 1, 3]],
     think: [126, [2, 1, 3]],
     goal: [99, [2, 1, 3]],
@@ -524,7 +535,7 @@ function workSpots(team) {
       const x = columns[choices[rank]];
       if (!spots.has(agent) && !taken.has(x)) {
         // Step away from a busy bench before opening another kit.
-        const depth = state === 'search' || state === 'test' ? rank * 12 : 0;
+        const depth = state === 'search' ? rank * 12 : 0;
         spots.set(agent, [x, y + depth]);
         taken.add(x);
       }
@@ -1248,8 +1259,8 @@ async function syncRooms() {
 
 const tiles = new Map();
 let overviewTick = 0;
-// Open rooms share the window: two side by side, three as two plus one wide, four as quadrants.
-// The last row stretches its rooms to fill the width. A tall window stacks instead.
+// Open rooms share the window: two side by side, three as two plus one centred, four as quadrants.
+// Every room keeps the same size. A tall window stacks instead.
 function tileRooms() {
   const mosaic = $('mosaic');
   const cards = [...mosaic.children].filter((c) => c.classList.contains('roomCard'));
@@ -1262,12 +1273,18 @@ function tileRooms() {
   let rows = Math.ceil(n / cols);
   if (tall) [cols, rows] = [Math.ceil(n / Math.ceil(Math.sqrt(n))), Math.ceil(Math.sqrt(n))];
   rows = Math.ceil(n / cols);
-  const last = n - cols * (rows - 1);
+  // Half-width grid columns let a short last row sit centred at the same size as the rest.
+  const first = cols * (rows - 1);
+  const last = n - first;
   mosaic.classList.add('tiled');
   mosaic.style.height = height + 'px';
-  mosaic.style.gridTemplateColumns = `repeat(${cols * last}, minmax(0, 1fr))`;
+  mosaic.style.gridTemplateColumns = `repeat(${cols * 2}, minmax(0, 1fr))`;
   mosaic.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
-  cards.forEach((card, i) => (card.style.gridColumn = 'span ' + (i >= cols * (rows - 1) ? cols : last)));
+  cards.forEach((card, i) => {
+    const start = i < first ? (i % cols) * 2 + 1 : (cols - last) + (i - first) * 2 + 1;
+    card.style.gridColumn = start + ' / span 2';
+    card.style.gridRow = String(Math.floor(i / cols) + 1);
+  });
 }
 addEventListener('resize', () => overview && tileRooms());
 function drawTiles(t) {
