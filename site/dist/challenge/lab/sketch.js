@@ -300,6 +300,8 @@ function makeSketchRoom(canvas, resident) {
   path([35, 42, 38, 45, 35, 48]);
   line(40, 48, 44, 48);
   for (let i = 0; i < 3; i++) box(68 + (i % 2) * 3, 63 - 5 * i, 17, 4, i === 1 ? trim : white);
+  // The clock hangs over the computer desk, clear of the plot.
+  dot(88, 22, 8.5, white, ink, 1.3);
   // Pinned plot with error bars and a hand-circled outlier.
   box(108, 11, 101, 47, glass);
   box(106, 9, 101, 47, white, ink, 1.4);
@@ -327,7 +329,7 @@ function makeSketchRoom(canvas, resident) {
   }
   line(103, 56, 211, 56, ink, 1.7);
   line(141, 54, 151, 54, trim, 2);
-  // The wet lab: a fume hood on the wall with a clamped flask, and the clock beside the plot.
+  // The wet lab: a fume hood on the wall with a clamped flask.
   box(229, 20, 86, 58, white, ink, 1.4);
   box(229, 20, 86, 7, glass, ink, 1.1);
   for (let i = 0; i < 4; i++) line(236 + i * 6, 23.5, 239 + i * 6, 23.5, grey, 0.8);
@@ -343,7 +345,6 @@ function makeSketchRoom(canvas, resident) {
     box(x - 1.6, 57 - h, 3.2, 3, glass, ink, 0.8);
   }
   box(229, 74, 86, 4, glass);
-  dot(219, 18, 8.5, white, ink, 1.3);
   // The bench robots walk up to: a microscope, a tube rack, a centrifuge and a beaker on a stir plate.
   box(196, 108, 122, 6, glass, ink, 1.4);
   box(202, 114, 110, 21, white, ink, 1.2);
@@ -412,7 +413,7 @@ function makeSketchRoom(canvas, resident) {
       p.curve(33 + i * 3, y, 37 + i * 3, y - 3, 33 + i * 3, y - 7, grey, 0.9);
     }
     // The lab keeps time and its instruments react to whoever is working.
-    const hand = (len, turn) => p.line(219, 18, 219 + len * Math.sin(turn), 18 - len * Math.cos(turn), ink, 1.1);
+    const hand = (len, turn) => p.line(88, 22, 88 + len * Math.sin(turn), 22 - len * Math.cos(turn), ink, 1.1);
     hand(5, t * 0.6);
     hand(3.4, t * 0.05 + 2);
     const busy = bots.some((b) => !['idle', 'done', 'walk'].includes(b.action));
