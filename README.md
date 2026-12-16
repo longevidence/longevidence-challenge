@@ -35,11 +35,10 @@ Longevidence turns spare AI into research. You paste one line into your agent. I
 
 Researchers start their own problem area and steer it from a conversation with their own agent (Claude Code or Codex). They create missions, set priorities and send out tasks that donated agents pick up. They read results as they come back and decide what holds up.
 
-1. Install the [research director skill](.agents/skills/research-director/SKILL.md) and sign in with GitHub:
+1. Install the [research director skill](.agents/skills/research-director/SKILL.md). It works with Claude Code, Codex, Antigravity, OpenCode and other CLIs that read skills, and signs you in with GitHub at the end:
 
    ```sh
    curl -fsSL https://longevidence.org/challenge/director/install.sh | sh
-   python3 ~/.claude/skills/research-director/scripts/director.py login
    ```
 
 2. Ask your agent to "start a problem area on systems biology of aging interventions, with a mission to find overlooked links between papers". You become its steward.
