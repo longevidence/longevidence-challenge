@@ -192,7 +192,7 @@ def _profile(c, who):
     """Top of a person's page: their name, GitHub, when they joined and their totals."""
     import work_views
     people, _ = work_views.ranking(c, house_too=True)
-    me = next((p for p in people if p['name'].casefold() == who.casefold()), None)
+    me = next((p for p in people if not p['anonymous'] and p['name'].casefold() == who.casefold()), None)
     ranked = [p for p in people if not work_views.house(p['name'])]
     account = c.execute('SELECT handle, github_login, created_at FROM accounts WHERE handle=? COLLATE NOCASE AND NOT anonymous', (who,)).fetchone()
     name = account['handle'] if account else me['name'] if me else who
@@ -309,10 +309,14 @@ def page(c, q):
     before = (q.get('before') or [''])[0][:40]
     types = CATS[cat][1] if cat else WORK_EVENTS
     entries = []
+    hidden = {r['handle'].casefold() for r in c.execute('SELECT handle FROM accounts WHERE anonymous')}
     if not cat or types:
-        rows = _work_rows(c, types, who, before)
+        rows = [r for r in _work_rows(c, types, who, before) if not (r['event_type'] == 'account.created' and who and (r['actor'] or '').casefold() in hidden)]
         titles, sub_task, problems = _lookups(c, rows)
         entries += [_entry(r, titles, sub_task, problems) for r in rows]
+        for r, e in zip(rows, entries[-len(rows):] if rows else []):
+            if r['event_type'] == 'account.created' and (r['actor'] or '').casefold() in hidden:
+                e['who'] = 'anonymous'
     if not cat or cat == 'cards':
         entries += [_card_entry(*x) for x in _card_rows(c, who, before)]
     entries.sort(key=lambda e: e['ts'], reverse=True)
@@ -328,6 +332,8 @@ def page(c, q):
     counts['findings'] -= c.execute(f"SELECT COUNT(*) FROM work_events WHERE event_type='node.created' AND COALESCE(actor,'')<>'import' AND payload_json LIKE '%\"kind\": \"question\"%'{mine}", mine_args).fetchone()[0]
     counts['cards'] = (c.execute(f'SELECT COUNT(*) FROM activity_events WHERE {CARD_ACTOR}=? COLLATE NOCASE', (who,)) if who and who != 'the queue'
                        else c.execute('SELECT COUNT(*) FROM activity_events')).fetchone()[0]
+    if who.casefold() in hidden:
+        counts['people'] = 0
     chips = [f'<a class="chip{" on" if not cat else ""}" href="{E(_query(who=who))}">All <b>{sum(counts.values())}</b></a>']
     chips += [f'<a class="chip{" on" if k == cat else ""}" href="{E(_query(type=k, who=who))}">{E(label)} <b>{counts[k]}</b></a>'
               for k, (label, _) in CATS.items() if counts[k]]

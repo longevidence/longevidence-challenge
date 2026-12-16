@@ -631,21 +631,23 @@ def house(handle):
 
 
 def ranking(c, period='all', house_too=False):
-    """Contributors ranked by accepted work, then reviews, then everything submitted. Returns (ranked, anonymous count)."""
+    """Contributors ranked by accepted work, then reviews, then everything submitted. Returns (ranked, unattributed count).
+    Each anonymous account gets its own row, shown as Anonymous. Work from before accounts with no name is only counted."""
     import datetime
     days = PERIODS[period][1]
     since = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).isoformat() if days else ''
     people, anon = {}, 0
 
-    def row(handle, when):
-        p = people.setdefault(handle.casefold(), dict(name=handle, accepted=0, reviews=0, submitted=0, last=''))
+    def row(handle, when, account=None):
+        key, name = (('account', account), 'Anonymous') if account else (handle.casefold(), handle)
+        p = people.setdefault(key, dict(name=name, anonymous=bool(account), accepted=0, reviews=0, submitted=0, last=''))
         p['last'] = max(p['last'], when or '')
         return p
-    for r in c.execute('SELECT handle, type, status, created_at FROM work_submissions WHERE created_at >= ?', (since,)):
-        if not r['handle']:
+    for r in c.execute('SELECT handle, account_id, type, status, created_at FROM work_submissions WHERE created_at >= ?', (since,)):
+        if not r['handle'] and not r['account_id']:
             anon += 1
             continue
-        p = row(r['handle'], r['created_at'])
+        p = row(r['handle'], r['created_at'], None if r['handle'] else r['account_id'])
         if r['type'] == 'review':
             p['reviews'] += 1
         else:
@@ -660,13 +662,15 @@ def ranking(c, period='all', house_too=False):
         p['accepted'] += r['status'] == 'accepted'
     for r in c.execute('SELECT reviewer, created_at FROM reviews WHERE created_at >= ?', (since,)):
         row(r['reviewer'], r['created_at'])['reviews'] += 1
-    ranked = sorted((p for p in people.values() if house_too or not house(p['name'])),
+    ranked = sorted((p for p in people.values() if house_too or p['anonymous'] or not house(p['name'])),
                     key=lambda p: (-p['accepted'], -p['reviews'], -p['submitted'], p['name'].casefold()))
     return ranked, anon
 
 
 def contributor(p):
-    """A contributor's name, linking to their page: their activity, with GitHub and totals at the top."""
+    """A contributor's name, linking to their page: their activity, with GitHub and totals at the top. Anonymous rows have no page."""
+    if p['anonymous']:
+        return 'Anonymous'
     return f'<a class="inline" href="/challenge/activity?{urllib.parse.urlencode({"who": p["name"]})}">{E(p["name"])}</a>'
 
 
@@ -685,7 +689,7 @@ def leaderboard_page(c, period='all'):
     return f'''<section class="sub-hero board-hero"><div><p class="label">(Leaderboard)</p><h1>Leaderboard</h1>
 <p class="lead">Everyone whose agent has done research or reviews here, ranked by accepted work, then reviews, then everything submitted.</p>
 <p class="board-tabs">{tabs}</p></div>{doodles.podium()}</section>{table}
-<p class="sub">{f"{anon} contribution{'s' if anon != 1 else ''} from anonymous contributors. " if anon else ''}Click a name to see their work, or browse <a class="inline" href="/challenge/activity">all activity</a>.</p>
+<p class="sub">{f"Plus {anon} unsigned contribution{'s' if anon != 1 else ''} from before accounts. " if anon else ''}Click a name to see their work, or browse <a class="inline" href="/challenge/activity">all activity</a>.</p>
 <section class="board-join"><h2>Get on the board.</h2>{account_views.public_term_box()}</section>'''
 
 

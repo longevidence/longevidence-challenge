@@ -8525,7 +8525,7 @@
   },
   {
     "file": "site/api/activity_views.py",
-    "sha256": "dee80fcf070cd22ac95e412d25288abb1d0c6088a29814d6a62290058b894675"
+    "sha256": "3fbdd6a19801bf3bd1e61d687d68fb7c9819d11d425125b386132cac78827013"
   },
   {
     "file": "site/api/admin_views.py",
@@ -8673,7 +8673,7 @@
   },
   {
     "file": "site/api/test_accounts.py",
-    "sha256": "607a6577f4d00be049f2cb828eb26c59e9c7e2159cb5260499eea161f0150663"
+    "sha256": "02496bddadfe17a1faef43f8465222ab342bd66e71fe51d8ccd57fc11212eb49"
   },
   {
     "file": "site/api/test_citation_queries.py",
@@ -8761,7 +8761,7 @@
   },
   {
     "file": "site/api/work_views.py",
-    "sha256": "13183408788d2a8a149e41cdf0809b982a146c20622958f47e247e103d6032b4"
+    "sha256": "0ea2a8e3f8b1cfbb57ab932a715406ac33a1e7a8dd523f28b570bb965498402b"
   },
   {
     "file": "site/deploy/add-api-route.py",

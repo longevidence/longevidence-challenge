@@ -248,6 +248,12 @@ class Accounts(Fixture):
             handles = [c.execute('SELECT handle FROM work_submissions WHERE id=?', (i,)).fetchone()[0] for i in (res['id'], anon['id'])]
         self.assertEqual(handles, ['octo-cat', None])
         self.assertNotIn('octo-cat', self.req(f'/science/W-{anon["id"]:06d}')[1].split('<main', 1)[1])
+        board = self.req('/challenge/leaderboard')[1]
+        self.assertIn('<th scope="row">Anonymous</th>', board, 'anonymous work gets its own row')
+        joins = self.req('/challenge/activity?type=people')[1].split('<table', 1)[1]
+        self.assertNotIn('octo-cat', joins)
+        self.assertIn('anonymous', joins)
+        self.assertNotIn('People <b>', self.req('/challenge/activity?who=octo-cat')[1])
         self.req('/challenge/account/anonymous', form={'csrf': csrf, 'anonymous': '0'}, cookie=cookie)
         self.assertIn('Submit as anonymous', self.key_from(cookie)[1])
         self.assertNotIn('inbox', self.req('/challenge/auth/email', form={'email': 'a@b.co'})[1], 'email sign-in is gone')
