@@ -50,6 +50,14 @@ def attempt(c, task_id, account_id, seconds, chosen=False, state='active', missi
     return a
 
 
+def submission(c, task_id, kind, result, status='unreviewed', account_id=None, handle=None, report='', created_at=None):
+    t = c.execute('SELECT program_id FROM work_tasks WHERE id=?', (task_id,)).fetchone()
+    at = created_at or engine.now()
+    return c.execute('''INSERT INTO work_submissions(task_id,type,program_id,handle,result_json,report_md,digest,status,created_at,updated_at,account_id)
+                         VALUES(?,?,?,?,?,?,?,?,?,?,?)''', (task_id, kind, t['program_id'], handle, json.dumps(result), report,
+                                                         f'digest-{task_id}-{kind}-{json.dumps(result)}', status, at, at, account_id)).lastrowid
+
+
 class Portfolio(unittest.TestCase):
     def setUp(self):
         self.c = c = setup_db()
@@ -75,6 +83,64 @@ class Portfolio(unittest.TestCase):
         attempt(c, self.task, self.bob, 3600, chosen=True)                     # successor, chose this mission
         mission_events.record(c, 'decision.needed', 'system', scope='mp-02', entity=('mission', self.m['id']), reason='Approve the held-out split')
         c.commit()
+
+    def add_findings(self):
+        c = self.c
+        other = engine.create_task(c, 'hypothesize', 'aging-interventions', 'Connect intervention papers', 'Find overlooked links.')
+        self.hyp = submission(c, self.task, 'hypothesize', dict(statement='Rapamycin and acarbose converge on the same hepatic network.',
+                                                                cheapest_test='Compare ITP liver transcriptomes for both drugs.'),
+                              status='agent_accepted', account_id=self.bob)
+        self.falsified = submission(c, self.task, 'test', dict(outcome='falsified', decisive_result='The held-out R2 dropped to 0.41.'),
+                                    account_id=self.alice)
+        self.waiting = submission(c, self.task, 'map', dict(summary='Three datasets cover cryoprotectant toxicity.', open_questions=['Which is largest?']))
+        self.old = submission(c, self.task, 'audit', dict(claim='An old claim.', verdict='supported'), status='human_accepted',
+                              created_at=engine.ago(days=30))
+        self.elsewhere = submission(c, other, 'hypothesize', dict(statement='A finding in another area.'), handle='dana')
+        submission(c, self.task, 'review', dict(verdict='accept'), status='recorded')
+        c.commit()
+
+    def test_findings_newest_first_with_summaries_and_counts(self):
+        self.add_findings()
+        f = pv.findings(self.c)
+        ids = [x['id'] for x in f['items']]
+        self.assertEqual(ids, sorted(ids, reverse=True))
+        self.assertNotIn('review', [x['kind'] for x in f['items']])
+        by = {x['id']: x for x in f['items']}
+        self.assertEqual(by[self.hyp]['headline'], 'Rapamycin and acarbose converge on the same hepatic network.')
+        self.assertEqual(by[self.hyp]['detail'], 'How to test: Compare ITP liver transcriptomes for both drugs.')
+        self.assertEqual((by[self.hyp]['bucket'], by[self.hyp]['by']), ('checked', 'bob'))
+        self.assertEqual((by[self.falsified]['bucket'], by[self.falsified]['by']), ('ruled_out', 'anonymous'))
+        self.assertEqual(by[self.waiting]['bucket'], 'waiting')
+        self.assertEqual(by[self.waiting]['mission']['slug'], 'cryo-sim')
+        self.assertEqual(f['counts'], dict(new=4, checked=1, waiting=2, ruled_out=1))
+        self.assertEqual([x['id'] for x in pv.findings(self.c, show='ruled_out')['items']], [self.falsified])
+
+    def test_findings_respect_scopes_and_missions(self):
+        self.add_findings()
+        steward = {x['id'] for x in pv.findings(self.c, {'mp-02'})['items']}
+        self.assertNotIn(self.elsewhere, steward)
+        self.assertIn(self.hyp, steward)
+        self.assertEqual(pv.findings(self.c, set())['items'], [])
+        ms.add_link(self.c, self.m['id'], 'submission', str(self.elsewhere), 'evidence', 'admin')
+        mission = {x['id'] for x in pv.findings(self.c, mission_id=self.m['id'])['items']}
+        self.assertEqual(mission, {self.hyp, self.falsified, self.waiting, self.old, self.elsewhere})
+
+    def test_findings_on_the_mission_page_and_portfolio(self):
+        self.add_findings()
+        ms.set_milestone_status(self.c, self.m['id'], 'audit', 'done', 'admin')
+        page = pv.mission_page(self.c, 'cryo-sim')
+        self.assertIn('Rapamycin and acarbose converge', page)
+        self.assertIn('How to test: Compare ITP liver transcriptomes', page)
+        self.assertIn('1 of 1', page)
+        self.assertIn(f'/challenge/w/{self.falsified}', page)
+        admin = pv.admin_page(self.c, dict(handle='danduma'), None, {}, 'csrf')
+        self.assertIn('id="findings"', admin)
+        self.assertIn('A finding in another area.', admin)
+        self.assertIn('1 of 1', admin)
+        steward = pv.admin_page(self.c, dict(handle='cryo'), {'mp-02'}, {'findings': ['ruled_out']}, 'csrf')
+        self.assertIn('The held-out R2 dropped to 0.41.', steward)
+        self.assertNotIn('Rapamycin and acarbose converge', steward)
+        self.assertNotIn('A finding in another area.', steward)
 
     def test_public_and_private_projections(self):
         private = pv.snapshot(self.c, fresh=True)

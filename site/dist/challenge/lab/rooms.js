@@ -13,6 +13,10 @@ function roomEvents(id, log) {
   const [, goal, kind] = jobs[id];
   const agent = robots[kind][0].toLowerCase();
   const result = [{ agent, action: 'goal', text: goal }];
+  if (jobs[id][3] === 'sandbox') {
+    const updates = log ? log.split('\n').map((line) => ({ ...JSON.parse(line), agent })) : [];
+    return updates[0]?.action === 'goal' ? updates : result.concat(updates);
+  }
   for (const line of log.split('\n')) {
     const split = line.indexOf(' ');
     const at = line.slice(0, split);

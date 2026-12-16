@@ -27,8 +27,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 LOG = Path(os.environ.get("POCKET_LAB_LOG", "~/.longevidence/pocket-lab.jsonl")).expanduser().resolve()
-ASSETS = {"index.html", "lab.css", "lab.js", "models.js", "sprites.js", "sketch.js", "room.js", "rooms.js",
-          "jersey.woff2", "nunito.woff2", "patrick.woff2", "flask.svg"}
+ASSETS = {"manifest.webmanifest", "sw.js", "lab-180.png", "lab-192.png", "lab-512.png", "lab-maskable.png",
+          "index.html", "lab.css", "lab.js", "models.js", "sketch.js", "rooms.js",
+          "nunito.woff2", "flask.svg"}
 AGENTS = ("miso", "pip", "moss")
 ACTIONS = ("assign", "search", "think", "test", "write", "finding", "done")
 
@@ -199,7 +200,7 @@ class Lab(BaseHTTPRequestHandler):
             if name not in ASSETS or (ROOT / name).is_symlink() or not (ROOT / name).is_file():
                 return self.send_error(404)
             body = (ROOT / name).read_bytes()
-            content_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            content_type = "application/manifest+json" if name.endswith(".webmanifest") else mimetypes.guess_type(name)[0] or "application/octet-stream"
             tag = None
         self.send_response(304 if body is None else 200)
         self.send_header("Cache-Control", "no-store")
@@ -231,7 +232,7 @@ def export_replay(demo):
         return f"data:{mime};base64,{data}"
 
     css = read("lab.css")
-    for family in ("jersey", "nunito", "patrick"):
+    for family in ("nunito",):
         css = css.replace(f"{family}.woff2", embed(f"{family}.woff2", "font/woff2"))
         css += "\n/* " + read(f"{family}-OFL.txt") + " */"
     html = read("index.html").replace("flask.svg", embed("flask.svg", "image/svg+xml"))
@@ -243,7 +244,7 @@ def export_replay(demo):
             raise SystemExit("No events yet. Start with goal or use export --demo.")
         data = json.dumps(events).replace("<", "\\u003c")
         scripts.append(f'<script id="recording" type="application/json">{data}</script>')
-    for name in ("models.js", "sprites.js", "sketch.js", "room.js", "rooms.js", "lab.js"):
+    for name in ("models.js", "sketch.js", "rooms.js", "lab.js"):
         html = html.replace(f'<script defer src="{name}"></script>', "")
         scripts.append("<script>" + read(name) + "</script>")
     print(html.replace("</body>", "\n".join(scripts) + "\n</body>"))

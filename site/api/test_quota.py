@@ -31,18 +31,46 @@ NOW = 1800000000
 
 def status(readings, reserves=RESERVES):
     with patch.object(worker, 'quota_readings', return_value=readings), patch.object(worker.time, 'time', return_value=NOW):
-        return worker.quota_status('codex', None, reserves)
+        return worker.quota_status('codex', None, reserves, 'paced')
 
 
 class PacingTests(unittest.TestCase):
+    def test_immediate_by_default_and_live_policy(self):
+        with tempfile.TemporaryDirectory() as work, patch.object(worker.time, 'time', return_value=NOW), \
+                patch.object(worker, 'quota_readings', return_value=[('weekly',94,NOW+600000)]):
+            path = Path(work)/'settings'
+            def check():
+                return worker.quota_status('codex',None,{'5h':20,'weekly':50})
+            self.assertTrue(check()['can_start'])
+            with patch.dict(os.environ, {'LC_QUOTA_FILE':str(path)}):
+                self.assertFalse(check()['can_continue'])
+                path.write_text('paced 20 50\n')
+                self.assertFalse(check()['can_start'])
+                self.assertTrue(check()['can_continue'])
+                def change(_):
+                    path.write_text('immediate 20 50\n')
+                with patch.object(worker.time,'sleep',side_effect=change) as sleep:
+                    self.assertFalse(worker.wait(300))
+                    sleep.assert_called_once_with(5)
+                self.assertTrue(check()['can_start'])
+                path.write_text('immediate 20 93\n')
+                self.assertFalse(check()['can_continue'])
+                path.write_text('immediate 20 -1\n')
+                self.assertFalse(check()['can_continue'])
+                path.write_text('immediate 0 0\n')
+                self.assertTrue(check()['can_continue'])
+                path.write_text('immediate 20 50\n')
+                with patch.object(worker, 'quota_readings', return_value=[]):
+                    self.assertFalse(check()['can_continue'])
+
     def test_accelerating_curve_counts_other_sessions(self):
         for name, duration in worker.WINDOWS.items():
-            floors = [worker.window_status(name, 70, NOW + duration * fraction, 20, NOW)['paced_floor_percent']
+            floors = [worker.window_status(name, 70, NOW + duration * fraction, 20, NOW, 'paced')['paced_floor_percent']
                       for fraction in (1, .75, .5, .25, .01)]
             self.assertEqual(floors[:4], [92, 87.5, 74, 51.5])
             self.assertAlmostEqual(floors[-1], 21.4328)
-            self.assertEqual(worker.window_status(name, 70, NOW + duration / 2, 20, NOW)['pause'], 'pacing')
-            self.assertIsNone(worker.window_status(name, 70, NOW + duration / 4, 20, NOW)['pause'])
+            self.assertEqual(worker.window_status(name, 70, NOW + duration / 2, 20, NOW, 'paced')['pause'], 'pacing')
+            self.assertIsNone(worker.window_status(name, 70, NOW + duration / 4, 20, NOW, 'paced')['pause'])
 
     def test_either_window_can_pause_and_neither_spends_the_reserve(self):
         for near, other in [('weekly', '5h'), ('5h', 'weekly')]:
@@ -74,13 +102,58 @@ class PacingTests(unittest.TestCase):
 
     def test_zero_skips_only_that_window_and_100_blocks(self):
         readings = [('weekly', 100, NOW + 600)]
-        self.assertFalse(status(readings)['can_start'])
+        self.assertTrue(status(readings)['can_start'])
+        self.assertNotIn('5h', status(readings)['windows'])
         self.assertTrue(status(readings, {'5h': 0, 'weekly': 20})['can_start'])
         self.assertFalse(status(readings, {'5h': 0, 'weekly': 100})['can_start'])
         self.assertTrue(status([], {'5h': 0, 'weekly': 0})['can_start'])
 
 
+class MissionAssignmentTests(unittest.TestCase):
+    def test_ram_blocked_worker_falls_back_then_retries_mission(self):
+        body = dict(choice=dict(kind='mission', id='cryo'), hardware=dict(ram_gb=7.7),
+                    caps=['web', 'exec'], protocol=2, release_digest='abc')
+        with patch.object(worker, 'call', side_effect=[(404, dict(no_tasks=True)), (201, dict(lease='other')),
+                                                       (201, dict(lease='cryo'))]) as send:
+            self.assertEqual(worker.claim_next('base', body)[1]['fallback_from'], 'cryo')
+            self.assertEqual(worker.claim_next('base', body)[1]['lease'], 'cryo')
+            self.assertEqual([x.args[2] for x in send.call_args_list],
+                             [body, dict(body, choice=dict(kind='auto')), body])
+            self.assertEqual(body['choice']['id'], 'cryo')
+
+    def test_no_scope_escape_on_error_or_explicit_constraints(self):
+        body = dict(choice=dict(kind='mission', id='cryo'))
+        for code, request, strict in [(401, body, False), (429, body, False), (404, body, True),
+                                      (404, dict(body, resume={'offer_id': 2}), False),
+                                      (404, dict(choice=dict(kind='program', id='p')), False)]:
+            with patch.object(worker, 'call', return_value=(code, dict(no_tasks=True))) as send:
+                worker.claim_next('base', request, strict)
+                send.assert_called_once()
+
+
 class AdapterTests(unittest.TestCase):
+    def test_codex_weekly_only_protects_weekly_and_fails_closed(self):
+        weekly = dict(windowDurationMins=10080, usedPercent=90, resetsAt=NOW + 100)
+        limits = dict(primary=weekly, secondary=None)
+        with patch.object(worker, 'codex_limits', return_value={'rateLimits': limits}), patch.object(worker.time, 'time', return_value=NOW):
+            def probe():
+                return worker.quota_status('codex', 'gpt-6.3-astra', RESERVES)
+            self.assertEqual(probe()['windows']['weekly']['pause'], 'reserve')
+            weekly['usedPercent'] = 3
+            self.assertTrue(probe()['can_start'])
+            limits['secondary'] = dict(windowDurationMins=300, usedPercent=95, resetsAt=NOW + 50)
+            self.assertFalse(probe()['can_continue'])
+            limits['secondary'] = {}
+            self.assertFalse(probe()['can_start'])
+        with patch.object(worker, 'quota_readings', return_value=[('weekly', 97, NOW + 100)]):
+            self.assertFalse(worker.quota_status('claude', None, RESERVES)['can_start'])
+
+    def test_codex_model_and_effort(self):
+        _, model, build = worker.PRESETS['codex']
+        self.assertEqual(model, 'gpt-6.3-astra')
+        self.assertIn('model_reasoning_effort=low', build(model))
+        self.assertIn('model_reasoning_effort=high', build(model, 'high'))
+
     def test_codex_uses_durations_even_for_weekly_primary(self):
         limits = {'primary': {'windowDurationMins': 10080, 'usedPercent': 75, 'resetsAt': NOW + 70},
                   'secondary': {'windowDurationMins': 300, 'usedPercent': 15, 'resetsAt': NOW + 60}}
@@ -140,7 +213,7 @@ bucket = dict(windowDurationMins=10080, usedPercent=8, resetsAt=time.time()+180)
 print(json.dumps(dict(id=2,result=dict(rateLimits=dict(primary=bucket), private="secret"))), flush=True)
 ''')
             cli.chmod(0o700)
-            r = subprocess.run([sys.executable, str(WORKER), '--agent', 'codex', '--quota', '--reserve-5h', '0'],
+            r = subprocess.run([sys.executable, str(WORKER), '--agent', 'codex', '--quota'],
                                env={'PATH': work, 'HOME': work}, text=True, capture_output=True, timeout=5, check=True)
             self.assertNotIn('secret', r.stdout)
             self.assertTrue(json.loads(r.stdout)['can_start'])

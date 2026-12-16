@@ -7,6 +7,7 @@ from pathlib import Path
 import pty
 import select
 import subprocess
+import termios
 import tempfile
 import unittest
 
@@ -45,6 +46,11 @@ class MacSetupTests(unittest.TestCase):
         source = source.replace('</dev/tty', '<"$HOME/answer"')
         stubs = r"""
 uname() { echo Darwin; }
+sysctl() { [ "$*" = "-n hw.memsize" ] && echo "${RAM_BYTES-17179869184}"; }
+if [ -n "${PROFILE:-}" ]; then
+  mkdir -p "$HOME/.colima/default"
+  touch "$HOME/.colima/default/colima.yaml"
+fi
 mac_paths() { :; }
 have() { [ -f "$HOME/$1" ]; }
 open() { [ "$2" = "$APP" ] || return 1; echo "open $2"; touch docker starting; }
@@ -88,7 +94,7 @@ main --agents codex $FLAG
         r = self.setup_mac()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.splitlines(), ['install-homebrew', 'brew install colima docker docker-buildx',
-                                                'colima start --runtime docker', 'building'])
+                                                'colima start --runtime docker --memory 9', 'building'])
         self.assertIn('administrator password', r.stderr)
 
     def test_auto_install_flags_handle_fresh_mac_without_confirmation(self):
@@ -98,7 +104,7 @@ main --agents codex $FLAG
             self.assertNotIn('[y/N]', r.stderr)
             self.assertEqual(r.stdout.splitlines(), ['sudo -n -v', 'sudo -v', 'install-homebrew-auto',
                                                     'sudo -k', 'brew install colima docker docker-buildx',
-                                                    'colima start --runtime docker', 'building'])
+                                                    'colima start --runtime docker --memory 9', 'building'])
 
     def test_auto_install_respects_cached_auth_existing_tools_and_failures(self):
         cached = self.setup_mac('n', FLAG='--yes', CACHED='1')
@@ -118,8 +124,18 @@ main --agents codex $FLAG
         self.assertIn('brew install colima docker-buildx', r.stdout)
         self.assertNotIn('install-homebrew', r.stdout)
 
+    def test_new_colima_memory_allows_linux_overhead_for_8_gib_tasks(self):
+        for gib, expected in [(8, 4), (16, 9), (18, 9), (24, 12), (32, 16), (64, 16)]:
+            r = self.setup_mac(RAM_BYTES=str(gib * 2**30))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(f'colima start --runtime docker --memory {expected}', r.stdout.splitlines())
+        for unknown in ['', 'unknown', '0']:
+            r = self.setup_mac(RAM_BYTES=unknown)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn('colima start --runtime docker', r.stdout.splitlines())
+
     def test_existing_colima_starts_without_installing(self):
-        r = self.setup_mac(TOOLS='docker colima plugin', CONTEXT='colima')
+        r = self.setup_mac(TOOLS='docker colima plugin', CONTEXT='colima', PROFILE='1')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.splitlines(), ['colima start --runtime docker', 'building'])
         self.assertNotIn('Install ', r.stderr)
@@ -204,6 +220,59 @@ build_image
             self.assertIn('Sandbox ready', output)
 
 
+class CodexLoginTests(unittest.TestCase):
+    def login(self, answer, saved=False):
+        source = (STATIC / 'go').read_text().rsplit('main "$@"', 1)[0].replace('</dev/tty', '<"$HOME/answer"')
+        script = source + r"""
+DOCKER=mock IMAGE=worker AUTO_INSTALL=1
+mock() {
+  printf '%s\n' "$*" >>"$HOME/calls"
+  case "$*" in
+    *"login status"*) [ -f "$HOME/saved" ] || case "$*" in *readonly*) return 0 ;; *) return 1 ;; esac ;;
+    *"login --device-auth"*) touch "$HOME/saved" ;;
+  esac
+}
+sign_in codex
+in_sandbox codex true
+in_sandbox agy true
+"""
+        with tempfile.TemporaryDirectory() as work:
+            home = Path(work)
+            auth = home / 'local codex'
+            auth.mkdir()
+            (auth / 'auth.json').write_text('{}')
+            (home / 'answer').write_text(answer)
+            if saved:
+                (home / 'saved').touch()
+            r = subprocess.run(['sh', '-s'], input=script, text=True, capture_output=True, timeout=5,
+                               env=dict(HOME=work, CODEX_HOME=str(auth), OPENAI_API_KEY='dummy',
+                                        CODEX_API_KEY='dummy', PATH='/usr/bin:/bin', CODEX_BIND='untrusted'))
+            calls = (home / 'calls').read_text().splitlines()
+            self.assertNotIn('auth.json', calls[0])
+            self.assertNotIn('API_KEY', str(calls))
+            return r, calls
+
+    def test_enter_uses_device_login_even_with_auto_install(self):
+        r, calls = self.login('\n')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('codex login --device-auth', str(calls))
+        self.assertNotIn('auth.json', str(calls))
+
+    def test_explicit_local_consent_only_allows_readonly_codex_mount(self):
+        r, calls = self.login('2\n')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('target=/home/lc/.codex/auth.json,readonly', calls[-2])
+        self.assertNotIn('auth.json', calls[-1])
+        self.assertNotIn('device-auth', str(calls))
+
+    def test_saved_or_cancelled_never_uses_local_file(self):
+        for answer in ['3\n', '']:
+            r, calls = self.login(answer, saved=True)
+            self.assertEqual(r.returncode == 0, bool(answer))
+            self.assertNotIn('auth.json', str(calls))
+            self.assertNotIn('device-auth', str(calls))
+
+
 class LauncherTests(unittest.TestCase):
     def test_terminal_checklist_selects_multiple_clis(self):
         self.check_terminal_choices([])
@@ -222,8 +291,8 @@ class LauncherTests(unittest.TestCase):
             pid, master = pty.fork()
             if pid == 0:
                 os.environ.clear()
-                os.environ.update(HOME=work, PATH='/usr/bin:/bin', NO_COLOR='1', MENU='mission|cryo||Cryo')
-                os.execvp('sh', ['sh', str(script), *args])
+                os.environ.update(HOME=work, PATH='/usr/bin:/bin', NO_COLOR='1', MENU='mission|aging|Aging\nmission|cryo|Cryo')
+                os.execvp('sh', ['sh', '-c', 'cat "$0" | sh -s -- "$@"', str(script), *args])
             output = b''
             try:
                 while b'Enter' not in output:
@@ -232,8 +301,10 @@ class LauncherTests(unittest.TestCase):
                     self.assertTrue(chunk, output)
                     output += chunk
                 os.write(master, b'1\n' if single else b'123\n')
-                for prompt, answer in [(b'Agents for Codex [1]' if single else b'Agents per tool [1]', b'\n' if single else b'2\n'), (b'Five-hour reserve', b'35\n'),
-                                       (b'Weekly reserve', b'\n'), (b'Choose [1]', b'2\n')]:
+                prompts = ([(b'Agents for Codex [1]', b'\n')] if single else
+                           [(b'Agents per tool [1]', b'2\n'), (b'Five-hour reserve', b'35\n')])
+                prompts.insert(1, (b'Quota use [1]', b'\n' if single else b'2\n'))
+                for prompt, answer in prompts + [(b'Weekly reserve', b'\n'), (b'Choose [1]', b'3\n')]:
                     while prompt not in output:
                         self.assertTrue(select.select([master], [], [], 5)[0], output)
                         chunk = os.read(master, 8192)
@@ -250,15 +321,17 @@ class LauncherTests(unittest.TestCase):
                     output += chunk
                 _, status = os.waitpid(pid, 0)
                 self.assertEqual(os.waitstatus_to_exitcode(status), 0, output)
+                self.assertNotIn(b'stty:', output)
                 self.assertIn(b'Recommended', output)
                 self.assertIn(b'quota faster', output)
                 if single:
                     self.assertIn(b'Agents for Codex', output)
+                    self.assertNotIn(b'Five-hour reserve', output)
                 else:
                     self.assertIn(b'One per tool, 3 agents in total', output)
                     self.assertIn(b'Two per tool, 6 agents in total', output)
                 for cli in (['codex'] if single else ['codex', 'agy', 'opencode']):
-                    self.assertIn(('RUN:' + cli + ' 35 20').encode(), output)
+                    self.assertIn(('RUN:' + cli + (' 20 20' if single else ' 35 20')).encode(), output)
                 self.assertEqual(output.count(b'COUNT:1' if single else b'COUNT:2'), 1 if single else 3)
                 self.assertEqual(output.count(b'CHOICE:mission:cryo'), 1 if single else 3)
                 self.assertNotIn(b'RUN:claude', output)
@@ -317,28 +390,69 @@ class LauncherTests(unittest.TestCase):
         self.assertIn('requires', result.stderr)
 
     def test_unattended_run_never_asks_and_keeps_saved_choice(self):
-        result = self.launch(['--agents', 'codex'], MENU='mission|cryo||Cryo\\n')
+        result = self.launch(['--agents', 'codex'], MENU='mission|cryo|Cryo\\n')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn('What should your agents work on', result.stderr)
         self.assertIn('CHOICE:auto  {"gpus": []}', result.stderr)
         result = self.launch(['--agents', 'codex'], LC_CHOICE='mission:cryo')
         self.assertIn('CHOICE:mission:cryo ', result.stderr)
 
-    def test_terminal_chooser_offers_priorities_first_then_missions_and_continuations(self):
-        menu = 'mission|cryo||Cryoprotectants - does simulation help (needs ram_gb 16)\\nmission|cryo|7|   Continue from the workbook audit\\n'
+    def test_mission_timer_overrides_saved_choice_only_on_timeout(self):
+        source = (STATIC / 'go').read_text().rsplit('main "$@"', 1)[0]
+        self.assertIn('remaining=60', source)
+        source = source.replace('remaining=60', 'remaining=2') + r"""
+fetch_missions() { echo 'mission|cryo|Cryo'; echo 'mission|aging|Aging'; }
+LC_CHOICE=mission:cryo LC_RESUME=99
+ask_mission
+echo "RESULT:$LC_CHOICE:$LC_RESUME"
+"""
+        for keys, expected in [(b'', b'auto:'), (b'\n', b'mission:cryo:'),
+                               (b'22\n2\x7f3\n', b'mission:aging:')]:
+            master, slave = pty.openpty()
+            original = termios.tcgetattr(slave)
+            try:
+                with subprocess.Popen(['sh', '-c', source.replace('</dev/tty', '<&0')],
+                                      stdin=slave, stderr=slave, stdout=subprocess.PIPE,
+                                      env={'PATH': '/usr/bin:/bin', 'TERM': 'xterm', 'NO_COLOR': '1'}) as proc:
+                    output = b''
+                    while b'Choose [2]' not in output:
+                        self.assertTrue(select.select([master], [], [], 5)[0], output)
+                        output += os.read(master, 8192)
+                    if keys:
+                        os.write(master, keys)
+                    result, _ = proc.communicate(timeout=6)
+                    self.assertEqual(proc.returncode, 0)
+                    restored = termios.tcgetattr(slave)
+                    # macOS sets PENDIN when switching back to canonical mode.
+                    for attrs in (original, restored):
+                        attrs[3] &= ~getattr(termios, 'PENDIN', 0)
+                    self.assertEqual(restored, original)
+                    self.assertEqual(result.strip(), b'RESULT:' + expected)
+                    if not keys:
+                        output += os.read(master, 8192)
+                        self.assertIn(b'Option 1 in  1s', output)
+                        self.assertIn(b'Choosing option 1', output)
+            finally:
+                os.close(master)
+                os.close(slave)
+
+    def test_terminal_chooser_offers_priorities_then_only_missions(self):
+        menu = 'blocked|Other|Needs a GPU\\nmission|cryo|Cryoprotectants\\nmission|aging|Aging\\n'
         source = (STATIC / 'go').read_text().rsplit('main "$@"', 1)[0].replace('</dev/tty', '<"$HOME/answer"')
-        stubs = STUBS.replace('main "$@"', 'DIR=$HOME/.longevidence KEY=k BASE=b MODEL= EFFORT= LC_WORKERS=1 LC_RESERVE_5H=20 LC_RESERVE_WEEKLY=20 DOCKER=fake_docker STARTED=\nINTERACTIVE=1\nchoose_mission\nstart_worker codex\ncat "$HOME/.longevidence/choice" >&2\n')
-        for answer, expected in [('3', 'CHOICE:mission:cryo 7'), ('', 'CHOICE:auto '), ('2', 'CHOICE:mission:cryo ')]:
+        stubs = STUBS.replace('main "$@"', 'DIR=$HOME/.longevidence POLICY_DIR=$HOME/.longevidence/quota KEY=k BASE=b MODEL= EFFORT= LC_WORKERS=1 LC_RESERVE_5H=20 LC_RESERVE_WEEKLY=20 DOCKER=fake_docker STARTED=\nINTERACTIVE=1\nchoose_mission\nstart_worker codex\ncat "$HOME/.longevidence/choice" >&2\n')
+        for answer, expected in [('3', 'CHOICE:mission:aging '), ('', 'CHOICE:auto '), ('2', 'CHOICE:mission:cryo ')]:
             with tempfile.TemporaryDirectory() as home:
                 (Path(home) / 'answer').write_text(answer + '\n')
                 r = subprocess.run(['sh', '-s'], input=source + stubs, text=True, cwd=home, capture_output=True,
                                    env={'HOME': home, 'PATH': '/usr/bin:/bin', 'MENU': menu, 'IMAGE': 'x', 'GPU': ''})
             self.assertEqual(r.returncode, 0, r.stderr)
             lines = r.stderr.splitlines()
-            self.assertIn('  1  Follow Longevidence priorities (the most useful work for this machine)', lines)
-            self.assertLess(lines.index('  1  Follow Longevidence priorities (the most useful work for this machine)'),
-                            lines.index('  2  Cryoprotectants - does simulation help (needs ram_gb 16)'))
-            self.assertIn('  3     Continue from the workbook audit', lines)
+            self.assertIn('  1  Let AI pick research priority  Recommended', lines)
+            self.assertLess(lines.index('  1  Let AI pick research priority  Recommended'),
+                            lines.index('  2  Cryoprotectants'))
+            self.assertIn('  3  Aging', lines)
+            self.assertNotIn('Resume saved work', r.stderr)
+            self.assertIn('  –  Other  (unavailable)', lines)
             self.assertIn(expected, r.stderr)
             self.assertEqual(lines[-1], expected.split()[0].removeprefix('CHOICE:'))
 
@@ -348,10 +462,12 @@ class LauncherTests(unittest.TestCase):
         data = {'choices': [{'kind': 'auto', 'label': 'Follow Longevidence priorities'},
                             {'kind': 'mission', 'id': 4, 'slug': 'cryo', 'title': 'Cryo', 'purpose': 'Test the premise',
                              'needs': {'ram_gb': 16}, 'resumable': [{'offer_id': 9, 'title': 'baseline rerun'}], 'compatible': True},
-                            {'kind': 'mission', 'id': 5, 'title': 'GPU only', 'compatible': False}]}
-        r = subprocess.run([sys.executable, '-c', menu_py], input=json.dumps(data), text=True, capture_output=True, check=True)
-        self.assertEqual(r.stdout.splitlines(), ['mission|cryo||Cryo - Test the premise (needs ram_gb 16)',
-                                                 'mission|cryo|9|   Continue from baseline rerun'])
+                            {'kind': 'mission', 'id': 5, 'title': 'Cryo simulation', 'compatible': False,
+                             'impediments': ['Needs 2 GB ram, 1 CPU cores; 4 GB ram, 2 CPU cores']}]}
+        r = subprocess.run([sys.executable, '-c', menu_py], input=json.dumps(data), text=True, capture_output=True, check=True,
+                           env={'LC_MENU_HW': '{"ram_gb":1.9}'})
+        self.assertEqual(r.stdout.splitlines(), ['mission|cryo|Cryo',
+                                                 'blocked|Cryo simulation|Docker has 1.9 GB RAM. The lightest task needs 2 GB.'])
 
     def test_mission_lookup_reports_worker_hardware(self):
         source = (STATIC / 'go').read_text().rsplit('main "$@"', 1)[0]
@@ -373,7 +489,7 @@ curl() {
 fetch_missions
 """
         output = subprocess.run(['sh', '-c', script], text=True, capture_output=True, check=True)
-        self.assertEqual(output.stdout.strip(), 'mission|cryo||Cryo')
+        self.assertEqual(output.stdout.strip(), 'mission|cryo|Cryo')
 
     def test_container_runs_the_release_worker_by_digest(self):
         docker = (STATIC / 'worker.Dockerfile').read_text()

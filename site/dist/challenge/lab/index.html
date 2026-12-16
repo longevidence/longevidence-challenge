@@ -3,16 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pocket Lab · Longevidence Challenge</title>
-  <link rel="icon" href="flask.svg">
+  <title>Longevidence Lab</title>
+  <meta name="theme-color" content="#f9f9f5">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="lab-180.png">
+  <link rel="icon" href="lab-192.png">
   <link rel="stylesheet" href="lab.css">
   <script defer src="models.js"></script>
   <script defer src="sketch.js"></script>
-  <script defer src="sprites.js"></script>
-  <script defer src="room.js"></script>
   <script defer src="rooms.js"></script>
   <script defer src="lab.js"></script>
-  <script defer src="sandbox.js"></script>
+  <link rel="stylesheet" href="quota.css">
+  <script defer src="quota.js"></script>
 </head>
 <body>
   <div id="connection" role="status" hidden></div>
@@ -30,7 +32,7 @@
       <path d="M6 34L12 24Q17 22 24 24L30 34Q18 36 6 34" stroke="none" fill="#62ce9e"/>
       <path d="M11 8L24 7M14 9L14 17Q9 23 3 35Q2 39 18 38Q35 38 33 35L22 17L21 8M11 23Q15 21 24 23"/>
       <circle cx="23" cy="3" r="1.5"/><circle cx="14" cy="30" r="1.7" fill="white" stroke="none"/><circle cx="19" cy="27" r="1" fill="white" stroke="none"/>
-    </svg>Pocket Lab</h1>
+    </svg>Longevidence Lab</h1>
     <span id="mode">Demo replay</span>
     <button class="raised" id="menuButton" aria-haspopup="dialog"><i data-icon="log"></i>Menu</button>
     <a class="raised join" href="https://longevidence.org/challenge/#join" target="_blank" rel="noopener">Join<span class="wide"> the challenge</span><i data-icon="arrow"></i></a>
@@ -94,11 +96,6 @@
     <div id="detail"></div>
   </dialog>
   <template id="menu">
-    <h3>Theme</h3>
-    <div class="themeOptions">
-      <button data-theme="sketch">Stick robots</button>
-      <button data-theme="pixel">Pixel art</button>
-    </div>
     <div class="menuGroup">
       <button id="previewButton"><i data-icon="test"></i>Model previews</button>
       <button id="boardButton"><i data-icon="board"></i>Research board</button>
@@ -127,7 +124,7 @@
     <p>Run the local viewer from the <code>lab</code> folder, then open the address it prints.</p>
     <pre>python3 lab.py serve</pre>
     <p>Give your CLI agent these instructions from the same folder.</p>
-    <pre id="prompt">Use python3 lab.py to show your research in Pocket Lab. Start with python3 lab.py goal "your question". Report milestones as miso (lead), pip or moss. Use brief, public summaries. Examples:
+    <pre id="prompt">Use python3 lab.py to show your research in Longevidence Lab. Start with python3 lab.py goal "your question". Report milestones as miso (Researcher), pip (Assistant 1) or moss (Assistant 2). Use brief, public summaries. Examples:
 
 python3 lab.py miso assign "Check the data" --to pip
 python3 lab.py pip search "Reading the source" --why "We need the original figures."

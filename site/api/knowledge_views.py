@@ -13,6 +13,11 @@ def link(**kwargs):
     return PAGE+'?'+esc(urlencode(kwargs))
 
 
+def roadmap_link(goal=''):
+    """The roadmap is the research map at /challenge/map; a goal highlights its questions there."""
+    return '/challenge/map'+('?'+esc(urlencode({'goal':goal})) if goal else '')+'#landscape'
+
+
 def badge(row):
     outcome = row.get('outcome')
     text = row.get('stage') if row['kind']=='question' else None
@@ -96,7 +101,7 @@ def nav(active='', params=None):
     params=params or {}
     goal={'goal':params['goal']} if params.get('goal') else {}
     shared={k:v for k,v in params.items() if k!='kind' and v}
-    urls = [('home','Commons',PAGE),('roadmap','Roadmap',link(view='roadmap',**goal)),
+    urls = [('home','Commons',PAGE),('roadmap','Roadmap',roadmap_link(goal.get('goal',''))),
             ('questions','Questions',link(view='list',kind='question',**shared)),
             ('list','Library',link(view='list',**shared)),('map','Map',link(**dict(params,view='map')))]
     tabs='<nav class="kb-nav" aria-label="Commons views">'+''.join(
@@ -117,60 +122,10 @@ def search_form(args, home=False):
           <button>Search</button>{'' if home else goal_filter(args.get("goal"))}{option}</form>'''
 
 
-def milestones(active=''):
-    return '<nav class="kb-milestones" aria-label="Research goals">'+''.join(
-        f'''<a href="{link(view='roadmap',goal=key)}" aria-current="{str(key==active).lower()}">
-        <span>0{i}</span>{info['name']}</a>''' for i,(key,info) in enumerate(GOALS.items(),1))+'</nav>'
-
-
 def questions(c):
     return c.execute(f"""SELECT {api.FIELDS},r.metadata->'guide' AS guide,
         r.metadata->'goals'->>0 AS goal,r.metadata->>'decides' AS decides,r.summary AS background
         FROM kb_record r WHERE r.kind='question' ORDER BY r.title""").fetchall()
-
-
-def roadmap(rows,goal):
-    navigation=nav("roadmap",dict(goal=goal))
-    goal=goal or 'measure'
-    info=GOALS[goal]
-    selected=[q for q in rows if q['goal']==goal]
-    featured=next((q for q in selected if q['id']==f"N-{info['example']:06}" and q['guide']),None)
-    example=''
-    if featured:
-        guide=featured['guide']
-        example=f'''<div class="kb-case"><span class="kb-kicker">From the Commons</span>
-            <h3><a href="{link(id=featured['id'])}">{esc(guide['topic'])} →</a></h3>
-            <p>{esc(guide['result'])}</p><h4>Next step</h4><p>{esc(guide['next_step'])}</p></div>'''
-    others=[q for q in selected if q!=featured]
-    others.sort(key=lambda q:not q['guide'])
-    links=''.join(f'<a href="{link(id=q["id"])}">{esc(q["title"])} <span>→</span></a>' for q in others[:3])
-    return f'''<section class="kb kb-road">{navigation}
-      <div class="kb-intro"><h1>Research roadmap</h1>
-      <p>We collect evidence to find ways to prevent and cure disease and ultimately stop and reverse aging.</p></div>
-      {milestones(goal)}
-      <section class="kb-goal" data-goal="{goal}">
-        <div><h2>{info['aim']}</h2><p>{info['why']}</p><h3>What we need to know</h3><p>{info['decision']}</p>
-        <div class="kb-goal-links"><a href="{link(view='list',kind='question',goal=goal)}">{len(selected)} questions →</a>
-        <a href="{link(view='list',goal=goal)}">Browse linked research →</a>
-        <a href="{link(view='map',goal=goal)}">Explore on map →</a></div></div>{example}
-      </section>
-      <section class="kb-section"><h2>Questions behind this goal</h2><div class="kb-open">{links}</div></section>
-      {evidence_chain(rows)}</section>'''
-
-
-def evidence_chain(rows):
-    # A concrete example of recorded dependencies, from public data to a drug prediction.
-    steps=[(317,'Find the data','Which aging tissues have researchers sampled?'),
-           (327,'Identify the cells','Which markers tell us a cell has stopped dividing and become senescent?'),
-           (328,'Check human trials','What happened when researchers tried clearing these cells?'),
-           (1391,'Test a prediction','Can we tell which cells will respond to a particular drug?')]
-    present={r['id'] for r in rows}
-    if not all(f'N-{i:06}' in present for i,_,_ in steps):
-        return ''
-    path=''.join(f'<a href="{link(id=f"N-{i:06}")}"><strong>{title}</strong>{body}</a>' for i,title,body in steps)
-    return f'''<section class="kb-section"><h2>How one question leads to another</h2>
-      <p>Follow the links from an inventory of tissue samples to a test of a drug response.</p>
-      <div class="kb-chain">{path}</div></section>'''
 
 
 def goal_filter(goal):
@@ -183,7 +138,7 @@ def mission(r):
     goals=[key for key in r['metadata'].get('goals',[]) if key in GOALS]
     if not goals:
         return ''
-    links=''.join(f'<a href="{link(view="roadmap",goal=key)}">{GOALS[key]["name"]} →</a>' for key in goals)
+    links=''.join(f'<a href="{roadmap_link(key)}">{GOALS[key]["name"]} →</a>' for key in goals)
     return f'<div class="kb-mission">On the roadmap {links}</div>'
 
 
@@ -208,7 +163,7 @@ def home(c,st,args):
         guide=row['guide']
         key=row['id']
         area=row['goal']
-        route=f'<a href="{link(view="roadmap",goal=area)}">{GOALS[area]["name"]} →</a>' if area in GOALS else ''
+        route=f'<a href="{roadmap_link(area)}">{GOALS[area]["name"]} →</a>' if area in GOALS else ''
         if guide:
             steps=''.join(f'<a href="{link(id=k)}">{esc(label)} ↗</a>' for label,k in guide['steps'])
             body=f'''<h3>What we know</h3><p>{esc(guide['result'])}</p>
@@ -220,7 +175,7 @@ def home(c,st,args):
                 body+=f'<h3>Research goal</h3><p>{esc(row["decides"])}</p>'
         if area in GOALS:
             body+=f'''<div class="kb-purpose"><h3>Why it matters</h3><p>{GOALS[area]["why"]}</p>
-                <a href="{link(view="roadmap",goal=area)}">See the research goal →</a></div>'''
+                <a href="{roadmap_link(area)}">See the research goal →</a></div>'''
         return f'''<div class="kb-inspect-top">{badge(row)} {route}</div>
             <h2>{esc(row["title"])}</h2><div class="kb-trail">
             <a href="{link(id=key)}">Open question →</a><a href="{link(focus=key)}">Locate on map</a></div>{body}'''
@@ -238,7 +193,7 @@ def home(c,st,args):
       <div class="kb-desk">
         <aside class="kb-rail">
           <h2>Research goals</h2>{goals}
-          <a class="kb-route" href="{link(view='roadmap')}">View roadmap →</a>
+          <a class="kb-route" href="{roadmap_link()}">View roadmap →</a>
           <h2>Library</h2>{browse}
           <h2>Tools</h2>{tools}
         </aside>
@@ -264,7 +219,7 @@ def directory(c,st,args):
     active=any(k in params for k in ('linked','layers','species','rel'))
     reset=f'<a href="{link(view="list",q=q,kind=kind)}">Clear map filters</a>' if active else ''
     goal=params.get('goal')
-    context=f'<a class="kb-goal-context" href="{link(view="roadmap",goal=goal)}">{GOALS[goal]["aim"]}&nbsp;→</a>' if goal else ''
+    context=f'<a class="kb-goal-context" href="{roadmap_link(goal)}">{GOALS[goal]["aim"]}&nbsp;→</a>' if goal else ''
     categories=''
     if not (active or q or kind):
         counts=st['counts']
@@ -391,8 +346,6 @@ def browser(c,args,base):
     goal=args.get('goal','')
     if goal and goal not in GOALS:
         raise ValueError('Unknown research goal')
-    if args.get('view')=='roadmap':
-        return roadmap(questions(c),goal)
     st = api.stats(c)
     q=args.get('q','')
     if args.get('view')!='map' and not args.get('focus'):
@@ -417,7 +370,7 @@ def browser(c,args,base):
         <div class="totals" aria-live="polite"><b id="total">{st['total']:,}</b> records · <b id="edges">{st['links']:,}</b> connections</div>
         {goal_filter(goal)}
         <p id="goal-purpose">Choose a goal to see the questions, studies and data behind it.</p>
-        <a class="kb-map-road" href="{link(view='roadmap',goal=goal)}">Research roadmap →</a>
+        <a class="kb-map-road" href="{roadmap_link(goal)}">Research roadmap →</a>
         <p id="kind-note"></p><fieldset><legend>Connections</legend><div class="switches" id="relations">
         <button data-filter="all" aria-pressed="true">All</button><button data-filter="paper">Publications</button>
         <button data-filter="evidence">Evidence</button><button data-filter="catalog">Catalogue</button></div></fieldset>

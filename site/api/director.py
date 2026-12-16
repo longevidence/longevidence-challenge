@@ -3,6 +3,7 @@
   GET  /challenge/admin/api/portfolio            portfolio_views.snapshot for the caller's areas, plus who is asking
   GET  /challenge/admin/api/events?after=&type=  audit events after a cursor (scoped for stewards)
   GET  /challenge/admin/api/missions/{id|slug}   mission, milestones, links, revisions and history
+  GET  /challenge/admin/api/findings?mission=&show=&limit=  results newest first with one-line summaries and 7-day counts
   POST /challenge/admin/api/preview              {"base_revisions": {"<mission>": n}, "reason": "...", "operations": [...]}
   POST /challenge/admin/api/apply                same, plus "idempotency_key"
   POST /challenge/admin/api/logout               revoke the credential that sent the request
@@ -639,6 +640,27 @@ def _guarded(fn):
 
 
 @_guarded
+def _findings(h, srv, who, match, query):
+    q = lambda k, d=None: (query.get(k) or [d])[0]
+    show = q('show', 'all')
+    if show not in portfolio_views.FINDING_FILTERS:
+        raise wt.Invalid('show must be one of ' + ', '.join(portfolio_views.FINDING_FILTERS))
+    limit = q('limit', '40')
+    if not re.fullmatch(r'\d{1,3}', limit or ''):
+        raise wt.Invalid('limit must be a number up to 999')
+    with srv.db() as c:
+        mission_id = None
+        if q('mission'):
+            m = _mission(c, q('mission'))
+            _need_scope(who, missions.problem_of(c, m), m['slug'])
+            mission_id = m['id']
+        out = portfolio_views.findings(c, who['scopes'], mission_id=mission_id, show=show, limit=int(limit))
+    for f in out['items']:
+        f['url'] = f'{srv.BASE}/challenge/w/{f["id"]}'
+    h.send(200, out)
+
+
+@_guarded
 def _portfolio(h, srv, who, match, query):
     with srv.db() as c:
         snap = portfolio_views.snapshot(c, who['scopes'])
@@ -720,6 +742,7 @@ def _activity(c, admin, match, q):
 ROUTES = director_auth.ROUTES + [
     ('GET', r'/challenge/admin/api/portfolio', _portfolio),
     ('GET', r'/challenge/admin/api/events', _events),
+    ('GET', r'/challenge/admin/api/findings', _findings),
     ('GET', r'/challenge/admin/api/missions/([A-Za-z0-9-]{1,60})', _mission_get),
     ('POST', r'/challenge/admin/api/preview', _post('preview')),
     ('POST', r'/challenge/admin/api/apply', _post('apply')),

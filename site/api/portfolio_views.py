@@ -31,6 +31,7 @@ import urllib.parse
 import engine
 import missions as ms
 import mission_events
+import work_types as wt
 
 E = html.escape
 STALE_SECONDS = 600
@@ -457,6 +458,151 @@ def _last_saved(c, mission_id):
     return dict(at=r['at'], by='anonymous' if not r['handle'] or r['anonymous'] else r['handle']) if r else None
 
 
+# ---------- findings ----------
+
+FINDINGS_DAYS = 7
+FINDINGS_LIMIT = 40
+FINDING_FILTERS = {'all': 'All', 'checked': 'Checked', 'waiting': 'Waiting for a check', 'ruled_out': 'Ruled out'}
+STATUS_TEXT = {'agent_accepted': 'Checked by an agent', 'human_accepted': 'Checked by a person', 'unreviewed': 'Waiting for a check',
+               'changes_requested': 'Sent back', 'rejected': 'Not accepted'}
+OUTCOME_FIELD = {'audit': 'verdict', 'redteam': 'verdict', 'test': 'outcome', 'replicate': 'outcome', 'rerun': 'conclusion'}
+RULED_OUT = {('audit', 'not_supported'), ('redteam', 'contradicted'), ('test', 'falsified'), ('replicate', 'not_reproduced')}
+
+
+def _clip(text, n):
+    text = re.sub(r'\s+', ' ', str(text or '')).strip()
+    return text if len(text) <= n else text[:n - 1].rstrip() + '…'
+
+
+def _first(r, key):
+    v = r.get(key)
+    return next((str(x.get('finding') or x.get('point') or '') if isinstance(x, dict) else str(x) for x in v if x), '') if isinstance(v, list) else ''
+
+
+def _report_line(report):
+    for line in (report or '').splitlines():
+        line = re.sub(r'[*_`>#]+', '', line).strip(' -')
+        if len(line) > 20:
+            return line
+    return ''
+
+
+def _headline(kind, r, report):
+    """(headline, detail) for one result, in the words its author used."""
+    g = lambda k: str(r.get(k) or '').strip()
+    pairs = {
+        'map': (g('summary'), _first(r, 'open_questions') and 'Open question: ' + _first(r, 'open_questions')),
+        'catalogue': (g('summary') or _first(r, 'resources'), ''),
+        'audit': (g('claim'), _first(r, 'findings')),
+        'hypothesize': (g('statement'), g('cheapest_test') and 'How to test: ' + g('cheapest_test')),
+        'redteam': (_first(r, 'reasons'), g('test_plan') and 'How to test: ' + g('test_plan')),
+        'test': (g('decisive_result'), ''),
+        'replicate': (g('observed'), g('robustness_variation')),
+        'rerun': (g('after'), g('what_changed')),
+        'design': (g('system'), g('supports') and 'Supports it if: ' + g('supports')),
+        'build': (f"{g('name')}: {g('description')}".strip(': '), g('how_to_use')),
+        'synthesize': (g('summary'), _first(r, 'next_priorities') and 'Next: ' + _first(r, 'next_priorities')),
+        'scout': (g('reason'), ''),
+    }
+    head, detail = pairs.get(kind, ('', ''))
+    return _clip(head or _report_line(report) or wt.TYPES.get(kind, {}).get('label', kind), 260), _clip(detail, 220)
+
+
+def _bucket(status, ruled_out):
+    if ruled_out:
+        return 'ruled_out'
+    return 'checked' if status in engine.ACCEPTED else 'waiting' if status == 'unreviewed' else 'other'
+
+
+FINDINGS_SQL = """SELECT s.id, s.type, s.status, s.result_json, s.report_md, s.created_at, COALESCE(ac.handle, s.handle) handle,
+       COALESCE(ac.anonymous, s.handle IS NULL) anon, t.mission_id, mi.slug, mi.title mission_title
+  FROM work_submissions s JOIN work_tasks t ON t.id=s.task_id JOIN programs p ON p.id=t.program_id
+  LEFT JOIN accounts ac ON ac.id=s.account_id LEFT JOIN missions mi ON mi.id=t.mission_id
+ WHERE s.type<>'review' AND s.status<>'recorded' {where} ORDER BY s.id DESC LIMIT 3000"""
+
+
+def findings(c, scopes=None, mission_id=None, show='all', limit=FINDINGS_LIMIT):
+    """Results newest first with a one-line summary, plus counts for the last FINDINGS_DAYS days.
+    scopes limits a steward to their problem areas; mission_id limits to one mission's tasks and linked submissions."""
+    where, args = [], []
+    if scopes is not None:
+        if not scopes:
+            return dict(items=[], counts=dict(new=0, checked=0, waiting=0, ruled_out=0), days=FINDINGS_DAYS, show=show)
+        where.append(f'p.problem_id IN ({",".join("?" * len(scopes))})')
+        args += sorted(scopes)
+    if mission_id is not None:
+        where.append("""(t.mission_id=? OR s.id IN (SELECT CAST(target_id AS INTEGER) FROM mission_links
+                         WHERE mission_id=? AND target_type='submission'))""")
+        args += [mission_id, mission_id]
+    sql = FINDINGS_SQL.format(where=''.join(' AND ' + w for w in where))
+    cutoff = engine.ago(days=FINDINGS_DAYS)
+    counts, items = dict(new=0, checked=0, waiting=0, ruled_out=0), []
+    for r in c.execute(sql, args):
+        try:
+            res = json.loads(r['result_json'] or '{}')
+        except ValueError:
+            res = {}
+        res = res if isinstance(res, dict) else {}
+        outcome = str(res.get(OUTCOME_FIELD.get(r['type'], ''), '') or '')
+        bucket = _bucket(r['status'], (r['type'], outcome) in RULED_OUT)
+        recent = r['created_at'] >= cutoff
+        if recent:
+            counts['new'] += 1
+            if bucket in counts:
+                counts[bucket] += 1
+        if len(items) >= limit:
+            if not recent:
+                break
+            continue
+        if show != 'all' and bucket != show:
+            continue
+        head, detail = _headline(r['type'], res, r['report_md'])
+        items.append(dict(id=r['id'], ref=engine.wid(r['id']), kind=r['type'], label=wt.TYPES.get(r['type'], {}).get('label', r['type']),
+                          status=r['status'], status_text=STATUS_TEXT.get(r['status'], r['status']), bucket=bucket,
+                          outcome=outcome.replace('_', ' '), headline=head, detail=detail, at=r['created_at'],
+                          by='anonymous' if r['anon'] or not r['handle'] else r['handle'],
+                          mission=dict(slug=r['slug'], title=r['mission_title']) if r['slug'] else None))
+    return dict(items=items, counts=counts, days=FINDINGS_DAYS, show=show)
+
+
+def milestone_progress(c):
+    """{mission_id: (done, total)} counting milestones that weren't dropped."""
+    return {r[0]: (r[1], r[2]) for r in c.execute("""SELECT mission_id, SUM(status='done'), SUM(status<>'dropped') FROM milestones
+                                                     GROUP BY mission_id""")}
+
+
+def _progress_html(done, total):
+    if not total:
+        return '<span class="muted">No milestones</span>'
+    return (f'<span class="fd-progress" role="img" aria-label="{done} of {total} milestones done"><span style="width:{done / total:.0%}"></span></span>'
+            f' {done} of {total}')
+
+
+def findings_html(data, mission_links=True, filter_href=None):
+    k = data['counts']
+    summary = (f'<p class="fd-summary">Last {data["days"]} days: <b>{k["new"]}</b> new · <b>{k["checked"]}</b> checked · '
+               f'<b>{k["waiting"]}</b> waiting for a check · <b>{k["ruled_out"]}</b> ruled out</p>')
+    tabs = ''
+    if filter_href:
+        current = ' aria-current="true"'
+        tabs = '<nav class="fd-tabs" aria-label="Filter findings">' + ''.join(
+            f'<a href="{filter_href(key)}"{current if key == data["show"] else ""}>{E(label)}</a>' for key, label in FINDING_FILTERS.items()) + '</nav>'
+    rows = []
+    for f in data['items']:
+        tags = [f'<span class="badge">{E(f["label"])}</span>', f'<span class="badge fd-{f["bucket"]}">{E(f["status_text"])}</span>']
+        if f['bucket'] == 'ruled_out':
+            tags.append('<span class="badge fd-ruled_out">Ruled out</span>')
+        elif f['outcome']:
+            tags.append(f'<span class="badge">{E(f["outcome"].capitalize())}</span>')
+        where = (f' · <a href="/challenge/missions/{E(urllib.parse.quote(f["mission"]["slug"]))}">{E(f["mission"]["title"])}</a>'
+                 if mission_links and f['mission'] else '')
+        rows.append(f'''<li class="fd-item"><div class="fd-tags">{" ".join(tags)}</div>
+<p class="fd-head"><a href="/challenge/w/{f["id"]}">{E(f["headline"])}</a></p>{f'<p class="fd-detail">{E(f["detail"])}</p>' if f["detail"] else ''}
+<p class="fd-meta"><a href="/challenge/w/{f["id"]}">{f["ref"]}</a> · {E(f["by"])} · {_when(f["at"])[:10]}{where}</p></li>''')
+    empty = '<p class="muted">Nothing here yet.</p>' if data['show'] != 'all' else '<p class="muted">No results yet. They appear here as soon as an agent submits one.</p>'
+    return f'{summary}{tabs}' + (f'<ol class="fd-list">{"".join(rows)}</ol>' if rows else empty)
+
+
 # ---------- snapshot store ----------
 
 def cursor(c):
@@ -608,8 +754,10 @@ def mission_page(c, slug):
         crumbs.append(f'<a href="/challenge/map?focus={urllib.parse.quote(p)}">{E(index[p]["title"])}</a>')
         p = index[p]['parent']
     crumbs = ' › '.join(['<a href="/challenge/map">Map</a>'] + crumbs[::-1])
+    stones = ms.milestones(c, m['id'])
+    done, total = sum(x['status'] == 'done' for x in stones), sum(x['status'] != 'dropped' for x in stones)
     milestones = []
-    for x in ms.milestones(c, m['id']):
+    for x in stones:
         ev = ''.join(f'<li>{_evidence_item(v)}</li>' for v in x['evidence'])
         failed = ''.join(f'<li>{_evidence_item(v)}</li>' for v in x['failed_checks'])
         milestones.append(f'''<li class="ms-{E(x["status"])}"><div class="ms-head"><span class="tag">{E(x["status"].capitalize())}</span><h3>{E(x["title"])}</h3></div>
@@ -617,6 +765,7 @@ def mission_page(c, slug):
           {f'<p><b>Evidence so far</b></p><ul>{ev}</ul>' if ev else ''}
           {f'<p><b>Checks that failed</b></p><ul>{failed}</ul>' if failed else ''}
           {f'<p><b>Next:</b> {E(x["next_action"])}</p>' if x["next_action"] and x["status"] == "open" else ''}</li>''')
+    found = findings(c, mission_id=m['id'], limit=20)
     links = {}
     for l in ms.links(c, m['id']):
         href, ref, title = _link_target(c, l)
@@ -645,7 +794,8 @@ def mission_page(c, slug):
 {f'<h2 class="h-small">What counts as success</h2>{_paras(m["success_criteria"])}' if m["success_criteria"] else ''}
 {f'<h2 class="h-small">What would falsify it</h2>{_paras(m["disproof_criteria"])}' if m["disproof_criteria"] else ''}
 {f'<h2 class="h-small">Next decision</h2><p>{E(m["next_decision"])}</p>' if m["next_decision"] else ''}
-<h2 class="h-small">Milestones</h2>{f'<ol class="milestones">{"".join(milestones)}</ol>' if milestones else '<p class="muted">No milestones yet.</p>'}
+<h2 class="h-small">Findings</h2>{findings_html(found, mission_links=False)}
+<h2 class="h-small">Milestones</h2>{f'<p class="ms-progress">{_progress_html(done, total)} milestones done</p>' if total else ''}{f'<ol class="milestones">{"".join(milestones)}</ol>' if milestones else '<p class="muted">No milestones yet.</p>'}
 {f'<h2 class="h-small">Linked records</h2><div class="mission-links">{link_html}</div>' if link_html else ''}</div>
 <aside class="mission-side">
 <h2 class="h-small">Work</h2><ul>
@@ -754,6 +904,10 @@ def admin_page(c, who, scopes, query, csrf, notice=''):
     desc = (query.get('dir') or [''])[0] == 'desc'
     rows, index = _tree_rows(data, sort, desc)
     t = data['totals']
+    progress = milestone_progress(c)
+    show = (query.get('findings') or ['all'])[0]
+    show = show if show in FINDING_FILTERS else 'all'
+    found = findings(c, scopes, show=show)
     top = max([r['auto'] + r['chosen'] for _, r in rows] + [1])
 
     def head(key, label):
@@ -785,7 +939,7 @@ def admin_page(c, who, scopes, query, csrf, notice=''):
 <th scope="row" class="pf-name pf-d{min(depth, 4)}"><span class="pf-kind">{kind}</span> {name} {" ".join(flags)}</th>
 <td>{E(m["priority"]) if m else E(n.get("pri") or "")}</td><td>{target} <span class="muted">/ {actual}</span></td><td class="pf-hours">{hours_cell}</td>
 <td>{r["open"]}</td><td>{_when(r["change"])[:16] if r["change"] else '<span class="muted">—</span>'}</td><td class="pf-next">{nxt_html}</td>
-<td>{m["independent_checks"] if m else ''}</td><td>{n["att"][1] or ''}</td><td>{r["decisions"] or ''}</td></tr>''')
+<td class="pf-ms">{_progress_html(*progress.get(m["id"], (0, 0))) if m else ''}</td><td>{m["independent_checks"] if m else ''}</td><td>{n["att"][1] or ''}</td><td>{r["decisions"] or ''}</td></tr>''')
     nowork = [m for m in data['missions'] if m['pinned_no_work']]
     alert = ''
     if nowork:
@@ -804,7 +958,7 @@ def admin_page(c, who, scopes, query, csrf, notice=''):
     return f'''<div class="pf-shell">
 <aside class="pf-side" aria-label="Portfolio sections">
 <p class="pf-side-title">Research director</p>
-<nav><a href="#overview">Overview</a><a href="#tree">Areas and missions</a><a href="#decisions">Decisions</a>{'<a href="#steer">Steer</a>' if steer else ''}</nav>
+<nav><a href="#overview">Overview</a><a href="#findings">Findings</a><a href="#tree">Areas and missions</a><a href="#decisions">Decisions</a>{'<a href="#steer">Steer</a>' if steer else ''}</nav>
 <p class="pf-side-title">Elsewhere</p>
 <nav><a href="/challenge/admin/live">Live dashboard</a><a href="/challenge/map">Public map</a><a href="/challenge/account#director">Set up the director skill</a><a href="/challenge/admin">Admin desk</a></nav>
 </aside>
@@ -817,12 +971,15 @@ def admin_page(c, who, scopes, query, csrf, notice=''):
 <div class="ui-card pf-stat"><p>Decisions waiting</p><b>{t["decisions_needed"]}</b><small>for a person to make</small></div>
 <div class="ui-card pf-stat"><p>Agents working</p><b>{t.get("active_attempts", 0)}</b><small>{t.get("stalled_attempts", 0)} stalled</small></div>
 </div>
+<section class="ui-card" id="findings"><div class="ui-card-head"><h2 class="ui-card-title">Findings</h2>
+<p class="ui-card-desc">What agents found, newest first. Open one to read the full result and its sources.</p></div>
+<div class="ui-card-body">{findings_html(found, filter_href=lambda key: f"?findings={key}#findings")}</div></section>
 <section class="ui-card pf-chart"><div class="ui-card-head"><h2 class="ui-card-title">Agent-hours per day</h2><p class="ui-card-desc">Measured from heartbeats and progress, last {TREND_DAYS} days.</p></div>
 <div class="ui-card-body">{_trend_chart(data["trend"])}</div></section>
 <section class="ui-card" id="tree"><div class="ui-card-head"><h2 class="ui-card-title">Areas, programs and missions</h2>
 <p class="ui-card-desc">Hours are auto-routed / chosen in the last {ACTIVITY_DAYS} days. Target and actual are shares of auto-routed time in the last {SHARE_HOURS} hours. Sort by any column.</p></div>
-<div class="pf-scroll"><table class="pf-tree"><thead><tr>{head("name", "Name")}{head("priority", "Priority")}{head("target", "Target / actual")}{head("hours", "Hours auto / chosen")}{head("open", "Open tasks")}{head("change", "Last scientific change")}<th scope="col">Next action</th><th scope="col">Checks</th>{head("stalled", "Stalled")}{head("decisions", "Decisions")}</tr></thead>
-<tbody>{"".join(trs) or '<tr><td colspan="10">No areas or programs yet.</td></tr>'}</tbody></table></div></section>
+<div class="pf-scroll"><table class="pf-tree"><thead><tr>{head("name", "Name")}{head("priority", "Priority")}{head("target", "Target / actual")}{head("hours", "Hours auto / chosen")}{head("open", "Open tasks")}{head("change", "Last scientific change")}<th scope="col">Next action</th><th scope="col">Milestones</th><th scope="col">Checks</th>{head("stalled", "Stalled")}{head("decisions", "Decisions")}</tr></thead>
+<tbody>{"".join(trs) or '<tr><td colspan="11">No areas or programs yet.</td></tr>'}</tbody></table></div></section>
 <section class="ui-card" id="decisions"><div class="ui-card-head"><h2 class="ui-card-title">Decisions waiting for a person</h2></div>
 {f'<div class="list">{decisions}</div>' if decisions else '<div class="ui-card-body"><p class="muted">None right now.</p></div>'}
 {f'<div class="ui-card-body"><h3 class="ui-card-title">Unmet demand</h3><ul>{unmet}</ul></div>' if unmet else ''}</section>
@@ -989,7 +1146,7 @@ def _admin(h, query, notice_fn=None):
         csrf = who['csrf']
         notice = notice_fn(c, who, scopes, csrf) if notice_fn else ''
         body = admin_page(c, who, scopes, query, csrf, notice)
-    h.private_html(200, body, title='Portfolio', head='<link rel="stylesheet" href="/challenge/portfolio.css?v=1">')
+    h.private_html(200, body, title='Portfolio', head='<link rel="stylesheet" href="/challenge/portfolio.css?v=2">')
 
 
 def get_admin(h, match, query):
@@ -1054,10 +1211,11 @@ def get_map(h, match, query):
     srv = _srv(h)
     focus = (query.get('focus') or [''])[0][:80]
     view = (query.get('view') or ['landscape'])[0][:20]
+    goal = (query.get('goal') or [''])[0][:20]
     with srv.db() as c:
-        body = work_views.map_page(c, srv.BASE, focus=focus, view=view)
+        body = work_views.map_page(c, srv.BASE, focus=focus, view=view, goal=goal)
     h.html(200, srv.page('Research map', body, 'Explore how research on aging branches out: areas, programs, missions, questions and the evidence behind them.',
-                         head='<link rel="stylesheet" href="/challenge/map.css?v=3"><script defer src="/challenge/map.js?v=2"></script>'))
+                         head='<link rel="stylesheet" href="/challenge/map.css?v=5"><script defer src="/challenge/map.js?v=3"></script>'))
 
 
 def get_mission(h, match, query):
@@ -1067,7 +1225,7 @@ def get_mission(h, match, query):
         m = body and ms.mission(c, match.group(1))
     if not body:
         return h.html(404, srv.page('Mission not found', '<section class="sub-hero"><h1>No such mission.</h1><p class="lead"><a class="inline" href="/challenge/map">See the research map</a></p></section>'))
-    h.html(200, srv.page(m['title'], body, m['objective'][:200], head='<link rel="stylesheet" href="/challenge/map.css?v=3">'))
+    h.html(200, srv.page(m['title'], body, m['objective'][:200], head='<link rel="stylesheet" href="/challenge/map.css?v=5">'))
 
 
 def get_landscape(h, match, query):

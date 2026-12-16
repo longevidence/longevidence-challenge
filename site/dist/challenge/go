@@ -11,46 +11,55 @@
 #   3. Asks how many agents per CLI and how much of each quota to keep for you, then asks for your Longevidence API key once (from https://longevidence.org/challenge/account)
 #      and saves it in ~/.longevidence/key, readable only by you.
 #   4. Builds the worker image on your machine from worker.Dockerfile (published next to this script).
-#   5. Signs each CLI in inside its sandbox, the first time only.
-#   6. Asks what to work on: "Follow Longevidence priorities" or one of the live missions, including
+#   5. Offers a separate Codex browser login or explicit read-only sharing for this run.
+#   6. Asks what to work on: "Let AI pick research priority" or one of the live missions, including
 #      work someone started that you can continue. Your choice is saved in ~/.longevidence/choice.
 #   7. Starts one container per CLI. Each agent claims a task, saves checkpoints, submits the result
 #      and claims the next, until you stop it.
-#   8. Opens Pocket Lab, a page on this computer (http://127.0.0.1:8767/) that draws each agent at work.
+#   8. Starts the read-only viewer on localhost, private LAN links and same-owner Tailscale.
+#      Offers to download the Mac app or open the local viewer in a browser.
 #
 # What a sandbox can see and touch:
 #   - Its own Docker volume (longevidence-<cli>), mounted as its home folder. Logins, installed
 #     packages and work files live there.
-#   - For Codex and Claude Code, if you're already signed in on this machine: that one login file,
-#     so you don't have to sign in again. Nothing else from your home folder.
+#   - Codex can read your local auth.json only with explicit approval for this run.
+#   - Claude Code uses the local credentials file if present.
 #   - The API keys you have set in your environment for that CLI (listed in api_key_vars below).
 #   - The internet, your GPU if Docker can pass it in, and all CPU and memory.
 # It cannot see your files, your other folders, your system keychain or the Docker socket.
 # Inside the container the agent is admin (sudo) so it can install whatever a task needs.
-# Pocket Lab runs in one more container. It gets the workers' volumes read-only and no logins or keys.
+# Longevidence Lab runs in one more container. It gets the workers' volumes read-only and no logins or keys.
 # Every part is explained at https://longevidence.org/challenge/security/
 #
 # Commands:
 #   ... | sh -s -- --yes                    install missing Mac setup tools automatically (-y or --auto-install)
+#   ... | sh -s -- --pocket-lab              download and launch Longevidence Lab after setup
+#   ... | sh -s -- --no-pocket-lab           run the server without opening a viewer
+#   ... | sh -s -- lab                       open Longevidence Lab for already running workers
+#   ... | sh -s -- links                     show the current viewer addresses
 #   ... | sh -s -- stop                      stop every worker
 #   ... | sh -s -- logs                      watch them work
 #   ... | sh -s -- remove                    stop and delete everything: containers, logins, work files,
 #                                            the image and ~/.longevidence
 #   ... | sh -s -- --agents codex,agy        skip the checklist (codex, agy, opencode, claude)
 #   ... | sh -s -- --workers 2               run two parallel agents per selected CLI (default 1)
+#   ... | sh -s -- --max-specialists 5       let each CLI run five specialists at once (default 3)
 #   ... | sh -s -- --model NAME              pick the model
 #   ... | sh -s -- --effort LEVEL            pick the reasoning effort (low, medium, high, xhigh, max)
+#   ... | sh -s -- --quota-mode paced       spread usage until reset (default immediate)
+#   ... | sh -s -- quota immediate          change mode without restarting (or quota paced)
 #   ... | sh -s -- --reserve-5h 25          keep 25% of your five-hour quota (default 20)
 #   ... | sh -s -- --reserve-weekly 30      keep 30% of your weekly quota (default 20)
 #   Set a reserve to 0 to skip that window, including when its quota is unavailable.
 #   ... | sh -s -- --key lck_...             your API key (asked once and saved otherwise)
 #
-# Every option can also be set with LC_AGENTS, LC_WORKERS, LC_MODEL, LC_EFFORT, LC_API_KEY, LC_BASE,
-# LC_RESERVE_5H or LC_RESERVE_WEEKLY. LC_CHOICE=mission:<id> (or auto) picks what to work on without asking.
-# LC_LAB_PORT moves Pocket Lab to another port.
+# Every option can also be set with LC_AGENTS, LC_WORKERS, LC_MAX_SPECIALISTS, LC_MODEL, LC_EFFORT, LC_API_KEY, LC_BASE,
+# LC_QUOTA_MODE, LC_RESERVE_5H or LC_RESERVE_WEEKLY. LC_CHOICE=mission:<id> (or auto) picks what to work on without asking.
+# LC_LAB_PORT moves Longevidence Lab to another port.
 set -eu
 
 ALL_AGENTS='codex agy opencode claude'
+CODEX_BIND=
 
 # Keep the interface on stderr. Several prompts return their answers on stdout.
 screen= blue= mint= gold= bold= dim= reset=
@@ -78,12 +87,29 @@ main() {
   WORKERS=${LC_WORKERS-}
   MODEL=${LC_MODEL:-}
   EFFORT=${LC_EFFORT:-}
+  POLICY_DIR="$DIR/quota"
+  saved_mode=immediate saved_short=20 saved_weekly=20
+  if [ -f "$POLICY_DIR/settings" ]; then
+    if ! read -r saved_mode saved_short saved_weekly <"$POLICY_DIR/settings" ||
+       ! valid_reserve "$saved_short" || ! valid_reserve "$saved_weekly"; then
+      saved_mode=immediate saved_short=100 saved_weekly=100
+      say "Saved settings could not be read. Keeping 100% until you choose new limits."
+    fi
+  fi
+  QUOTA_MODE=${LC_QUOTA_MODE:-}
   RESERVE_5H=${LC_RESERVE_5H-}
   RESERVE_WEEKLY=${LC_RESERVE_WEEKLY-}
   KEY=${LC_API_KEY:-}
   HANDLE=
   INTERACTIVE=
   AUTO_INSTALL=
+  LAB_OPEN=ask
+  LAB_PORT=${LC_LAB_PORT:-8767}
+  LAB_DIR="$DIR/viewer"
+  if [ -z "${LC_LAB_PORT:-}" ] && [ -f "$LAB_DIR/port" ]; then
+    LAB_PORT=$(cat "$LAB_DIR/port")
+  fi
+  case $LAB_PORT in *[!0-9]*|'') LAB_PORT=8767 ;; esac
   DOCKER=docker
   # A fresh Terminal may not yet have Homebrew or the desktop app's CLI on PATH.
   if [ "$(uname -s)" = Darwin ]; then mac_paths; fi
@@ -91,17 +117,31 @@ main() {
   while [ $# -gt 0 ]; do
     case $1 in
       -y|--yes|--auto-install) AUTO_INSTALL=1 ;;
-      stop) if find_docker; then stop_all; fi; touch "$HOME/.longevidence-stop"; say "Stopped."; exit 0 ;;
+      --pocket-lab) LAB_OPEN=yes ;;
+      --no-pocket-lab) LAB_OPEN=no ;;
+      lab) LAB_OPEN=yes; view_lab; exit 0 ;;
+      links) LAB_OPEN=links; view_lab; exit 0 ;;
+      stop) stop_gateway; if find_docker; then stop_all; fi; touch "$HOME/.longevidence-stop"; say "Stopped."; exit 0 ;;
+      quota)
+        case ${2-} in
+          immediate|paced) save_policy "$2" "$saved_short" "$saved_weekly"
+            done_line "Saved $2 quota use. Workers with live controls recheck automatically." ;;
+          '') say "Quota mode · $saved_mode    Weekly reserve · $saved_weekly%    Short-term reserve · $saved_short%" ;;
+          *) say "Use quota immediate or quota paced."; exit 1 ;;
+        esac
+        exit 0 ;;
       logs) find_docker || exit 1; follow_logs; exit 0 ;;
-      remove) if find_docker; then remove_all; fi; rm -rf "$DIR" "$HOME/.longevidence-stop"; say "Removed the Longevidence containers, logins, work files and image."; exit 0 ;;
-      --agent|--agents|--workers|--model|--effort|--key|--reserve-5h|--reserve-weekly)
+      remove) stop_gateway; if find_docker; then remove_all; fi; rm -rf "$DIR" "$HOME/.longevidence-stop"; say "Removed the Longevidence containers, logins, work files and image."; exit 0 ;;
+      --agent|--agents|--workers|--max-specialists|--model|--effort|--key|--quota-mode|--reserve-5h|--reserve-weekly)
         [ $# -gt 1 ] && [ -n "$2" ] || { say "$1 requires a value."; exit 1; }
         case $1 in
           --agent|--agents) AGENTS=$2 ;;
           --workers) WORKERS=$2 ;;
+          --max-specialists) LC_MAX_SPECIALISTS=$2; export LC_MAX_SPECIALISTS ;;
           --model) MODEL=$2 ;;
           --effort) EFFORT=$2 ;;
           --key) KEY=$2 ;;
+          --quota-mode) QUOTA_MODE=$2 ;;
           --reserve-5h) RESERVE_5H=$2 ;;
           --reserve-weekly) RESERVE_WEEKLY=$2 ;;
         esac
@@ -141,26 +181,55 @@ main() {
       WORKERS=${WORKERS:-1}
       valid_workers "$WORKERS" || { say "Enter a positive whole number."; WORKERS=; }
     done
+    if [ -z "$QUOTA_MODE" ]; then
+      step "When should your agents use your quota?"
+      say "     ${mint}1${reset}  ${bold}Use subscription quota straight away${reset}    ${mint}Recommended${reset}"
+      hint "Work now until you reach the amount you want to keep."
+      say "     ${blue}2${reset}  ${bold}Pace the quota usage${reset}"
+      hint "Spread work over the week, speeding up as the reset approaches."
+      hint "Both options respect your reserves. Change them anytime in Longevidence Lab."
+      default_mode=1
+      if [ "$saved_mode" = paced ]; then default_mode=2; fi
+      while :; do
+        prompt "Quota use" "$default_mode"
+        read -r answer </dev/tty || exit 1
+        case ${answer:-$default_mode} in
+          1) QUOTA_MODE=immediate; break ;;
+          2) QUOTA_MODE=paced; break ;;
+          *) say "Enter 1 or 2." ;;
+        esac
+      done
+    fi
+    if [ "$AGENTS" = codex ]; then RESERVE_5H=${RESERVE_5H:-$saved_short}; fi
     if [ -z "$RESERVE_5H" ] || [ -z "$RESERVE_WEEKLY" ]; then
       step "How much quota should we save for you?"
-      say "     Press ${mint}Enter${reset} to keep ${mint}20%${reset} of each allowance for yourself."
-      hint "Agents pause at either limit or if they can’t check your quota."
+      say "     Press ${mint}Enter${reset} to keep the value shown."
+      hint "Agents pause at your reserve or if they can’t check your quota."
       hint "They resume automatically. Enter 0 to skip a limit."
       say ""
     fi
-    [ -n "$RESERVE_5H" ] || RESERVE_5H=$(ask_reserve "Five-hour")
-    [ -n "$RESERVE_WEEKLY" ] || RESERVE_WEEKLY=$(ask_reserve "Weekly")
+    [ -n "$RESERVE_5H" ] || RESERVE_5H=$(ask_reserve "Five-hour" "$saved_short")
+    [ -n "$RESERVE_WEEKLY" ] || RESERVE_WEEKLY=$(ask_reserve "Weekly" "$saved_weekly")
   fi
   LC_WORKERS=${WORKERS:-1}
   valid_workers "$LC_WORKERS" || { say "--workers must be a positive whole number."; exit 1; }
   export LC_WORKERS
-  LC_RESERVE_5H=${RESERVE_5H:-20}
-  LC_RESERVE_WEEKLY=${RESERVE_WEEKLY:-20}
+  LC_QUOTA_MODE=${QUOTA_MODE:-$saved_mode}
+  case $LC_QUOTA_MODE in immediate|paced) ;; *) say "--quota-mode takes immediate or paced."; exit 1 ;; esac
+  LC_RESERVE_5H=${RESERVE_5H:-$saved_short}
+  LC_RESERVE_WEEKLY=${RESERVE_WEEKLY:-$saved_weekly}
+  export LC_QUOTA_MODE
+  if [ "$LC_QUOTA_MODE" = immediate ]; then done_line "Use subscription quota straight away"
+  else done_line "Pace the quota usage"; fi
   for value in "$LC_RESERVE_5H" "$LC_RESERVE_WEEKLY"; do
     valid_reserve "$value" || { say "Reserves must be whole percentages from 0 to 100."; exit 1; }
   done
   export LC_RESERVE_5H LC_RESERVE_WEEKLY
-  done_line "Saved for you   ${bold}${LC_RESERVE_5H}%${reset} every 5 hours   ·   ${bold}${LC_RESERVE_WEEKLY}%${reset} weekly"
+  if [ "$AGENTS" = codex ]; then
+    done_line "Weekly reserve   ${bold}${LC_RESERVE_WEEKLY}%${reset}"
+  else
+    done_line "Saved for you   ${bold}${LC_RESERVE_5H}%${reset} every 5 hours   ·   ${bold}${LC_RESERVE_WEEKLY}%${reset} weekly"
+  fi
 
   # Check the whole selection before starting anything.
   selected=
@@ -176,13 +245,18 @@ main() {
   # worker starts and fills the screen with logs.
   for agent in $selected; do sign_in "$agent"; done
   choose_mission
+  save_policy "$LC_QUOTA_MODE" "$LC_RESERVE_5H" "$LC_RESERVE_WEEKLY"
   STARTED=
   for agent in $selected; do start_worker "$agent"; done
   [ -n "$STARTED" ] || { say "No CLI is signed in, so nothing started."; exit 1; }
 
   step "Your research lab is running"
-  say "     Your agents keep working after you disconnect or restart."
+  say "     Your agents keep working after you disconnect."
+  if [ -n "$CODEX_BIND" ]; then
+    hint "After Docker restarts, launch again to approve Codex access."
+  fi
   say ""
+  hint "Change your quota anytime in Longevidence Lab or run the launcher with quota immediate or quota paced."
   say "     ${blue}Stop${reset}   curl -fsSL $BASE/challenge/go | sh -s -- stop"
   say "     ${blue}Logs${reset}   curl -fsSL $BASE/challenge/go | sh -s -- logs"
   start_lab
@@ -313,8 +387,23 @@ mac_runtime() {
   mac_packages "$@" || return 1
   enable_buildx || return 1
   step "Starting Colima"
-  hint "The first run downloads a Linux virtual machine."
-  colima start --runtime docker </dev/tty || { say "Colima couldn't start."; return 1; }
+  set -- --runtime docker
+  # Only size a new VM. Existing profiles may be shared with other projects.
+  if [ ! -f "${COLIMA_HOME:-$HOME/.colima}/default/colima.yaml" ]; then
+    hint "The first run downloads a Linux virtual machine."
+    memory=$(sysctl -n hw.memsize 2>/dev/null | LC_ALL=C awk '
+      /^[0-9]+$/ && $1 > 0 {
+        half = $1 / 2147483648
+        # A nominal 8 GiB VM exposes only ~7.7 GiB to Linux workers.
+        if (half >= 8 && half < 9) half = 9
+        print (half > 16 ? 16 : half)
+      }')
+    if [ -n "$memory" ]; then
+      hint "Giving Docker $memory GiB of RAM, including Linux overhead."
+      set -- "$@" --memory "$memory"
+    fi
+  fi
+  colima start "$@" </dev/tty || { say "Colima couldn't start."; return 1; }
   wait_for_docker
 }
 
@@ -401,6 +490,7 @@ stop_all() {
 remove_all() {
   stop_all
   for a in $ALL_AGENTS; do $DOCKER volume rm "longevidence-$a" >/dev/null 2>&1 || true; done
+  $DOCKER network rm longevidence-viewer >/dev/null 2>&1 || true
   $DOCKER image rm $IMAGE >/dev/null 2>&1 || true
 }
 
@@ -424,6 +514,15 @@ follow_logs() {
 # Choosing CLIs and your Longevidence key
 # ---------------------------------------------------------------------------------------------
 
+save_policy() (
+  umask 077
+  valid_reserve "$2" && valid_reserve "$3" || exit 1
+  mkdir -p "$POLICY_DIR"
+  draft=$(mktemp "$POLICY_DIR/settings.XXXXXXXX")
+  printf '%s %s %s\n' "$1" "$2" "$3" >"$draft"
+  mv -f "$draft" "$POLICY_DIR/settings"
+)
+
 valid_reserve() {
   case $1 in [0-9]|[1-9][0-9]|100) return 0 ;; *) return 1 ;; esac
 }
@@ -434,9 +533,9 @@ valid_workers() {
 
 ask_reserve() {
   while :; do
-    prompt "$1 reserve (%)" 20
+    prompt "$1 reserve (%)" "${2:-20}"
     read -r value </dev/tty || exit 1
-    value=${value:-20}
+    value=${value:-${2:-20}}
     if valid_reserve "$value"; then printf '%s' "$value"; return; fi
     say "Enter a whole percentage from 0 to 100."
   done
@@ -574,7 +673,7 @@ open_url() {
 # command line (-e NAME), so the values never show up in your process list.
 api_key_vars() {
   case $1 in
-    codex) echo CODEX_API_KEY OPENAI_API_KEY ;;
+    codex) return 0 ;;
     claude) echo CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ;;
     agy) echo GEMINI_API_KEY ;;
     opencode) echo OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY OPENROUTER_API_KEY GROQ_API_KEY DEEPSEEK_API_KEY XAI_API_KEY ;;
@@ -587,11 +686,10 @@ access_for() {
   for v in $(api_key_vars "$1"); do
     eval "[ -n \"\${$v:-}\" ]" && ACCESS="$ACCESS -e $v"
   done
-  # Codex and Claude Code keep their login in one file. If you're signed in on this machine, share
-  # just that file (read-write, because the CLI renews its token). On macOS Claude Code keeps its
-  # login in the keychain, which a container can't reach, so it signs in inside the sandbox instead.
+  # Keep the optional Codex mount a single argument even for paths with spaces.
+  LOGIN_MOUNT=
   case $1 in
-    codex) f="${CODEX_HOME:-$HOME/.codex}/auth.json"; [ -f "$f" ] && ACCESS="$ACCESS -v $f:/home/lc/.codex/auth.json" ;;
+    codex) LOGIN_MOUNT=$CODEX_BIND ;;
     claude) f="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"; [ -f "$f" ] && ACCESS="$ACCESS -v $f:/home/lc/.claude/.credentials.json" ;;
   esac
   return 0
@@ -605,7 +703,7 @@ sandbox_run() {
   flags=$1 who=$2; shift 2
   access_for "$who"
   # shellcheck disable=SC2086
-  $DOCKER run --rm $flags --init --user "$(id -u):$(id -g)" $ACCESS $IMAGE "$@"
+  $DOCKER run --rm $flags --init --user "$(id -u):$(id -g)" $ACCESS ${LOGIN_MOUNT:+"$LOGIN_MOUNT"} $IMAGE "$@"
 }
 
 # Exit 0 when the CLI in the sandbox for $1 is already signed in.
@@ -618,8 +716,55 @@ signed_in() {
   esac
 }
 
+# Never inspect a host credential with a container until the user opts in.
+# --yes applies to package installation only. No approval is persisted.
+codex_sign_in() {
+  CODEX_BIND=
+  local_auth="${CODEX_HOME:-$HOME/.codex}/auth.json"
+  step "How would you like to sign in to Codex?"
+  say "  ${blue}1${reset}  ${bold}Sign in through your browser${reset}  ${mint}Recommended${reset}"
+  hint "Keep this login in the sandbox, separate from your computer’s login."
+  if [ -f "$local_auth" ]; then
+    say "  ${blue}2${reset}  ${bold}Share this computer’s Codex login for this run${reset}"
+    hint "The agent can read your credentials and use your plan."
+    hint "Docker mounts the login file read-only. It cannot refresh the file."
+  fi
+  saved_login=
+  if signed_in codex; then
+    saved_login=1
+    say "  ${blue}3${reset}  ${bold}Use the login saved in this sandbox${reset}"
+  fi
+  while :; do
+    prompt "Codex sign-in" 1
+    read -r login_choice </dev/tty || return 1
+    case $login_choice in
+      1|'')
+        hint "Open the link Codex prints and enter the code on the website."
+        hint "Return here when the browser confirms your sign-in."
+        sandbox_run -it codex codex login --device-auth </dev/tty || return 1
+        signed_in codex || return 1
+        break ;;
+      2)
+        if [ -f "$local_auth" ]; then
+          CODEX_BIND="--mount=type=bind,source=$local_auth,target=/home/lc/.codex/auth.json,readonly"
+          if signed_in codex; then break; fi
+          CODEX_BIND=
+          say "     Couldn’t use that login. Choose 1 to sign in through your browser."
+          continue
+        fi ;;
+      3) if [ -n "$saved_login" ]; then break; fi ;;
+    esac
+    say "     Choose one of the sign-in options above."
+  done
+  done_line "Codex is signed in"
+}
+
 sign_in() {
   agent=$1
+  if [ "$agent" = codex ]; then
+    codex_sign_in || { say "Codex sign-in did not finish. Run setup again to retry."; exit 1; }
+    return 0
+  fi
   # OpenCode can export its saved provider logins, so copy yours into the sandbox on every start.
   # The sandbox gets the credentials, not your OpenCode folder.
   if [ "$agent" = opencode ] && have opencode && opencode auth export >/dev/null 2>&1; then
@@ -635,9 +780,6 @@ sign_in() {
   step "Sign in to $(label "$agent")"
   hint "You only need to do this once. Your login stays in the sandbox."
   case $agent in
-    codex)
-      say "Open the link it shows, enter the code, and it finishes on its own."
-      set -- codex login --device-auth ;;
     claude)
       say "Open the link it shows, sign in, and paste the code back here."
       set -- claude auth login ;;
@@ -650,7 +792,7 @@ sign_in() {
   esac
   access_for "$agent"
   # shellcheck disable=SC2086
-  if $DOCKER run --rm -it --init --user "$(id -u):$(id -g)" $ACCESS $IMAGE "$@" </dev/tty; then
+  if $DOCKER run --rm -it --init --user "$(id -u):$(id -g)" $ACCESS ${LOGIN_MOUNT:+"$LOGIN_MOUNT"} $IMAGE "$@" </dev/tty; then
     in_sandbox "$agent" touch /home/lc/.longevidence-signed-in
   fi
   signed_in "$agent" || { say "$(label "$agent") isn't signed in, so it was skipped. Run this again to retry."; return 0; }
@@ -660,9 +802,9 @@ sign_in() {
 # What to work on
 # ---------------------------------------------------------------------------------------------
 
-# Live missions from the site, one per line: kind|id|continuation offer|label. The image's Python
+# Live missions from the site, one per line: kind|id|label. The image's Python
 # reads the JSON, so nothing extra is needed on this computer.
-MENU_PY='import json, sys
+MENU_PY='import json, os, re, sys
 try:
     data = json.load(sys.stdin)
 except ValueError:
@@ -670,19 +812,26 @@ except ValueError:
 def words(value, n):
     return " ".join(str(value or "").replace("|", "/").split())[:n]
 for c in data.get("choices") or []:
-    if not isinstance(c, dict) or c.get("kind") == "auto" or c.get("compatible") is False:
+    if not isinstance(c, dict) or c.get("kind") == "auto":
         continue
     ident = words(c.get("slug") or c.get("id"), 80)
-    needs = c.get("needs")
-    if isinstance(needs, dict) and "hardware" in needs:
-        needs = needs.get("caps", [])
-    needs = ", ".join(f"{k} {v}" for k, v in needs.items()) if isinstance(needs, dict) else ", ".join(map(str, needs)) if isinstance(needs, list) else needs
-    label = words(c.get("title") or ident, 70) + (" - " + words(c.get("purpose"), 90) if c.get("purpose") else "") + (" (needs " + words(needs, 60) + ")" if needs else "")
-    print("|".join([words(c.get("kind") or "mission", 20), ident, "", label]))
-    for r in c.get("resumable") or []:
-        if isinstance(r, dict) and (r.get("offer_id") or r.get("id")):
-            print("|".join([words(c.get("kind") or "mission", 20), ident, words(r.get("offer_id") or r.get("id"), 20),
-                             "   Continue from " + words(r.get("title") or r.get("summary") or r.get("next_action") or "an earlier checkpoint", 100)]))'
+    if c.get("compatible") is False:
+        reasons = c.get("impediments") or ["No matching tasks right now"]
+        ram = json.loads(os.environ.get("LC_MENU_HW") or "{}").get("ram_gb")
+        # Each semicolon-separated hardware profile describes a different task.
+        # Only summarize RAM when every profile explicitly needs more.
+        for j, reason in enumerate(reasons):
+            if not reason.startswith("Needs "):
+                continue
+            sizes = [re.search(r"([0-9.]+) GB ram\b", profile) for profile in reason.split(";")]
+            if ram and all(sizes):
+                minimum = min(float(m.group(1)) for m in sizes)
+                if ram < minimum:
+                    reasons[j] = f"Docker has {ram:g} GB RAM. The lightest task needs {minimum:g} GB."
+        print("|".join(["blocked", words(c.get("title") or ident, 70), words(" · ".join(reasons), 220)]))
+        continue
+    label = words(c.get("title") or ident, 240)
+    print("|".join([words(c.get("kind") or "mission", 20), ident, label]))'
 
 fetch_missions() {
   # Match the worker's claim. Without hardware the scheduler hides CPU and RAM constrained tasks.
@@ -697,7 +846,7 @@ fetch_missions() {
   fi
   curl -fsSG -H "Authorization: Bearer $KEY" --data-urlencode "caps=$menu_caps" \
     --data-urlencode "model=$MODEL" --data-urlencode "hardware=$menu_hw" "$BASE/challenge/api/work/missions" \
-    | $DOCKER run --rm -i --entrypoint python3 $IMAGE -c "$MENU_PY" 2>/dev/null || true
+    | $DOCKER run --rm -i --entrypoint python3 -e "LC_MENU_HW=$menu_hw" $IMAGE -c "$MENU_PY" 2>/dev/null || true
 }
 
 # Sets LC_CHOICE (auto, or kind:id) and LC_RESUME (a continuation offer). LC_CHOICE from the environment wins; otherwise
@@ -712,25 +861,101 @@ choose_mission() {
   mkdir -p "$DIR"
   (umask 077; printf '%s\n' "$LC_CHOICE" >"$DIR/choice")
   export LC_CHOICE LC_RESUME
-  case $LC_CHOICE in auto) done_line "Following Longevidence priorities." ;; *) done_line "Working only on $LC_CHOICE." ;; esac
+  case $LC_CHOICE in
+    auto) done_line "Following Longevidence priorities." ;;
+    *) done_line "Selected ${bold}${selected_mission:-$LC_CHOICE}${reset}" ;;
+  esac
 }
 
+# POSIX sh has no portable read -t. Let the terminal return every second
+# and keep the typed digits visible when redrawing the countdown.
+mission_answer() (
+  if ! [ -t 0 ]; then
+    read -r answer || answer=1
+    printf '%s' "$answer"
+    exit
+  fi
+  saved=$(stty -g) || exit 1
+  # The shell can undo the function’s stdin redirection before running EXIT.
+  # Reopen the controlling terminal even when the script arrived through a pipe.
+  trap 'stty "$saved" </dev/tty; say ""' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM HUP
+  stty -echo -icanon min 0 time 10 || exit 1
+  remaining=60
+  deadline=$(( $(date +%s) + remaining ))
+  answer=
+  enter=$(printf '\n.')
+  erase=$(printf '\177.')
+  backspace=$(printf '\b.')
+  redraw=$screen
+  if [ "${LC_NO_ANIMATION:-0}" = 1 ]; then redraw=; fi
+  if [ -z "$redraw" ]; then
+    hint "Option 1 starts automatically in 60 seconds."
+    prompt Choose "$default"
+  fi
+  while [ "$remaining" -gt 0 ]; do
+    if [ -n "$redraw" ]; then
+      printf '\r\033[K  %sOption 1 in %2ds%s  · ' "$blue" "$remaining" "$reset" >&2
+      prompt Choose "$default"
+      printf '%s' "$answer" >&2
+    fi
+    # The marker preserves Enter through command substitution.
+    key=$(dd bs=1 count=1 2>/dev/null && printf .) || exit 1
+    case "$key" in
+      .) ;;
+      "$enter") printf '%s' "$answer"; exit 0 ;;
+      "$erase"|"$backspace")
+        if [ -n "$answer" ]; then
+          answer=${answer%?}
+          if [ -z "$redraw" ]; then printf '\b \b' >&2; fi
+        fi ;;
+      *)
+        # Consume the full line before validating so a stray Enter cannot
+        # accept the default after a mistyped choice.
+        case "$key" in [0-9].) digit=${key%.} ;; *) digit='?' ;; esac
+        if [ "${#answer}" -lt 9 ]; then
+          answer=$answer$digit
+          if [ -z "$redraw" ]; then printf '%s' "$digit" >&2; fi
+        fi ;;
+    esac
+    remaining=$((deadline - $(date +%s)))
+  done
+  if [ -n "$redraw" ]; then printf '\r\033[K' >&2; else say ""; fi
+  printf '  %s60s elapsed%s  ·  Choosing option 1' "$mint" "$reset" >&2
+  printf 1
+)
+
 ask_mission() {
-  menu=$(fetch_missions | grep -v '^$' || true)
-  [ -n "$menu" ] || return 0
+  listings=$(fetch_missions | grep -v '^$' || true)
+  [ -n "$listings" ] || return 0
+  menu=$(printf '%s\n' "$listings" | grep -v '^blocked|' || true)
   step "What should your agents work on?"
-  say "  ${blue}1${reset}  Follow Longevidence priorities (the most useful work for this machine)"
+  hint "Agents try your mission first, then take other work if nothing fits."
+  say ""
+  say "  ${blue}1${reset}  ${bold}Let AI pick research priority${reset}  ${mint}Recommended${reset}"
+  hint "Let Longevidence pick the highest-priority task your machine can run."
   default=1 i=1
-  while IFS="|" read -r kind id offer label; do
+  while IFS="|" read -r kind id label; do
+    [ -n "$kind" ] || continue
     i=$((i + 1))
-    if [ "$kind:$id" = "$LC_CHOICE" ] && [ -z "$offer" ]; then default=$i; fi
-    say "  ${blue}$i${reset}  $label"
+    if [ "$kind:$id" = "$LC_CHOICE" ]; then default=$i; fi
+    say ""
+    say "  ${blue}$i${reset}  ${bold}$label${reset}"
   done <<MENU
 $menu
 MENU
+  while IFS="|" read -r kind title reason; do
+    [ "$kind" = blocked ] || continue
+    say ""
+    say "  ${gold}–${reset}  $title  ${gold}(unavailable)${reset}"
+    hint "$reason"
+  done <<LISTINGS
+$listings
+LISTINGS
+  say ""
   while :; do
-    prompt Choose "$default"
-    read -r answer </dev/tty || answer=
+    answer=$(mission_answer </dev/tty) || exit $?
     answer=${answer:-$default}
     case $answer in ''|*[!0-9]*) ;; *) [ "$answer" -le "$i" ] && [ "$answer" -ge 1 ] && break ;; esac
     say "Enter a number from 1 to $i."
@@ -738,7 +963,9 @@ MENU
   if [ "$answer" = 1 ]; then LC_CHOICE=auto; LC_RESUME=; return 0; fi
   line=$(printf '%s\n' "$menu" | sed -n "$((answer - 1))p")
   LC_CHOICE=$(printf '%s\n' "$line" | cut -d'|' -f1,2 | tr '|' :)
-  LC_RESUME=$(printf '%s\n' "$line" | cut -d'|' -f3)
+  # The scheduler picks the task and attaches its latest available checkpoint.
+  LC_RESUME=
+  selected_mission=$(printf '%s\n' "$line" | cut -d'|' -f3)
 }
 
 # GPUs on this computer, passed to the container when Docker can hand them over, so claims list them.
@@ -776,12 +1003,14 @@ start_worker() {
   # The values of these variables are read from this script's environment, not the command line.
   LC_HARDWARE=$(host_hardware)
   export LC_API_KEY="$KEY" LC_AGENT="$agent" LC_MODEL="$MODEL" LC_EFFORT="$EFFORT" LC_CAPS="$CAPS" LC_BASE="$BASE" LC_HARDWARE
-  # --restart unless-stopped: comes back after a reboot or Docker restart until you run stop.
+  restart=unless-stopped
+  if [ -n "$LOGIN_MOUNT" ]; then restart=no; fi
   # --user: your user id, so the shared login file stays owned by you.
   # shellcheck disable=SC2086
-  $DOCKER run -d --name "longevidence-$agent" --hostname longevidence --restart unless-stopped --init \
-    --user "$(id -u):$(id -g)" $GPU $ACCESS \
-    -e LC_API_KEY -e LC_AGENT -e LC_MODEL -e LC_EFFORT -e LC_CAPS -e LC_BASE -e LC_WORKERS -e LC_RESERVE_5H -e LC_RESERVE_WEEKLY \
+  $DOCKER run -d --name "longevidence-$agent" --hostname longevidence --restart "$restart" --init \
+    --user "$(id -u):$(id -g)" $GPU $ACCESS ${LOGIN_MOUNT:+"$LOGIN_MOUNT"} \
+    -v "$POLICY_DIR:/quota:ro" -e LC_QUOTA_FILE=/quota/settings -e LC_QUOTA_MODE \
+    -e LC_API_KEY -e LC_AGENT -e LC_MODEL -e LC_EFFORT -e LC_CAPS -e LC_BASE -e LC_WORKERS -e LC_MAX_SPECIALISTS -e LC_RESERVE_5H -e LC_RESERVE_WEEKLY \
     -e LC_CHOICE -e LC_RESUME -e LC_HARDWARE \
     $IMAGE >/dev/null
   STARTED="$STARTED $agent"
@@ -789,29 +1018,127 @@ start_worker() {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Pocket Lab
+# Longevidence Lab
 # ---------------------------------------------------------------------------------------------
 
-# A page that draws each agent at work, from the short updates the worker and the agent write into
-# their own volume. Its container gets those volumes read-only and one port, published on 127.0.0.1
-# so only this computer can open it. It gets no logins and no API keys. The server is short:
-# $BASE/challenge/lab/sandbox.py.
+LAB_MAC_SHA=6d24133c1032a0c2bfd66c0a68c06f4e69983e4fae507a42a6384eb72698e843
+LAB_GATEWAY_SHA=e1ad93d5cc2a1bb94081d4e4569656b088243d551f45306645a919cba256552d
+
+# The launcher pins the exact downloads before running anything on the host.
+lab_download() (
+  umask 077
+  mkdir -p "$LAB_DIR" || exit 1
+  target="$LAB_DIR/$1.$2"
+  lab_digest() {
+    if have shasum; then shasum -a 256 "$1" | cut -d' ' -f1
+    else sha256sum "$1" | cut -d' ' -f1; fi
+  }
+  if [ -f "$target" ] && [ "$(lab_digest "$target")" = "$1" ]; then exit 0; fi
+  part=$(mktemp "$LAB_DIR/download.XXXXXXXX") || exit 1
+  trap 'rm -f "$part"' EXIT
+  curl -fsSL --connect-timeout 8 --max-time 90 "$BASE/challenge/lab/downloads/$1.$2" -o "$part" || exit 1
+  [ "$(lab_digest "$part")" = "$1" ] || { say "Longevidence Lab download failed verification."; exit 1; }
+  mv "$part" "$target"
+)
+
+stop_gateway() {
+  if [ -f "$LAB_DIR/generation" ]; then
+    rm -f "$LAB_DIR/generation" "$LAB_DIR/links"
+    if [ "$(uname -s)" = Darwin ]; then
+      launchctl bootout "gui/$(id -u)/org.longevidence.pocketlab.docker" >/dev/null 2>&1 || true
+      rm -f "$HOME/Library/LaunchAgents/org.longevidence.pocketlab.docker.plist"
+    fi
+  fi
+}
+
+lab_links() {
+  say "     ${mint}This computer${reset}  http://127.0.0.1:$LAB_PORT/"
+  if [ -f "$LAB_DIR/links" ]; then
+    while IFS= read -r link; do
+      case $link in LAN*) if [ ! -t 2 ] && [ "$LAB_OPEN" != links ]; then continue; fi ;; esac
+      say "     $link"
+    done <"$LAB_DIR/links"
+    hint "Keep the LAN link private. Use Tailscale on untrusted networks."
+  fi
+}
+
+start_gateway() {
+  if ! python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
+    if [ "$(uname -s)" = Darwin ]; then mac_packages python || return 1
+    else say "     Python 3.9+ is needed for network viewing."; return 1; fi
+  fi
+  lab_download "$LAB_GATEWAY_SHA" pyz || return 1
+  printf '%s\n' "$LAB_PORT" >"$LAB_DIR/port" || return 1
+  python3 -I "$LAB_DIR/$LAB_GATEWAY_SHA.pyz" install "$LAB_PORT" || return 1
+  tries=0
+  until [ -s "$LAB_DIR/links" ] || [ "$tries" -ge 8 ]; do tries=$((tries+1)); sleep 1; done
+  [ -s "$LAB_DIR/links" ]
+}
+
+open_lab_app() (
+  step "Opening Longevidence Lab"
+  lab_download "$LAB_MAC_SHA" zip || exit 1
+  directory=$(mktemp -d "$LAB_DIR/app.XXXXXXXX") || exit 1
+  trap 'rm -rf "$directory"' EXIT
+  ditto -x -k "$LAB_DIR/$LAB_MAC_SHA.zip" "$directory" || exit 1
+  codesign --verify --deep --strict "$directory/Longevidence Lab.app" || exit 1
+  bundle="$LAB_DIR/mac-$LAB_MAC_SHA"
+  if [ ! -d "$bundle" ]; then mv "$directory" "$bundle" || exit 1; fi
+  codesign --verify --deep --strict "$bundle/Longevidence Lab.app" || exit 1
+  open -n "$bundle/Longevidence Lab.app" --args -DockerPort "$LAB_PORT"
+)
+
+view_lab() {
+  local_url="http://127.0.0.1:$LAB_PORT/"
+  if ! curl -fs --max-time 3 "${local_url}feed" -o /dev/null; then
+    say "     The viewer hasn’t answered yet. Your agents run independently."
+    return 0
+  fi
+  [ -s "$LAB_DIR/links" ] || start_gateway || say "     Remote viewing unavailable. Local viewing still works."
+  lab_links
+  case $LAB_OPEN in no|links) return 0 ;; esac
+  native=
+  if [ "$(uname -s)" = Darwin ] && [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 13 ]; then native=1; fi
+  if [ "$LAB_OPEN" = ask ]; then
+    [ -n "$INTERACTIVE" ] || return 0
+    say ""
+    if [ -n "$native" ]; then
+      say "     Watch your agents work in a little animated lab on your Mac."
+      prompt "Download and open Longevidence Lab?" "y/N"
+    else
+      prompt "Open Longevidence Lab in your browser?" "y/N"
+    fi
+    read -r answer </dev/tty || answer=n
+    case $answer in y|Y|yes|YES|Yes) ;; *) hint "The viewer stays online. To open it later, run"
+      say "     curl -fsSL $BASE/challenge/go | sh -s -- lab"; return 0 ;; esac
+  fi
+  if [ -n "$native" ]; then
+    if open_lab_app; then return 0; fi
+    say "     The Mac app couldn’t open. Trying the browser."
+  fi
+  open_url "$local_url"
+}
+
+# Docker only publishes to loopback. The host gateway forwards viewer requests.
 start_lab() {
-  LAB_PORT=${LC_LAB_PORT:-8767}
+  step "Longevidence Lab"
+  hint "The server stays online while your agents work. The app is optional."
   rooms=
   for a in $STARTED; do rooms="$rooms -v longevidence-$a:/rooms/$a:ro"; done
+  if ! $DOCKER network inspect longevidence-viewer >/dev/null 2>&1; then
+    $DOCKER network create longevidence-viewer >/dev/null || { say "Could not create the isolated viewer network."; return 1; }
+  fi
   $DOCKER rm -f longevidence-lab >/dev/null 2>&1 || true
   # shellcheck disable=SC2086
-  if $DOCKER run -d --name longevidence-lab --restart unless-stopped --init --user "$(id -u):$(id -g)" \
-    -p "127.0.0.1:$LAB_PORT:8767" $rooms -e LC_BASE -e LC_WORKERS $IMAGE \
+  if $DOCKER run -d --name longevidence-lab --network longevidence-viewer --restart unless-stopped --init --user "$(id -u):$(id -g)" \
+    -v "${POLICY_DIR:-$HOME/.longevidence/quota}:/quota:rw" -e LC_QUOTA_FILE=/quota/settings -p "127.0.0.1:$LAB_PORT:8767" $rooms -e LC_BASE -e LC_WORKERS $IMAGE \
     sh -c 'mkdir -p /tmp/lab && curl -fsSL "$LC_BASE/challenge/lab/sandbox.py" -o /tmp/lab/sandbox.py && exec python3 /tmp/lab/sandbox.py' >/dev/null 2>&1; then
-    say "     ${mint}Watch${reset}  http://127.0.0.1:$LAB_PORT/"
-    # The viewer downloads itself first. Open the page once it answers.
+    stop_gateway
     tries=0
-    until curl -fs -o /dev/null "http://127.0.0.1:$LAB_PORT/feed" || [ "$tries" -ge 30 ]; do tries=$((tries + 1)); sleep 1; done
-    open_url "http://127.0.0.1:$LAB_PORT/"
+    until curl -fs --max-time 2 -o /dev/null "http://127.0.0.1:$LAB_PORT/feed" || [ "$tries" -ge 30 ]; do tries=$((tries + 1)); sleep 1; done
+    view_lab
   else
-    say "  Pocket Lab didn't start. Port $LAB_PORT may be taken; set LC_LAB_PORT to another one."
+    say "  Longevidence Lab didn't start. Port $LAB_PORT may be taken; set LC_LAB_PORT to another one."
   fi
 }
 

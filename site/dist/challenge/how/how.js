@@ -109,10 +109,49 @@ const person = (g, x, y, pose = 'stand') => {
 };
 const bot = (g, x, y, twin) => {
   const b = G(g, x, y);
-  if (twin) { line(b, -9, -17, -13, -27); line(b, 9, -17, 13, -27); circ(b, -14, -30, 3); circ(b, 14, -30, 3); }
-  else { line(b, 0, -17, 0, -27); circ(b, 0, -30, 3.2); }
-  box(b, -21, -17, 42, 32, 's fw'); dot(b, -8, -4); dot(b, 8, -4); line(b, -6, 7, 6, 7, 's thin', .6);
-  box(b, -14, 15, 28, 22, 's fw'); line(b, -14, 21, -24, 32); line(b, 14, 21, 24, 32); line(b, -6, 37, -6, 47); line(b, 6, 37, 6, 47);
+  // Longevidence Lab's sketch robots, in the explainer's original 48 × 80 footprint.
+  const ink = '#202321', white = '#fffefa', enamel = twin ? '#c398ff' : '#ffbc40';
+  const body = G(b, 0, 46, 1.88);
+  body.setAttribute('stroke', ink);
+  body.setAttribute('stroke-linecap', 'round');
+  body.setAttribute('stroke-linejoin', 'round');
+  const stroke = (d, w = 1.15, fill = 'none', color = ink) =>
+    el('path', {d, fill, stroke: color, 'stroke-width': w}, body);
+  const bolt = (cx, cy, r, w = .85, fill = white) =>
+    el('circle', {cx, cy, r, fill, 'stroke-width': w}, body);
+  const tube = d => { stroke(d, 3); stroke(d, 1.1, 'none', white); };
+  for (const side of [-1, 1]) {
+    const x = side * (twin ? 5.5 : 4.5);
+    tube(`M${side * 1.8} -10 L${side * 3.6} -5 ${x} -1.6`);
+    bolt(side * 3.6, -5, .9);
+    stroke(`M${x - 2.4} -2.3 l5.3 .1 -.1 2.4 -5.2 -.1Z`, 1, enamel);
+  }
+  stroke('M-1.4 -24h2.8v6h-2.8Z', .9, white);
+  stroke('M-4.4 -19.2L4.4 -19 4.3 -7.5 -4.4 -7.7Z', 1.3, white);
+  stroke('M-2.7 -17l5.4 .2v3.8h-5.4Z', .85, twin ? '#e5d1ff' : '#ffe3a7');
+  bolt(1.1, -15, .75, .6, '#ea8778');
+  stroke('M-1.6 -11.6h3.2', .7);
+  for (const side of [-1, 1]) {
+    tube(`M${side * 4.4} -17.3 L${side * 7.6} -12 ${side * 9} -8`);
+    bolt(side * 4.4, -17.3, 1.25);
+    bolt(side * 7.6, -12, .85);
+    stroke(`M${side * 8} -6 L${side * 9} -8 ${side * 11.2} -7`);
+  }
+  if (twin) {
+    stroke('M-3 -35L-7 -40M3 -35L7 -40');
+    for (const x of [-7, 7]) bolt(x, -41, 1.55, 1.2);
+  } else {
+    stroke('M0 -35L-.6 -40');
+    bolt(-.6, -41, 1.55, 1.2);
+    for (const cx of [-9.7, 9.7]) el('ellipse', {cx, cy:-29, rx:1.2, ry:2.3, fill:white}, body);
+  }
+  stroke('M-8.8 -35Q0 -35.3 8.8 -34.8L8.7 -23Q0 -22.7 -8.8 -23.2Z', 1.38, white);
+  for (const side of [-1, 1]) {
+    bolt(side * 7, -33.2, .5, 0, ink);
+    if (!twin) bolt(side * 3.55, -30, 3.2, .95);
+    bolt(side * 3.55 + (twin ? -.4 : .4), -30, 1.05, 0, ink);
+  }
+  stroke('M-2.4 -26.8l4.8 .1v2.2h-4.8Z M-.8 -26.8v2.2M.8 -26.8v2.2', .75, white);
   return b;
 };
 const paper = (g, x, y, w = 28, h = 36) => {

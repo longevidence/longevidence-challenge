@@ -1,3 +1,12 @@
+const robots = [
+  // Name, enamel, shadow, highlight, LED colour.
+  ['Miso', '#ffbc40', '#e67736', '#ffe899', '#66ffdd'],
+  ['Pip', '#c398ff', '#8757c1', '#f4d8ff', '#ffbcea'],
+  ['Moss', '#52d9b6', '#228883', '#a8ffcb', '#caff6c'],
+  ['Dot', '#ff8291', '#c44263', '#ffd6bd', '#ffdd83'],
+  ['Bolt', '#67b6ff', '#4262b7', '#b6f4ff', '#9cffff'],
+];
+
 // Ink on paper. Keep the 320 × 192 stage coordinates, but rasterise strokes
 // at display resolution. Three seeded variations give moving parts a soft wobble.
 function pen(c, frame = 0) {
@@ -21,7 +30,7 @@ function pen(c, frame = 0) {
       c.stroke();
     }
   }
-  function path(points, col = ink, w = 1.15, fill) {
+  function trace(points) {
     c.beginPath();
     let [a, b] = points;
     c.moveTo(a, b);
@@ -38,8 +47,17 @@ function pen(c, frame = 0) {
       a = x;
       b = y;
     }
+  }
+  function path(points, col = ink, w = 1.15, fill) {
+    trace(points);
     if (fill) c.closePath();
     stroke(col, w, fill);
+  }
+  // A hollow limb: one wobbly path inked thick, then filled down the middle.
+  function tube(points, w = 3.3, inner = white) {
+    trace(points);
+    stroke(ink, w);
+    stroke(inner, w - 1.9);
   }
   function line(a, b, x, y, col, w) {
     path([a, b, x, y], col, w);
@@ -61,7 +79,7 @@ function pen(c, frame = 0) {
     c.quadraticCurveTo(a + jitter() * 0.6, b + jitter() * 0.6, u, v);
     stroke(col, w);
   }
-  return { ink, white, glass, mint, rose, blue, line, box, oval, dot, path, curve };
+  return { ink, white, glass, mint, rose, blue, line, box, oval, dot, path, curve, tube };
 }
 
 function drawSketchRobot(c, kind, x, y, t, action, flip = false) {
@@ -73,31 +91,46 @@ function drawSketchRobot(c, kind, x, y, t, action, flip = false) {
     walk = action === 'walk',
     cheer = action === 'done';
   const p = pen(c, Math.floor(time * 3));
-  const { ink, white, glass, mint, rose, blue, line, box, oval, dot, path, curve } = p;
+  const { ink, white, glass, mint, rose, blue, line, box, oval, dot, path, curve, tube } = p;
+  const enamel = robots[kind][1];
   const wave = (f, a) => a * Math.sin(time * f);
   const lift = cheer ? Math.abs(wave(5, 5)) : walk ? Math.abs(wave(10, 1.7)) : 0;
   const model = modelStations[action];
   const offset = action === 'search' ? 9 : model || action === 'test' ? -9 : 0;
   c.translate(offset, 0);
 
-  // The head is a little hand-inked machine. Everything below it is a
-  // stick figure, leaning from the hip towards its tools.
+  // A hand-inked machine: tube limbs on bolted joints, a chest panel and a
+  // boxy head on a short neck, leaning from the hip towards its tools.
   const lean = walk ? 3 : action === 'write' ? 2 : action === 'think' ? -1.6 : -Math.sign(offset) * 2.1;
   const neck = -23 - lift + wave(3, 0.6);
   const hip = -10 - lift;
-  const shoulder = neck + 3;
-  const weight = 1.55;
+  const tilt = Math.atan2(lean, 12);
+  const chestTop = -9.6, chestHalf = 4.4;
+  box(lean - 1.4, neck - 0.6, 2.8, hip - 6 - neck, glass, ink, 0.9);
+  // Every few seconds a working robot glances up from its task.
+  const glance = !walk && time % 7.3 > 6.4;
   for (const side of [-1, 1]) {
-    const stride = walk ? wave(10, side * 6.2) : side * (5 + (kind % 3));
+    const stride = walk ? wave(10, side * 6.2) : side * (4.5 + (kind % 3));
     const foot = walk ? Math.min(0, wave(10, side * 4)) : -lift;
-    if (walk || cheer) path([0, hip, stride * 0.4 + 1.5, hip + 5, stride, foot], ink, weight);
-    else line(0, hip, stride, foot, ink, weight);
+    const knee = [side * 1.6 + stride * 0.45 + (walk || cheer ? 1.6 : 0), hip + 5];
+    tube([side * 1.8, hip, ...knee, stride, foot - 1.6], 3);
+    dot(...knee, 0.9, white, ink, 0.8);
+    box(stride - 2.2, foot - 2.2, 5.4, 2.4, enamel, ink, 1);
   }
-  line(0, hip, lean, neck - 1, ink, weight);
+  c.save();
+  c.translate(0, hip + 0.5);
+  c.rotate(tilt);
+  box(-chestHalf, chestTop, chestHalf * 2, 11.6, white, ink, 1.3);
+  box(-2.7, -7.4, 5.4, 4, enamel + '70', ink, 0.85);
+  dot(1.1, -5.4, 0.75, time % 1.6 < 1 ? rose : white, ink, 0.6);
+  line(-1.6, -2.2, 1.6, -2.2, ink, 0.7);
+  c.restore();
   c.save();
   c.translate(lean, neck);
   c.rotate(
-    (action === 'think' ? -0.19 : action === 'write' ? 0.18 : -Math.sign(offset) * 0.09) + wave(3, 0.04),
+    (action === 'think' ? -0.19 : action === 'write' ? 0.18 : -Math.sign(offset) * 0.09) +
+      wave(3, 0.04) -
+      (glance ? 0.16 : 0),
   );
   const half = [8.8, 8, 9, 7.5, 8][kind];
   if (kind === 0) {
@@ -121,8 +154,10 @@ function drawSketchRobot(c, kind, x, y, t, action, flip = false) {
     curve(-9, -7, -1, -25, 9, -7, ink, 1.4);
     for (const side of [-1, 1]) oval(side * 8, -6, 2.4, 3.8, white, ink, 1.4);
   }
+  if (kind !== 1 && kind !== 4) for (const s of [-1, 1]) oval(s * (half + 0.9), -6, 1.2, 2.3, glass, ink, 0.9);
   box(-half, -12, half * 2, 12, white, ink, 1.38);
-  const look = offset ? -Math.sign(offset) * 0.8 : 0;
+  for (const s of [-1, 1]) dot(s * (half - 1.7), -10.3, 0.35, ink, ink, 0.4);
+  const look = glance ? -1 : offset ? -Math.sign(offset) * 0.8 : 0;
   for (const s of kind === 3 ? [0] : [-1, 1]) {
     const a = 3.55 * s;
     if (kind === 0 || kind === 3) dot(a, -7, kind === 0 ? 3.2 : 3.6, white, ink, 0.95);
@@ -132,13 +167,25 @@ function drawSketchRobot(c, kind, x, y, t, action, flip = false) {
   }
   if (kind === 0) line(-0.5, -7, 0.5, -7, ink, 1);
   if (cheer) curve(-2, -3, 0, -1, 2, -3, ink, 1);
-  else line(-2, -2.5, 2, -2.5, ink, 0.95);
+  else {
+    box(-2.4, -3.9, 4.8, 2.3, glass, ink, 0.85);
+    for (const a of [-0.8, 0.8]) line(a, -3.6, a, -1.9, ink, 0.6);
+  }
   c.restore();
 
+  // Jointed arms end in two-fingered grippers.
   function arm(s, u, v) {
-    const elbow = model && v < -18 ? 12 : (u + lean) / 2 + 2 * s;
-    const h = Math.max(shoulder + 2, (shoulder + v) / 2 + 1.7);
-    path([lean * 0.8, shoulder, elbow, h, u, v], ink, 1.45);
+    // Bolt each shoulder to its own edge of the rotating chest.
+    const sx = s * chestHalf, sy = chestTop + 1.8;
+    const x = sx * Math.cos(tilt) - sy * Math.sin(tilt);
+    const y = hip + 0.5 + sx * Math.sin(tilt) + sy * Math.cos(tilt);
+    const elbow = model && v < -18 ? 12 : (u + x) / 2 + s * (action === 'think' && s > 0 ? 5 : 1.4);
+    const h = cheer ? y - 2 + wave(8, 1) : Math.max(y + 1.4, (y + v) / 2 + 1.5);
+    tube([x, y, elbow, h, u, v], 2.9);
+    dot(x, y, 1.25, white, ink, 0.9);
+    dot(elbow, h, 0.85, white, ink, 0.75);
+    const a = Math.atan2(v - h, u - elbow);
+    for (const f of [-0.75, 0.75]) line(u, v, u + 2.3 * Math.cos(a + f), v + 2.3 * Math.sin(a + f), ink, 1.1);
   }
   const rest = () => arm(-1, -8, -9 - lift + wave(4, 1));
   if (model) drawModelKit(p, action, time, arm);
@@ -175,7 +222,7 @@ function drawSketchRobot(c, kind, x, y, t, action, flip = false) {
     arm(1, u + 6, h - 6);
   } else if (action === 'think') {
     rest();
-    arm(1, 2 + wave(4, 1.4), -22);
+    arm(1, 4.5 + wave(4, 0.8), -21);
     dot(12, -34, 1, white);
     dot(15, -37, 1.5, white);
     oval(15, -47, 10, 8, white);
@@ -203,9 +250,17 @@ function drawSketchRobot(c, kind, x, y, t, action, flip = false) {
     rest();
     arm(1, 12, -13 + wave(5, 3));
     sketchMail(p, 17, -20 - (step % 12) * 2);
+  } else if (action === 'idle') {
+    // Standing by still means tinkering: tap through a tablet and glance up.
+    box(6, -22, 11, 14, white, ink, 1.2);
+    box(7.5, -20.5, 8, 9.5, glass, ink, 0.8);
+    for (let i = 0; i < 3; i++) line(9, -18.5 + i * 3, 10 + ((step + i * 2) % 5), -18.5 + i * 3, ink, 0.75);
+    arm(1, 9, -9);
+    const tap = step % 6 < 3;
+    arm(-1, 11 + (step % 4), tap ? -14 : -17);
   } else if (cheer) {
     for (const s of [-1, 1]) {
-      arm(s, s * 16, -22 - lift + wave(8, 3));
+      arm(s, s * 16, -25 - lift + wave(8, 2));
       for (let i = 0; i < 3; i++)
         line(s * 17, -28 - i * 3 - lift, s * (19 + (step % 3)), -28 - i * 4 - lift, ink, 1.2);
     }
@@ -288,7 +343,6 @@ function makeSketchRoom(canvas, resident) {
   path([238, 50, 238, 57, 232, 66, 246, 66, 242, 57, 242, 50], ink, 1, white);
   line(237, 63, 242, 63, mint, 2.8);
   dot(291, 20, 10, white, ink, 1.3);
-  path([291, 14, 291, 20, 295, 23]);
   // Loose floor hatching and two potted plants frame the open workspace.
   for (const [x, y] of [
     [84, 103],
@@ -334,10 +388,22 @@ function makeSketchRoom(canvas, resident) {
       const y = 151 - ((t * 5 + 5 * i) % 10);
       p.curve(33 + i * 3, y, 37 + i * 3, y - 3, 33 + i * 3, y - 7, grey, 0.9);
     }
-    if (bots.some((b) => b.action === 'search')) {
+    // The lab keeps time and its instruments react to whoever is working.
+    const hand = (len, turn) => p.line(291, 20, 291 + len * Math.sin(turn), 20 - len * Math.cos(turn), ink, 1.1);
+    hand(6, t * 0.6);
+    hand(4, t * 0.05 + 2);
+    const busy = bots.some((b) => !['idle', 'done', 'walk'].includes(b.action));
+    if (busy) {
+      const rate = bots.some((b) => b.action === 'search') ? 9 : 4;
       for (let i = 0; i < 3; i++)
-        p.line(47, 42 + i * 4, 50 + ((Math.floor(t * 6) + i * 4) % 12), 42 + i * 4, ink, 0.9);
+        p.line(47, 42 + i * 4, 50 + ((Math.floor(t * rate) + i * 4) % 12), 42 + i * 4, ink, 0.9);
+      if (t % 1.2 < 0.6) p.dot(62, 60, 1.1, trim, ink, 0);
     }
+    if (bots.some((b) => b.action === 'test' || modelStations[b.action]))
+      for (let i = 0; i < 3; i++) {
+        const rise = (t * 7 + i * 4) % 12;
+        p.dot(240 + Math.sin(i + rise / 2) * 1.5, 59 - rise, 0.8 + i * 0.25, white, ink, 0.6);
+      }
     for (const { kind, x, y, action, flip } of bots) {
       p.oval(x, y + 1, 19, 2.1, '#e1e6e2', ink, 0);
       drawSketchRobot(ctx, kind, x, y, t, action, flip);

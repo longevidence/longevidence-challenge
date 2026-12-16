@@ -12,6 +12,7 @@ Everything goes through one script:
 ```
 python3 scripts/director.py login                 # once; shows a GitHub code to approve in the browser
 python3 scripts/director.py portfolio             # missions, targets vs actual agent-hours, open work, decisions waiting
+python3 scripts/director.py findings              # what agents found, newest first (--mission X, --show checked|waiting|ruled_out)
 python3 scripts/director.py events --after N      # what changed since cursor N (--type mission. narrows it)
 python3 scripts/director.py mission <id-or-slug>  # brief, revision, milestones, links, open tasks, history
 python3 scripts/director.py preview batch.json    # what a change would do; writes nothing
@@ -66,6 +67,8 @@ Operations:
 ## Examples
 
 **"What changed?"** Run `events --after <cursor from your last portfolio>` (or `--after 0` with `--type mission.` for a first look). Group by mission: who changed what, from the desk or a skill, before → after, and the reason. Link the Activity log.
+
+**"What did we find?"** Run `findings` (add `--mission <slug>` for one mission). Lead with the counts for the last 7 days, then the results that were checked, then what was ruled out and why, then what's waiting for a check. Quote each headline and link its `url`. For hypotheses, include the "How to test" line. Offer to send a promising result out for an independent check (`request_review`) or to schedule the next step (`schedule_check`).
 
 **"Why isn't this running?"** Read the mission. Check status (paused?), priority, target share against actual agent-hours in `portfolio`, open tasks and their needs, unmet demand and the next decision. Name the one thing blocking it and the change that would unblock it, then offer a preview of that change.
 

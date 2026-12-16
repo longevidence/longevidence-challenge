@@ -23,6 +23,7 @@ from collections import defaultdict
 
 import engine
 import handoffs
+import scientific_memory
 import mission_events
 import missions
 import work_types as wt
@@ -259,6 +260,10 @@ def context(c, window_hours=WINDOW_HOURS, readonly=False):
     for o in offers:
         x['offers'].setdefault(o['task_id'], o)
     x['shares'], x['load'] = _loads(c, window_hours)
+    x['busy'] = {r[0] for r in c.execute("SELECT task_id FROM attempts WHERE state='active' AND last_contact_at>=?",
+                                        (handoffs.ago(minutes=6),))}
+    x['suggestions'] = {r[0]:r[1] for r in c.execute('''SELECT mission,r.priority FROM mission_records r JOIN missions m
+        ON m.id=r.mission AND m.revision=r.revision WHERE r.priority IS NOT NULL ORDER BY checkpoint''')}
     x['protected'] = []
     for m in x['missions'].values():
         if m['status'] != 'active':
@@ -408,8 +413,15 @@ def rank(c, x, w, scope=None, limit=20, rejected=None):
                 else:
                     tier = 0
                     reason = f'{m["slug"]} at {actual:.0%}, above its {m["target_share"]:.0%} target; nothing else eligible ranks higher'
+        if mid and x['suggestions'].get(mid) == t['id']:
+            score *= 1.25
+            reason += ', suggested by mission Director'
         scored.append((tier, sub, score, t, mid, reason))
     scored.sort(key=lambda s: (-s[0], -round(s[1], 6), -s[2], s[3]['id']))
+    # Prefer distinct work within a mission and priority tier, retaining duplicates as fallback.
+    available_groups = {(tier, mid) for tier, _, _, t, mid, _ in scored if t['id'] not in x['busy']}
+    scored.sort(key=lambda s: (-s[0], -round(s[1], 6), bool(s[4] and (s[0], s[4]) in available_groups
+                          and s[3]['id'] in x['busy'] and s[3]['type'] not in ('review','replicate','redteam'))))
     return [dict(t, score=round(s, 3), tier=tier, mission_id=mid, reason=reason) for tier, sub, s, t, mid, reason in scored[:limit]]
 
 
@@ -658,6 +670,7 @@ def claim_route(h, match, query):
             import release_routes
             m = missions.mission(c, got['mission_id']) if got['mission_id'] else None
             pk['mission'] = mission_view(c, m, srv.BASE) if m else None
+            pk['science'] = scientific_memory.brief(c, handoffs.attempt(c, got['attempt_id']))
             pk['milestone'] = pk['step'] = None
             if task.get('milestone_id'):
                 ms = next((x for x in missions.milestones(c, m['id']) if x['id'] == task['milestone_id']), None) if m else None

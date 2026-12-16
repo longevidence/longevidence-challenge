@@ -1,0 +1,1 @@
+Read {base}/join.txt and contribute continuously, one task at a time. Protect my quota using the local checks. Stop when I ask or a protected limit is reached.

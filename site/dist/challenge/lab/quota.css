@@ -1,0 +1,83 @@
+#switcher #quotaButton {
+  height:29px; padding:0 8px; border:1.5px solid var(--ink); border-radius:7px;
+  background:#bdf2df; color:#183e34; box-shadow:0 1px var(--ink); display:flex; align-items:center;
+}
+#switcher #quotaButton:hover {background:#94e4c8}
+#quotaPanel {
+  width:min(440px,96vw); max-width:none; max-height:94dvh; overflow:auto;
+  padding:0; border:2px solid #252925; background:#fffefa; color:#242a27;
+  border-radius:18px; box-shadow:3px 4px #242a27; text-align:left;
+  font:700 14px/1.35 Nunito,system-ui,sans-serif;
+}
+#quotaPanel::backdrop {background:#17282080;backdrop-filter:blur(3px)}
+#quotaPanel :is(h2,h3,p,form,fieldset,legend) {margin:0;padding:0;border:0;text-align:left}
+#quotaPanel .qHead,#quotaPanel .qFoot {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 18px;background:#fffefa}
+#quotaPanel .qHead {background:#dbf6ed;border-bottom:2px solid #242a27}
+#quotaPanel h2 {font:900 22px/1.1 Nunito,system-ui,sans-serif;letter-spacing:-.6px}
+#quotaPanel .qHead button {font:800 26px/1 Nunito,sans-serif;width:32px;height:32px;border-radius:50%;border:1.5px solid;background:#fffefa}
+#quotaPanel .qBody {padding:14px 18px 0}
+#quotaPanel :is(p,small,.qFoot span) {display:block;color:#525f59;font-size:13px;font-weight:650;line-height:1.35}
+#quotaPanel :is(legend,h3) {font-size:16px;font-weight:900;padding-top:14px}
+#quotaPanel fieldset label {display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border:1.5px solid #b2bcb6;border-radius:12px;margin:8px 0 0;cursor:pointer}
+#quotaPanel fieldset label:has(:checked) {background:#e2f9ef;border-color:#1d6e58;box-shadow:inset 0 0 0 1px #1d6e58}
+#quotaPanel fieldset b {font-weight:900}
+#quotaPanel input {accent-color:#147357;cursor:pointer}
+#quotaPanel input:not([type=range]) {width:17px;height:17px;margin:2px 0 0;flex:none}
+#quotaPanel .qLimit {display:grid;grid-template-columns:1fr auto;align-items:center;margin-top:8px}
+#quotaPanel output {color:#185440;font-weight:900;background:#dcf3e8;border-radius:8px;padding:3px 9px;font-variant-numeric:tabular-nums}
+#quotaPanel [type=range] {appearance:none;border:0;width:100%;margin:0;grid-column:1/-1;height:32px;background:linear-gradient(to right,#239774 var(--keep),#e2e8e4 var(--keep)) center / 100% 7px no-repeat}
+#quotaPanel [type=range]::-webkit-slider-thumb {appearance:none;width:21px;height:21px;border-radius:50%;background:#fff;border:3px solid #16664f;box-shadow:0 2px #c5dcd3}
+#quotaPanel [type=range]::-moz-range-thumb {background:white;border:3px solid #16664f;border-radius:50%}
+#quotaPanel .qSummary {background:#f2effe;color:#594486;padding:10px 12px;margin-top:12px;border-radius:10px;font-size:13px}
+#quotaPanel .qWarn {background:#fff0d3;color:#784711}
+#quotaPanel .qConfirm:not([hidden]) {display:flex;align-items:start;gap:8px;margin-top:10px}
+#quotaPanel .qFoot {position:sticky;bottom:0;border-top:1px solid #dee5de;margin-top:14px}
+#quotaPanel .qFoot button {background:#17664e;color:white;font-size:14px;font-weight:850;padding:11px 14px;border-radius:10px;white-space:nowrap;flex:none}
+#quotaPanel .qFoot button:disabled {background:#e6ebe7;color:#52635b;cursor:default}
+#quotaPanel :focus-visible {outline:3px solid #8664ce;outline-offset:2px}
+@media (max-width:380px) {#switcher #quotaButton svg {display:none} #switcher {gap:4px} #quotaPanel .qFoot {padding:10px}}
+#quotaPanel {margin:auto}
+#quotaPanel .qFoot button:disabled {opacity:1}
+@media (max-height:590px) and (min-width:380px) {
+  #quotaPanel {max-height:calc(100dvh - 12px)}
+  #quotaPanel .qHead,#quotaPanel .qFoot {padding:6px 12px}
+  #quotaPanel .qBody {padding:6px 12px 0}
+  #quotaPanel :is(legend,h3) {padding-top:5px;font-size:14px}
+  #quotaPanel fieldset label {margin-top:4px;padding:5px 8px}
+  #quotaPanel .qLimit {margin:3px 0;grid-template-columns:75px 1fr 54px;gap:8px}
+  #quotaPanel [type=range] {grid-row:1;grid-column:2}
+  #quotaPanel output {grid-column:3;text-align:center;padding:3px}
+  #quotaPanel .qSummary {margin-top:5px;padding:5px 8px}
+  #quotaPanel .qFoot {margin-top:5px}
+  #quotaPanel .qFoot button {padding:8px 12px}
+}
+#quotaPanel [hidden] {display:none!important}
+#quotaPanel .qPanes, #quotaPanel .qProviders {display:flex;gap:5px;flex-wrap:wrap}
+#quotaPanel .qPanes {margin:10px 14px;padding:4px;background:#edf2ed;border-radius:12px}
+#quotaPanel .qPanes button,#quotaPanel .qProviders button {font-size:14px;font-weight:850;padding:6px 10px;border-radius:8px;min-height:32px}
+#quotaPanel .qPanes button {flex:1}
+#quotaPanel .qPanes [aria-pressed=true] {background:white;box-shadow:0 1px 3px #153c2233}
+#quotaPanel .qProviders button {border:1px solid #c9d3ca}
+#quotaPanel .qProviders [aria-pressed=true] {background:#b6efd6;border-color:#1a6152}
+#quotaPanel .qUsage {padding:3px 16px 18px;font-variant-numeric:tabular-nums}
+#quotaPanel .qProviders {margin-bottom:10px}
+#quotaPanel .qWindow {margin:10px 0;padding:12px;background:#f2f8f3;border:1px solid #cddfd3;border-radius:12px}
+#quotaPanel .qLine {display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}
+#quotaPanel .qLine strong {font-size:21px;letter-spacing:-.6px;color:#175e4b;font-weight:900}
+#quotaPanel .qBar {height:9px;border-radius:10px;background:#d6e0d9;margin:6px 0 8px;overflow:hidden}
+#quotaPanel .qBar i {display:block;height:100%;background:#21b884;border-radius:inherit}
+#quotaPanel .qUsage h3 {margin:14px 0 6px;padding:0}
+#quotaPanel .qUsage small {display:block;font-size:12px;font-weight:700}
+#quotaPanel .qUsage details {border-block-start:1px solid #dde4de}
+#quotaPanel .qUsage summary {display:block;position:relative;cursor:pointer;padding:10px 0 10px 19px}
+#quotaPanel .qUsage summary::before {content:'›';position:absolute;left:2px;top:6px;font-size:20px;line-height:1.25}
+#quotaPanel .qUsage details[open] summary::before {transform:rotate(90deg)}
+#quotaPanel .qAgent {padding:7px 10px;margin:0 0 6px 14px;background:#f5f4fb;border-radius:8px;font-size:13px}
+#quotaPanel .qUsage .qDrop {color:#185440;font-weight:850}
+#quotaPanel .qHelp {margin-top:10px;padding:10px;background:#f6f5ee;border-radius:10px}
+#quotaPanel .qTaskTitle {color:#273431;font-size:13px;margin:3px 0;overflow-wrap:anywhere}
+
+#quotaPanel .qEstimate {color:#116449;font-weight:900}
+#quotaPanel .qUsage .qBasis {background:#f3f5f0;padding:0 10px 2px;border-radius:10px;border:0;margin-top:8px}
+#quotaPanel .qBasis p {margin:6px 0 10px}
+#quotaPanel .qUsage .qPlan {color:#23654f;font-weight:850}

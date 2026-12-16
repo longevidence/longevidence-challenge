@@ -273,6 +273,18 @@ class Routing(Base):
         self.assertEqual(self.claim('b', model='claude-haiku-4-5')['task']['id'], house)
         self.assertEqual(self.claim('c', model='someones-model')['task']['id'], house)   # unknown: neutral, lower id first
 
+    def test_mission_choice_automatically_picks_up_saved_work(self):
+        mission = self.mission('aging', 'itp', priority='P0')
+        self.task('itp', 'audit', mission_id=mission)
+        saved = self.task('itp', 'audit', mission_id=mission)
+        offer = dict(id=7, task_id=saved, mission_id=mission, checkpoint_id=3)
+        with mock.patch.object(handoffs, 'open_offers', return_value=[offer]), \
+             mock.patch.object(handoffs, 'take_offer', return_value=dict(checkpoint_id=3)) as take:
+            got = self.claim('a', choice=dict(kind='mission', id='aging'))
+        self.assertEqual(got['task']['id'], saved)
+        self.assertEqual(got['continuation']['checkpoint_id'], 3)
+        take.assert_called_once_with(mock.ANY, 7, got['attempt_id'])
+
     def test_continuation_offer_is_taken_on_resume_or_when_it_ranks_best(self):
         plain = self.task('other', 'audit')
         offered = self.task('itp', 'audit')

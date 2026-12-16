@@ -159,6 +159,31 @@ class Director(unittest.TestCase):
             return [dict(r) for r in c.execute(f'SELECT * FROM audit_events WHERE {q} ORDER BY id', tuple(where.values()))]
 
     # ---- tests ----
+    def test_findings(self):
+        with server.db() as c:
+            ids = {}
+            for slug, prog, text in (('cpa-sim-value', 'mp-02-frontier', 'Glycerol toxicity tracks membrane permeability.'),
+                                     ('rubisco-kinetics', 'mp-04-frontier', 'Rubisco turnover is limited by assay temperature.')):
+                m = c.execute('SELECT id FROM missions WHERE slug=?', (slug,)).fetchone()[0]
+                task = engine.create_task(c, 'hypothesize', prog, 'Connect the papers', 'Find overlooked links.')
+                c.execute('UPDATE work_tasks SET mission_id=? WHERE id=?', (m, task))
+                ids[slug] = c.execute('''INSERT INTO work_submissions(task_id,type,program_id,result_json,report_md,digest,status,created_at,updated_at)
+                                          VALUES(?,?,?,?,?,?,?,?,?)''', (task, 'hypothesize', prog, json.dumps(dict(statement=text, cheapest_test='Rerun it.')),
+                                                                         '', 'd-' + slug, 'unreviewed', engine.now(), engine.now())).lastrowid
+        self.assertEqual(self.req('/challenge/admin/api/findings')[0], 401)
+        self.assertEqual(self.api('rita', 'findings')[0], 403)
+        code, body = self.api('cryo', 'findings')
+        self.assertEqual(code, 200, body)
+        self.assertEqual([f['id'] for f in body['items']], [ids['cpa-sim-value']])
+        self.assertEqual(body['items'][0]['detail'], 'How to test: Rerun it.')
+        self.assertTrue(body['items'][0]['url'].endswith(f'/challenge/w/{ids["cpa-sim-value"]}'))
+        self.assertEqual(body['counts']['waiting'], 1)
+        self.assertEqual(self.api('cryo', 'findings?mission=rubisco-kinetics')[0], 403)
+        self.assertEqual(self.api('cryo', 'findings?show=bogus')[0], 400)
+        code, body = self.api('founder', 'findings?mission=rubisco-kinetics')
+        self.assertEqual([f['id'] for f in body['items']], [ids['rubisco-kinetics']])
+        self.assertEqual(len(self.api('founder', 'findings')[1]['items']), 2)
+
     def test_roles_and_scopes(self):
         self.assertEqual(self.req('/challenge/admin/api/portfolio')[0], 401)                     # anonymous
         with server.db() as c:

@@ -934,6 +934,9 @@ class Handler(BaseHTTPRequestHandler):
             if p.rstrip('/') in ('/challenge/knowledge','/commons') or p.startswith('/challenge/api/kb/') or p=='/challenge/api/kb':
                 location = p.removeprefix('/challenge') if p.startswith('/challenge/api/') else '/knowledge'
                 return self.send(308,'',extra={'Location': location+('?' + url.query if url.query else '')})
+            if p.rstrip('/') == '/knowledge' and q.get('view') == ['roadmap']:
+                goal = '?' + urllib.parse.urlencode({'goal': q['goal'][0]}) if q.get('goal') else ''
+                return self.send(301, '', extra={'Location': '/challenge/map' + goal + '#landscape'})
             if p.rstrip('/') in ('/knowledge','/api/kb','/mcp') or p.startswith('/api/kb/'):
                 return knowledge_api.handle(self,p,{k:v[0] for k,v in q.items()},BASE,page)
             if p == '/challenge/api/health':

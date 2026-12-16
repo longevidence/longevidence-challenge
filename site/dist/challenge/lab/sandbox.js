@@ -1,4 +1,4 @@
-// Rooms for the Longevidence sandbox: one per CLI the launcher started, each with its own robot.
+// Rooms for the Longevidence sandbox: one per mission, with live process rosters.
 // The feed (sandbox.py) names the rooms and sends each one's updates as JSON lines carrying the
 // action the agent reported, so the animation is never guessed from the wording.
 (() => {
@@ -8,6 +8,8 @@
     const list = JSON.stringify(snapshot.sandbox);
     if (snapshot.sandbox && list !== listed) {
       listed = list;
+      lastFeed = undefined;
+      if (jobs[activeRoom] && !snapshot.sandbox.some(([id]) => id === activeRoom)) overview = true;
       for (const id of Object.keys(jobs)) {
         delete jobs[id];
         delete rooms[id];

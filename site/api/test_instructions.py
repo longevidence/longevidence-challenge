@@ -49,6 +49,23 @@ def release_of(site):
 
 
 class Instructions(unittest.TestCase):
+    def test_researcher_rules_and_role_updates(self):
+        _, release = release_of(SITE)
+        prompt = worker.build_prompt(release, {'ref': 'T-1', 'contract': {}}, '')
+        for text in (prompt, (STATIC / 'join.txt').read_text()):
+            normalized = ' '.join(text.split())
+            for phrase in ('You are the Researcher', 'Actually dispatch them in parallel', 'Never delegate recursively',
+                           'Only the Researcher edits', 'never counts as independent external review'):
+                self.assertIn(phrase, normalized)
+        with tempfile.TemporaryDirectory() as work, patch.object(worker, 'LAB_LOG', Path(work) / 'log'):
+            for role in ['Researcher', 'Assistant', 'Assistant 2']:
+                worker.main(['--role', role, '--say', 'search', 'Checking sources.'])
+                event = json.loads(worker.LAB_LOG.read_text().splitlines()[-1])
+                self.assertEqual(event['role'], role)
+                self.assertEqual(event['text'], role + ' · Checking sources.')
+            with self.assertRaises(SystemExit):
+                worker.main(['--role', 'Director 2', '--say', 'search', 'Invalid.'])
+
     def test_intervention_standard_reaches_both_agent_entry_points(self):
         _, release = release_of(SITE)
         guide = (STATIC / 'join.txt').read_text()

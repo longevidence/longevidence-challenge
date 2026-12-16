@@ -503,7 +503,7 @@ def map_hypotheses(c, m):
             if rows else '<p class="map-summary">No hypotheses yet.</p>')
 
 
-MAP_VIEWS = [('landscape', 'Landscape', 'How areas, programs, missions, questions and records connect.'),
+MAP_VIEWS = [('landscape', 'Landscape', 'Every branch, from research area down to open question. A filled marker means results are on record. Pick a goal to see the questions behind it.'),
              ('priorities', 'Priorities', 'What people chose to push: mission priority and target share, program weight, pinned questions.'),
              ('activity', 'Activity', 'Agent-hours measured in the last 7 days. Solid: routed by Longevidence. Light: chosen by donors. Dashed “?”: claimed, time not measured.'),
              ('evidence', 'Evidence', 'Hypotheses, reproduced estimates, independent observations and contradictions on record.'),
@@ -533,8 +533,58 @@ def map_value(n, view):
     return f'{n["open"]} open task{"" if n["open"] == 1 else "s"}' if n['type'] != 'record' else (n.get('kind') or '').capitalize()
 
 
-def map_landscape(data, focus, view):
-    nodes = data['nodes']
+GOAL_DEFAULTS = {'aging-mechanisms': 'causes', 'aging-interventions': 'treat', 'aging-wedges': 'treat',
+                 'mp-02-frontier': 'repair', 'mp-06-frontier': 'repair'}
+GOAL_LAYERS = {'measurement': 'measure', 'mechanism': 'causes', 'intervention': 'treat'}
+GUIDE_LABELS = {'available': 'Resource available', 'agent_accepted': 'Trial findings', 'falsified': 'Prediction falsified',
+                'changes_requested': 'Revision requested', 'preregistered': 'Test planned', 'inconclusive': 'Inconclusive'}
+
+
+def map_goals(nodes, c=None):
+    """Tag each question with its roadmap goal (the goal's own list, then the parent question, the program, the layer)
+    and with the latest result and next step when its anchor record still has the recorded outcome."""
+    from commons_index import GOALS, GUIDES, NEXT
+    primary = {'q:%d' % i: key for key, info in GOALS.items() for i in info['questions']}
+    index = {n['id']: n for n in nodes}
+
+    def program(n):
+        while n and n['type'] != 'program':
+            n = index.get(n['parent'])
+        return n and n['id'][2:]
+
+    def goal(n):
+        if 'goal' not in n:
+            parent = index.get(n['parent'])
+            n['goal'] = (primary.get(n['id']) or (goal(parent) if parent and parent['type'] == 'question' else None)
+                         or GOAL_DEFAULTS.get(program(n)) or GOAL_LAYERS.get(n.get('layer')))
+        return n['goal']
+    for n in nodes:
+        if n['type'] == 'question':
+            goal(n)
+    for n in nodes:
+        if n.get('goal') is None:
+            n.pop('goal', None)
+        if n['type'] != 'question':
+            continue
+        number = int(n['id'][2:])
+        if number in NEXT:
+            n['decides'] = NEXT[number]
+        if number in GUIDES and c is not None:
+            anchor, expected, topic, result, next_step, _ = GUIDES[number]
+            row = c.execute('SELECT status FROM nodes WHERE id=?', (int(anchor.split('-')[1]),)).fetchone()
+            if row and row['status'] == expected:
+                n['result'] = dict(label=GUIDE_LABELS.get(expected, expected), topic=topic, text=result, next=next_step,
+                                   href=f'/challenge/n/{int(anchor.split("-")[1])}', ref=anchor)
+    present = {n.get('goal') for n in nodes}
+    return [dict(key=key, name=info['name'], aim=info['aim'], why=info['why'], decision=info['decision'],
+                 example='q:%d' % info['example'], count=sum(1 for n in nodes if n.get('goal') == key))
+            for key, info in GOALS.items() if key in present]
+
+
+def map_landscape(data, focus, view, goal='', c=None):
+    nodes = [dict(n) for n in data['nodes']]
+    goals = map_goals(nodes, c)
+    goal = goal if goal in {g['key'] for g in goals} else ''
     kids = {}
     for n in nodes:
         kids.setdefault(n['parent'], []).append(n)
@@ -560,10 +610,14 @@ def map_landscape(data, focus, view):
     tabs = ''.join(f'<a role="tab" href="?view={k}{"&amp;focus=" + E(focus) if focus else ""}#landscape" data-view="{k}" aria-selected="{str(k == view).lower()}">{label}</a>'
                    for k, label, _ in MAP_VIEWS)
     legend = ''.join(f'<p class="lz-legend" data-view="{k}"{"" if k == view else " hidden"}>{E(text)}</p>' for k, _, text in MAP_VIEWS)
-    blob = json.dumps(dict(generated_at=data['generated_at'], period=data['period'], nodes=nodes, focus=focus, view=view),
+    blob = json.dumps(dict(generated_at=data['generated_at'], period=data['period'], nodes=nodes, goals=goals, goal=goal, focus=focus, view=view),
                       ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
     stamp = data['generated_at'][:16].replace('T', ' ')
+    goal_links = ''.join(f'''<a href="?goal={g["key"]}&amp;view={view}#landscape" data-goal="{g["key"]}" aria-pressed="{str(g["key"] == goal).lower()}">
+          <span class="lz-goal-n">{i}</span><b>{E(g["name"])}</b><span class="lz-goal-aim">{E(g["aim"])}</span>
+          <span class="lz-goal-count">{g["count"]} question{"" if g["count"] == 1 else "s"}</span></a>''' for i, g in enumerate(goals, 1))
     return f'''<section id="landscape" class="lz" aria-label="Research landscape">
+        <nav class="lz-goals" aria-label="Research goals">{goal_links}</nav>
         <div class="lz-views" role="tablist" aria-label="Views">{tabs}</div>
         {legend}
         <div class="lz-bar" hidden>
@@ -581,7 +635,7 @@ def map_landscape(data, focus, view):
       </section>'''
 
 
-def map_page(c, base, focus='', view='landscape'):
+def map_page(c, base, focus='', view='landscape', goal=''):
     import portfolio_views
     m = engine.research_map(c, base)
     view = view if view in [k for k, _, _ in MAP_VIEWS] else 'landscape'
@@ -604,7 +658,7 @@ def map_page(c, base, focus='', view='landscape'):
           <p>Follow each branch of aging research from its area down to the questions and the evidence behind them.</p></div>
         <a href="/challenge/queue">Open tasks →</a>
       </header>
-      {map_landscape(data, focus, view)}
+      {map_landscape(data, focus, view, goal, c)}
       <nav class="map-nav" aria-label="Research records">
         <a href="#questions">Questions <span>{total}</span></a>
         <a href="#hypotheses">Hypotheses <span>{sum(m["funnel"].values())}</span></a>

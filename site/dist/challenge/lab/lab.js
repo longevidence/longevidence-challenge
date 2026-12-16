@@ -94,57 +94,47 @@ const demo = [
   ],
 ].map(([agent, action, text, why, to]) => ({ agent, action, text, why, to }));
 
-// Small pixel icons drawn on a common 16×16 grid.
-const icons = {
-  rooms: 'M1 1h6v6H1zm8 0h6v6H9zM1 9h6v6H1zm8 0h6v6H9z',
-  reopen: 'M1 2h2v3h2V3h8v2h2v8H6v-2h7V5H6v2h2v2H1z',
-  computer: 'M1 1h14v10H9v2h4v2H3v-2h4v-2H1z',
-  pin: 'M4 1h8v2h-1v4h2v3H9v4H8v2H7v-6H3V7h2V3H4z',
-  cli: 'M1 3h2v2H1zm2 2h2v2H3zm2 2h2v2H5zM3 9h2v2H3zm-2 2h2v2H1zm6 0h8v2H7z',
-  arrow: 'M4 2h10v10h-2V6h-2V4H4z M8 6h2v2H8zm-2 2h2v2H6zm-2 2h2v2H4zm-2 2h2v2H2zM10 4h2v2h-2z',
-  next: 'M2 2h2v2h3v2h3v4H7v2H4v2H2zM11 2h3v12h-3z',
-  prev: 'M14 2h-2v2H9v2H6v4h3v2h3v2h2zM5 2H2v12h3z',
-  pause: 'M3 2h4v12H3zm6 0h4v12H9z',
-  play: 'M3 1h2v2h3v2h3v2h3v2h-3v2H8v2H5v2H3z',
-  expand: 'M1 1h6v2H3v4H1zm8 0h6v6h-2V3H9zM1 9h2v4h4v2H1zm12 0h2v6H9v-2h4z',
-  log: 'M1 2h3v3H1zm5 0h9v3H6zM1 7h3v3H1zm5 0h9v3H6zM1 12h3v3H1zm5 0h9v3H6z',
-  mute: 'M0 5h4V3h2V1h2v14H6v-2H4v-2H0zm10 0h2v2h-2zm4 0h2v2h-2zm-2 2h2v2h-2zm-2 2h2v2h-2zm4 0h2v2h-2z',
-  sound: 'M0 5h4V3h2V1h2v14H6v-2H4v-2H0zm10 0h2v6h-2zm2-3h2v2h-2zm2 2h2v8h-2zm-2 8h2v2h-2z',
-  heart: 'M1 3h2V1h4v2h2V1h4v2h2v6h-2v2h-2v2H9v2H7v-2H5v-2H3V9H1z',
-  board: 'M2 2h3V1h2V0h2v1h2v1h3v14H2z',
-  check: 'M0 2h2V0h12v2h2v12h-2v2H2v-2H0z',
-  search: 'M1 3h2V1h7v2h2v7h-1v1h2v2h2v2h-3v-2h-2v-2H3v-1H1z',
-  test: 'M5 1h6v2h-1v4h1v1h1v2h2v4h-1v1H3v-1H2v-4h2V8h1V7h1V3H5z',
-  think: 'M4 1h8v1h2v7h-2v2h-1v2H5v-2H4V9H2V3h2zm2 13h4v2H6z',
-  write: 'M1 11h2V9h2V7h2V5h2V3h2V1h3v1h1v3h-2v2h-2v2H9v2H7v2H5v2H1z',
-  assign: 'M0 3h16v10H0z',
-  close:
-    'M2 2h2v2H2zm2 2h2v2H4zm2 2h4v4H6zm4 4h2v2h-2zm2 2h2v2h-2zM2 12h2v2H2zm2-2h2v2H4zm6-6h2v2h-2zm2-2h2v2h-2z',
-  idle: 'M1 7h3v3H1zm6 0h3v3H7zm6 0h3v3h-3z',
-};
-const accents = {
-  computer: '<path fill="#9de9ed" d="M3 3h10v6H3z"/>',
-  pin: '<path fill="#ff8f7a" d="M6 3h4v5H6z"/>',
-  heart:
-    '<path fill="#ff7983" d="M2 4h2V2h2v1h1v2h2V3h1V2h2v2h2v4h-2v2h-2v2H9v1H7v-1H6v-2H4V8H2z"/><path fill="white" d="M4 4h2v2H4z"/>',
+const doodles = {
+  rooms:
+    '<path d="M3.4 3.6q3.8-.4 7 .2l-.2 6.6q-3.4.3-6.9-.1zM13.6 3.4q3.6-.2 7 .3l-.3 6.5q-3.3.4-6.8 0zM3.6 13.6q3.5-.3 6.8.1l.1 6.8q-3.6.2-7-.2zM13.5 13.8q3.6-.4 7 0l-.1 6.6q-3.5.4-6.9-.1z" fill="#c8f0dc"/>',
+  reopen: '<path d="M19.6 12.4A7.6 7.6 0 1 1 16.8 6.3"/><path d="M13.2 6.6l3.8-.4.2-3.9"/>',
+  computer:
+    '<path d="M3 4.2q9-.6 18 .1l-.2 11.2q-8.8.5-17.6 0z" fill="#d6eef7"/><path d="M12 15.6v3.6M7.6 20.2q4.4-.6 8.8 0"/><path d="M6.4 8l2.6 2-2.6 2M10.6 12.4h3" stroke-width="1.5"/>',
+  pin: '<path d="M8.4 3.4q3.8-.6 7.4.2l-1 5.6 3 3.4q-5.6 1-11.8 0l3-3.4z" fill="#f4b3a8"/><path d="M12 12.8l-.2 8.6"/>',
+  cli: '<path d="M4.4 7.2l5 4.6-5 4.8M12 17.4q3.8-.5 7.6 0"/>',
+  arrow: '<path d="M5.4 18.6L18 6M9 5.6q4.8-.4 9.4.2.4 4.6.2 9.2"/>',
+  next: '<path d="M4.6 4.8l10 7.2-10 7.4z" fill="#c8f0dc"/><path d="M19 4.6q.4 7.4 0 14.8"/>',
+  prev: '<path d="M19.4 4.8l-10 7.2 10 7.4z" fill="#c8f0dc"/><path d="M5 4.6q-.4 7.4 0 14.8"/>',
+  pause: '<path d="M7.6 4.4q-.4 7.6 0 15.2M16.4 4.6q.4 7.4 0 15" stroke-width="3.4"/>',
+  play: '<path d="M6.4 3.8q8 3.6 13.6 8.2Q14 16.8 6.6 20.4q-.8-8.4-.2-16.6z" fill="#c8f0dc"/>',
+  expand: '<path d="M3.6 9V3.8h5.2M15.2 3.6h5.2v5.2M20.4 15v5.4h-5.2M8.8 20.4H3.6v-5.2"/>',
+  log: '<path d="M4.2 5.6h.4M4.2 12h.4M4.2 18.4h.4" stroke-width="3"/><path d="M8.6 5.8q5.8-.5 11.4 0M8.6 12q5.4-.4 11.2.1M8.6 18.4q4.6-.4 9 0"/>',
+  mute: '<path d="M2.8 9.2h3.8L11.4 5q.4 7 0 14l-4.8-4.2H2.8z" fill="#fffefa"/><path d="M15 9.4l5.2 5.2M20.2 9.4L15 14.6"/>',
+  sound:
+    '<path d="M2.8 9.2h3.8L11.4 5q.4 7 0 14l-4.8-4.2H2.8z" fill="#fffefa"/><path d="M14.6 9q1.8 3-.1 6M17.4 6.4q3.8 5.6 0 11.2"/>',
+  heart: '<path d="M12 20.2Q3.2 14.6 3.4 8.6q.4-4.6 4.6-4.8 2.8 0 4 3 1.4-3.2 4.2-3 4.2.4 4.4 4.8.2 6-8.6 11.6z" fill="#f4a89c"/>',
   board:
-    '<path fill="#e99c60" d="M3 3h10v12H3z"/><path fill="#fffada" d="M4 4h8v10H4z"/><path d="M5 2h6v3H5zm0 5h6v1H5zm0 2h6v1H5zm0 2h4v1H5z"/><path fill="#aaa0c5" d="M6 2h4v2H6z"/>',
+    '<path d="M4.8 4.6q7.2-.6 14.4 0l-.2 16.2q-7 .5-14 0z" fill="#fff5ce"/><path d="M9 3.4q3-.5 6 0l-.2 2.8q-2.8.3-5.6 0z" fill="#c8f0dc"/><path d="M8 10.4q4-.4 8 0M8 13.6q4-.3 8 .1M8 16.8q2.6-.3 5 0" stroke-width="1.4"/>',
   check:
-    '<path fill="#93e3b2" d="M1 2h1V1h12v1h1v12h-1v1H2v-1H1z"/><path d="M3 7h2v2H3zm2 2h2v2H5zm2-2h2v2H7zm2-2h2v2H9zm2-2h2v2h-2z"/>',
-  search: '<path fill="#86dffc" d="M3 4h1V3h5v1h1v4H9v1H4V8H3z"/><path fill="white" d="M4 4h2v2H4z"/>',
-  test: '<path fill="white" d="M7 3h2v6H7z"/><path fill="#70e6b9" d="M5 9h6v2h2v2H3v-2h2z"/>',
-  think: '<path fill="#ffdb6c" d="M5 2h6v1h1v5h-2v2H6V8H4V3h1z"/><path fill="white" d="M5 4h2v2H5z"/>',
-  write: '<path fill="#ffac59" d="M3 11h2V9h2V7h2V5h2v2H9v2H7v2H5v2H3z"/>',
-  assign: '<path fill="#ffc586" d="M1 5h14v7H1z"/><path fill="none" stroke="currentColor" d="M1 4l7 5 7-5"/>',
+    '<path d="M4 4.4q8-.8 15.8.2.6 7.6-.2 15.2-7.8.6-15.6-.2-.6-7.6 0-15.2z" fill="#c8f0dc"/><path d="M7.4 12.4l3.2 3.4 6.2-7.6" stroke-width="2.2"/>',
+  search:
+    '<path d="M10.2 3.8a6.4 6.4 0 1 1-.1 0z" fill="#d6eef7"/><path d="M15 15.2l5.6 5.4" stroke-width="3"/><path d="M7.2 8.6q.8-1.8 2.8-2" stroke-width="1.4"/>',
+  test: '<path d="M5.6 15.4h12.8l1.4 3q.4 2-1.4 2.2H5.8q-2-.2-1.6-2.2z" fill="#9ee0c0" stroke="none"/><path d="M8.8 3.4q3.2-.4 6.4 0M10 3.6v6L4.4 18.6q-.8 2 1.4 2.2h12.6q2.2-.2 1.4-2.2L14 9.6V3.6"/><path d="M11 12.6h.2M13.4 16.6h.2" stroke-width="2"/>',
+  think:
+    '<path d="M12 2.8q-6.2.2-6.4 6 .1 3.4 2.9 5.4.6.7.7 2.6h5.6q.1-1.9.8-2.6 2.8-2 2.8-5.4-.2-5.8-6.4-6z" fill="#ffe79d"/><path d="M9.4 19.4q2.6-.4 5.4 0M10.2 21.8h3.8M10.4 12.4l1.6-2.2 1.6 2.2" stroke-width="1.5"/>',
+  write:
+    '<path d="M4.4 19.6l1-4.6L16.2 4.2q1.6-1.4 3.1.1 1.4 1.5 0 3.1L8.6 18.4z" fill="#ffd3a1"/><path d="M5.4 15l3.2 3.4M14.4 6l3.4 3.4" stroke-width="1.5"/>',
+  assign:
+    '<path d="M3 6.2q9-.6 18 .1l-.3 11.8q-8.7.5-17.5 0z" fill="#ffe0b8"/><path d="M3.4 6.8l8.6 6.6 8.6-6.7"/>',
+  close: '<path d="M5.4 5.2l13.2 13.6M18.6 5.4L5.2 18.6"/>',
+  idle: '<path d="M5 12.6h.2M12 12h.2M19 12.4h.2" stroke-width="3.6"/>',
 };
 function icon(key) {
   if (modelStations[key]) key = 'test';
   key = { goal: 'board', finding: 'check', done: 'check' }[key] || key;
   return (
-    '<svg aria-hidden="true" viewBox="0 0 16 16" shape-rendering="crispEdges" fill="currentColor"><path d="' +
-    icons[key] +
-    '"/>' +
-    (accents[key] || '') +
+    '<svg class="inkIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+    doodles[key] +
     '</svg>'
   );
 }
@@ -159,7 +149,7 @@ const followCLI = !saved && params.has('live') && !remote;
 const rooms = saved
   ? { recording: { title: 'Recording', events: JSON.parse(saved.textContent), phase: 'replay' } }
   : followCLI
-    ? { home: { title: 'Pocket Lab', events: [], phase: 'live' } }
+    ? { home: { title: 'Longevidence Lab', events: [], phase: 'live' } }
     : { demo: { title: 'Demo', events: demo, phase: 'demo' } };
 let activeRoom = Object.keys(rooms)[0],
   live = followCLI,
@@ -169,6 +159,7 @@ let activeRoom = Object.keys(rooms)[0],
 // the demo its own key so closing it can never suppress the first CLI run.
 const closedKey = 'pocketlab.closed.' + (window.pocketRemote || location.pathname);
 const closedRooms = new Set();
+let installPrompt;
 let showDemoAlongsideCLI = false;
 try {
   showDemoAlongsideCLI = localStorage.getItem(closedKey + '.demo') === 'open';
@@ -186,15 +177,57 @@ const timestamp = (e) =>
   e.at ? new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let sketch = true;
-try {
-  sketch = localStorage.getItem('pocketlab.theme') !== 'pixel';
-} catch {}
-document.documentElement.classList.toggle('sketch', sketch);
+// A real process roster comes from the sandbox heartbeat. Leave recorded rooms alone.
+function phaseText(room) {
+  return room.phase === 'paused' && room.sandbox ? 'Quota paused' : room.phase;
+}
+// History belongs to the task at the selected event. Heartbeats describe only live work.
+function missionCast(room, fallback, event = room?.events?.at(-1), replay = false) {
+  if (!room?.sandbox) return fallback;
+  const submitted = event?.action === 'done';
+  const recorded = (replay || submitted) && Array.isArray(event?.team);
+  let people = room.roster;
+  if (recorded) {
+    const actor = event.assistant || 0;
+    people = [0, ...event.team].map((number) => ({
+      name: number ? 'Assistant ' + number : 'Researcher',
+      kind: number % robots.length,
+      action: submitted ? 'done' : number === actor ? activity(event).action : 'think',
+    }));
+  } else if (room.phase === 'paused') return [];
+  if (!Array.isArray(people)) return fallback;
+  const columns = Math.min(4, people.length);
+  return people.map(({ name, action, kind }, i) => ({
+    kind: kind ?? i % robots.length,
+    action: action ?? (i ? 'idle' : fallback[0]?.action || 'idle'),
+    x: 160 + ((i % columns) - (columns - 1) / 2) * 69,
+    y: people.length > 4 ? 93 + 66 * (Math.floor(i / 4) % 2) : 120,
+    label: name,
+  }));
+}
 function renderer(canvas, resident, scale = 3) {
-  canvas.width = 320 * (sketch ? scale : 1);
-  canvas.height = 192 * (sketch ? scale : 1);
-  return (sketch ? makeSketchRoom : makeRoom)(canvas, resident);
+  canvas.width = 320 * scale;
+  canvas.height = 192 * scale;
+  const scene = makeSketchRoom(canvas, resident);
+  return (t, cast, mail) => {
+    const people = cast.length > 8 && cast[0]?.label
+      ? cast.slice((Math.floor(t / 5) % Math.ceil(cast.length / 8)) * 8).slice(0, 8)
+      : cast;
+    scene(t, people, mail);
+    const ctx = canvas.getContext('2d');
+    ctx.save();
+    ctx.setTransform(canvas.width / 320, 0, 0, canvas.height / 192, 0, 0);
+    ctx.font = 'bold 9px Nunito, sans-serif';
+    ctx.textAlign = 'center';
+    for (const { label, x, y, kind } of people) {
+      if (!label) continue;
+      ctx.fillStyle = robots[kind][1];
+      ctx.fillRect(x - 33, y + 3, 66, 13);
+      ctx.fillStyle = '#19212b';
+      ctx.fillText(label, x, y + 13, 63);
+    }
+    ctx.restore();
+  };
 }
 let paint = renderer($('scene'));
 const dialog = document.querySelector('dialog');
@@ -205,8 +238,9 @@ const waiting = {
   text: 'Waiting for the first update. Use Connect agent to start a goal.',
 };
 let events = rooms[activeRoom].events;
-// Open the sample while the whole team is working. Recorded sessions start at the goal.
-let pos = events === demo ? 8 : 0,
+// A connected room can replay a snapshot while new events arrive.
+let pos = 0,
+  replaying = false,
   playing = !reduced || live;
 let speed = 1,
   elapsed = 0,
@@ -216,16 +250,13 @@ let speed = 1,
 let bots = [],
   current = waiting;
 function portrait(canvas, kind, action = 'idle') {
-  const scale = sketch ? 4 : 1;
+  const scale = 4;
   canvas.width = canvas.height = 44 * scale;
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
-  const drawActor = sketch ? drawSketchRobot : drawRobot;
-  if (sketch) {
-    ctx.translate(22, 41);
-    ctx.scale(0.84, 0.84);
-    drawActor(ctx, kind, 0, 0, 0, action);
-  } else drawActor(ctx, kind, 22, 40, 0, action);
+  ctx.translate(22, 41);
+  ctx.scale(0.84, 0.84);
+  drawSketchRobot(ctx, kind, 0, 0, 0, action);
 }
 const members = agents.map((agent, kind) => {
   const button = document.createElement('button');
@@ -234,7 +265,7 @@ const members = agents.map((agent, kind) => {
     '<canvas width="44" height="44"></canvas><span><strong>' +
     names[agent] +
     '</strong><span class="role">' +
-    (kind ? 'Subagent' : 'Lead') +
+    (kind ? 'Assistant ' + kind : 'Researcher') +
     '</span><small></small></span><i></i>';
   portrait(button.firstChild, kind);
   $('roster').append(button);
@@ -257,17 +288,36 @@ function chirp(notes = [523, 659]) {
     tone.stop(start + 0.15);
   });
 }
+const goLive = document.createElement('button');
+goLive.id = 'goLive';
+goLive.textContent = 'Live';
+goLive.title = 'Jump to the latest update';
+goLive.style.cssText = 'width:auto;padding:0 6px;background:var(--mint);font-weight:bold';
+$('speed').after(goLive);
+function followLatest() {
+  replaying = false;
+  events = rooms[activeRoom].events;
+  playing = true;
+  render(events.length - 1, false);
+}
+goLive.onclick = followLatest;
 function togglePlay(on) {
   playing = on;
-  const title = on ? 'Pause' : live ? 'Follow live' : pos === events.length - 1 ? 'Replay' : 'Play';
+  const last = pos === events.length - 1;
+  const finished = last && current.action === 'done';
+  const title = on ? 'Pause' : last && events.length > 1 && (!live || finished) ? 'Replay' : 'Play';
   $('play').title = title;
   $('play').setAttribute('aria-label', title);
   $('play').innerHTML = icon(on ? 'pause' : 'play');
-  const status = on ? 'replay' : pos === events.length - 1 ? 'complete' : 'paused';
-  const phase = solo() ? rooms[activeRoom].phase : 'Live';
-  $('mode').classList.toggle('live', live && on && (!solo() || running(rooms[activeRoom])));
-  $('mode').textContent = live ? (on ? phase : 'Paused') : (saved ? 'Lab ' : 'Demo ') + status;
-  $('speed').hidden = live;
+  const status = on ? 'replay' : last ? 'complete' : 'paused';
+  const phase = finished ? 'Submitted' : solo() ? phaseText(rooms[activeRoom]) : 'Live';
+  const following = live && on && !replaying;
+  $('mode').classList.toggle('live', following && !finished && (!solo() || running(rooms[activeRoom])));
+  $('mode').textContent = live
+    ? following || (finished && !on) ? phase : on ? 'Replay' : 'Paused'
+    : (saved ? 'Lab ' : 'Demo ') + status;
+  $('speed').hidden = following;
+  goLive.hidden = !live || following;
 }
 function describe(event) {
   const { model, action } = activity(event);
@@ -317,7 +367,7 @@ function render(index, animate = true) {
   const cast = castFor(
     history,
     solo() ? [current.agent] : agents,
-    solo() && playing && !running(rooms[activeRoom]),
+    solo() && playing && !replaying && !running(rooms[activeRoom]),
   );
   tags.forEach((tag, i) => (tag.hidden = members[i].hidden = i >= cast.length));
   bots = cast.map(({ agent, kind, x, y, action, model }, i) => {
@@ -369,7 +419,7 @@ function listUpdates() {
       const words = document.createElement('span');
       const meta = document.createElement('small');
       meta.textContent = [
-        !solo() && names[e.agent] + (e.to ? ' → ' + names[e.to] : ''),
+        e.assistant ? 'Assistant ' + e.assistant : !solo() && names[e.agent] + (e.to ? ' → ' + names[e.to] : ''),
         model || actions[action],
         timestamp(e),
       ]
@@ -468,16 +518,21 @@ function castFor(history, occupants, inactive = false) {
 }
 function draw(dt) {
   for (const [i, p] of bots.entries()) {
+    // Now and then a working robot steps back from its bench to check
+    // something on its tablet, then returns. The offsets stagger the team.
+    const errand =
+      live && !replaying && playing && !reduced && !['idle', 'done'].includes(p.pose) && (clock + 8 + p.kind * 5.3) % 19 < 2.4;
+    const ty = p.ty - (errand ? 12 : 0);
     const dx = p.tx - p.x,
-      dy = p.ty - p.y,
+      dy = ty - p.y,
       d = Math.hypot(dx, dy);
-    const step = Math.min(d, dt * 82);
+    const step = Math.min(d, dt * (live && !replaying ? 82 : 480));
     if (d) {
       p.x = Math.round(p.x + (dx / d) * step);
       p.y = Math.round(p.y + (dy / d) * step);
     }
-    const walking = p.x !== p.tx || p.y !== p.ty;
-    p.action = walking ? 'walk' : p.pose;
+    const walking = p.x !== p.tx || p.y !== ty;
+    p.action = walking ? 'walk' : errand ? 'idle' : p.pose;
     p.flip = walking && dx < 0;
     const tag = tags[i];
     if (tag.lastElementChild) tag.lastElementChild.hidden = walking;
@@ -486,16 +541,21 @@ function draw(dt) {
   }
   let mail;
   const recipient = current.to || (current.action === 'finding' && current.agent !== 'miso' ? 'miso' : null);
-  if (!solo() && recipient && playing && !reduced && elapsed < 2) {
+  if (!solo() && recipient && playing && !reduced && elapsed < 0.8) {
     const from = bots[agents.indexOf(current.agent)],
       to = bots[agents.indexOf(recipient)],
-      f = elapsed / 2;
+      f = elapsed / 0.8;
     mail = {
       x: Math.round(from.x + (to.x - from.x) * f),
       y: Math.round(from.y + (to.y - from.y) * f - 17 - 44 * Math.sin(f * Math.PI)),
     };
   }
-  paint(clock, bots, mail);
+  const room = rooms[activeRoom];
+  const history = replaying || !playing;
+  if (room?.roster || (room?.sandbox && (room.phase === 'paused' || (Array.isArray(current.team) && (history || current.action === 'done'))))) {
+    tags.forEach((tag) => (tag.hidden = true));
+  }
+  paint(clock, missionCast(rooms[activeRoom], bots, current, history), mail);
 }
 function seek(index) {
   playing = false;
@@ -507,11 +567,11 @@ $('next').onclick = () => seek(pos + 1);
 $('progress').oninput = (e) => seek(Number(e.target.value));
 $('play').onclick = () => {
   if (playing) return togglePlay(false);
-  if (live) {
-    playing = true;
-    render(events.length - 1, false);
-  } else if (pos === events.length - 1) render(0, false);
-  togglePlay(live || events.length > 1);
+  const last = pos >= events.length - 1;
+  if (live && last && (current.action !== 'done' || events.length < 2)) return followLatest();
+  replaying = live;
+  if (last) render(0, false);
+  togglePlay(events.length > 1);
 };
 
 $('speed').onclick = () => {
@@ -537,11 +597,27 @@ $('expand').onclick = async () => {
 };
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') $('player').classList.remove('large');
+  // The Mac menu bar owns these shortcuts. The Linux and Windows app has no menu bar.
+  const shortcut = window.pocketShortcuts && e.ctrlKey && !e.altKey && !e.shiftKey && shortcuts[e.key.toLowerCase()];
+  if (shortcut) {
+    e.preventDefault();
+    shortcut();
+  }
 });
+const shortcuts = {
+  t: () => showMenu(),
+  1: () => {
+    dialog.close();
+    showRooms();
+  },
+  r: () => showClosedRooms(),
+  k: () => showComputer(),
+  p: () => tellHost({ action: 'pin' }),
+};
 function openDialog(title) {
   $('detail').replaceChildren();
   $('modalTitle').textContent = title;
-  $('back').hidden = title === 'Pocket Lab';
+  $('back').hidden = title === 'Longevidence Lab';
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
   $('modalTitle').focus({ preventScroll: true });
@@ -549,47 +625,38 @@ function openDialog(title) {
 // The preview is independent of the feed, clock, and paused timeline.
 let previewTime = 0;
 function previewModels() {
-  const drawActor = sketch ? drawSketchRobot : drawRobot;
   document.querySelectorAll('.modelPreview canvas').forEach((canvas, kind) => {
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, 64, 60);
-    drawActor(ctx, kind, 32, 55, previewTime, canvas.dataset.station);
+    drawSketchRobot(ctx, kind, 32, 55, previewTime, canvas.dataset.station);
   });
 }
-function refreshPicker() {
-  for (const button of document.querySelectorAll('[data-theme]')) {
-    button.setAttribute('aria-pressed', String((button.dataset.theme === 'sketch') === sketch));
-  }
+function preparePreviews() {
   for (const canvas of document.querySelectorAll('.modelPreview canvas')) {
-    const scale = sketch ? 4 : 1;
+    const scale = 4;
     canvas.width = 64 * scale;
     canvas.height = 60 * scale;
     canvas.getContext('2d').scale(scale, scale);
   }
   previewModels();
 }
-function chooseTheme(next) {
-  if (sketch === next) return;
-  sketch = next;
-  document.documentElement.classList.toggle('sketch', sketch);
-  try {
-    localStorage.setItem('pocketlab.theme', sketch ? 'sketch' : 'pixel');
-  } catch {}
-  paint = renderer($('scene'), solo()?.[2]);
-  for (const [id, tile] of tiles) tile.paintTile = renderer(tile.frame, jobs[id]?.[2], 2);
-  members.forEach((row, i) => portrait(row.firstChild, i));
-  portrait($('portrait'), robotId(current.agent), current.action === 'done' ? 'done' : 'idle');
-  if (overview) drawTiles(overviewTick / 10);
-  else draw(0);
-  refreshPicker();
+function watchDemo(event) {
+  event.preventDefault();
+  rooms.demo ??= { title: 'Demo', events: demo, phase: 'demo' };
+  closedRooms.delete('demo');
+  showDemoAlongsideCLI = true;
+  dialog.close();
+  selectRoom('demo');
 }
 function showMenu() {
-  openDialog('Pocket Lab');
+  openDialog('Longevidence Lab');
   $('detail').append($('menu').content.cloneNode(true));
-  for (const button of document.querySelectorAll('[data-theme]')) {
-    button.onclick = () => chooseTheme(button.dataset.theme === 'sketch');
-  }
-  refreshPicker();
+  const watch = document.createElement('button');
+  watch.id = 'watchDemo';
+  watch.innerHTML = icon('play') + 'Watch demo';
+  watch.onclick = watchDemo;
+  $('previewButton').before(watch);
+  offerInstall();
   $('previewButton').onclick = showPreviews;
   $('boardButton').hidden = $('logButton').hidden = overview;
   $('boardButton').onclick = showBoard;
@@ -606,9 +673,9 @@ function showMenu() {
   $('connect').onclick = showAgentSetup;
   $('computer').hidden = $('pin').hidden = !window.pocketDesktop;
   if (window.pocketDesktop) {
-    $('computer').querySelector('small').textContent = window.pocketRemote || 'This Mac';
+    $('computer').querySelector('small').textContent = window.pocketRemote || thisComputer;
     $('computer').onclick = showComputer;
-    $('pin').onclick = () => window.webkit.messageHandlers.lab.postMessage({ action: 'pin' });
+    $('pin').onclick = () => tellHost({ action: 'pin' });
     updatePin(window.pocketPinned);
   }
 }
@@ -618,11 +685,16 @@ function updatePin(pinned) {
   $('pin').setAttribute('aria-pressed', String(pinned));
   $('pin').querySelector('small').textContent = pinned ? 'On' : 'Off';
 }
+// The Mac app listens through WebKit. The Linux and Windows app uses pywebview.
+const tellHost = (message) =>
+  window.pywebview ? window.pywebview.api.post(message) : window.webkit.messageHandlers.lab.postMessage(message);
+const thisComputer = window.pocketLocalName || 'This Mac';
 function showComputer() {
   openDialog('Computer');
   $('detail').append($('computerSetup').content.cloneNode(true));
   $('host').value = window.pocketRemote;
-  const connect = (host) => window.webkit.messageHandlers.lab.postMessage({ action: 'computer', host });
+  $('local').textContent = 'Use ' + thisComputer.replace('This', 'this');
+  const connect = (host) => tellHost({ action: 'computer', host });
   $('computerForm').onsubmit = (e) => {
     e.preventDefault();
     if ($('host').value.trim()) connect($('host').value.trim());
@@ -647,14 +719,14 @@ function showPreviews() {
       '</span>';
     document.querySelector('.modelPreview').append(card);
   }
-  refreshPicker();
+  preparePreviews();
 }
 function showLog(agent) {
   openDialog(
     solo()
       ? solo()[0] + ' log'
       : agent
-        ? names[agent] + ' · ' + (agent === 'miso' ? 'Lead agent' : 'Subagent')
+        ? names[agent] + ' · ' + (agent === 'miso' ? 'Researcher' : 'Assistant ' + agents.indexOf(agent))
         : 'Activity log',
   );
   for (let i = pos; i >= 0 && events.length; i--) {
@@ -683,7 +755,7 @@ function showAgentSetup() {
   openDialog('Connect your agent');
   $('detail').append($('setup').content.cloneNode(true));
   if (compact) $('detail').append(document.querySelector('header a.join').cloneNode(true));
-  if (location.protocol === 'file:') $('demoLink').remove();
+  $('demoLink').onclick = watchDemo;
   if (remote) {
     $('detail').querySelector('p').textContent =
       'This viewer follows ' +
@@ -720,17 +792,28 @@ function tick() {
     }
     return;
   }
-  if (!$('connection').hidden) return;
+  if (!$('connection').hidden && (overview || (live && !replaying))) return;
   if (overview) {
     if (!reduced && ++overviewTick % 2 === 0) drawTiles(overviewTick / 10);
     return;
   }
-  if (!playing) return;
+  if (!playing) {
+    // Animate the selected submission without advancing the replay slider.
+    if (!reduced && current.action === 'done' && Array.isArray(current.team) && elapsed < 6) {
+      elapsed += 0.1;
+      clock += 0.1;
+      draw(0);
+    }
+    return;
+  }
   const dt = 0.1 * speed;
   elapsed += dt;
   if (!reduced) clock += dt;
-  if (!live && elapsed >= 7) {
-    if (pos === events.length - 1) return togglePlay(false);
+  if ((!live || replaying) && elapsed + 1e-6 >= (current.action === 'done' ? 4 : 1)) {
+    if (pos === events.length - 1) {
+      if (live && current.action !== 'done') return followLatest();
+      return togglePlay(false);
+    }
     render(pos + 1);
     chirp(current.action === 'done' ? [523, 659, 784, 1046] : [523, 659]);
   } else if (!reduced) draw(dt);
@@ -746,7 +829,7 @@ async function sync() {
       updateHome(data);
       tag = response.headers.get('ETag');
     }
-    $('mode').textContent = playing ? 'Live' : 'Paused';
+    if (live && playing && !replaying && current.action !== 'done') $('mode').textContent = 'Live';
   } catch {
     $('mode').textContent = 'Reconnecting';
   } finally {
@@ -757,14 +840,33 @@ async function sync() {
 // Diff by room so a neighbour's activity never moves a paused timeline.
 let lastFeed;
 window.receiveFeed = (snapshot) => {
-  const { rooms: incoming, events: cli } = snapshot;
-  if (!incoming || !Array.isArray(cli)) throw new Error('Invalid Pocket Lab feed');
+  const { rooms: incoming, sandbox } = snapshot;
+  // A Docker viewer supplies its own room list. Older app versions receive
+  // a copy of the first worker in events, so avoid displaying it twice.
+  const cli = sandbox ? [] : snapshot.events;
+  if (!incoming || !Array.isArray(cli)) throw new Error('Invalid Longevidence Lab feed');
+  if (Array.isArray(sandbox)) {
+    if (!showDemoAlongsideCLI) closedRooms.add('demo');
+    for (const id of Object.keys(jobs)) {
+      if (jobs[id][3] !== 'sandbox' || sandbox.some(([key]) => key === id)) continue;
+      delete jobs[id];
+      delete rooms[id];
+      roomOrder.splice(roomOrder.indexOf(id), 1);
+      if (activeRoom === id) overview = true;
+    }
+    for (const [id, title] of sandbox) {
+      if (!/^(codex|agy|claude|opencode|mission)(-\d+)?$/.test(id) || jobs[id]) continue;
+      const index = roomOrder.indexOf('home');
+      jobs[id] = [title, 'Waiting for a task.', index % robots.length, 'sandbox'];
+      roomOrder.splice(index, 0, id);
+    }
+  }
   const changes = {};
   for (const id of Object.keys(jobs)) {
     const current = incoming[id],
       previous = lastFeed?.rooms[id];
     if (current && typeof current.log === 'string' && typeof current.phase === 'string') {
-      if (current.log !== previous?.log || current.phase !== previous?.phase) changes[id] = current;
+      if (current.log !== previous?.log || current.phase !== previous?.phase || JSON.stringify(current.roster) !== JSON.stringify(previous?.roster)) changes[id] = current;
     } else if (previous) {
       changes[id] = { phase: 'offline', log: previous.log };
     }
@@ -773,7 +875,7 @@ window.receiveFeed = (snapshot) => {
     if (cli.length || !Object.keys(incoming).length || lastFeed?.events.length) updateHome(cli);
   }
   if (Object.keys(changes).length) window.loadRooms(changes);
-  lastFeed = snapshot;
+  lastFeed = { rooms: incoming, events: cli };
 };
 window.connectionStatus = (status) => {
   $('connection').textContent = status;
@@ -783,7 +885,7 @@ window.connectionStatus = (status) => {
 async function syncRooms() {
   try {
     if (document.hidden) return;
-    const response = await fetch('/feed', {
+    const response = await fetch('feed', {
       headers: tag ? { 'If-None-Match': tag } : {},
       signal: AbortSignal.timeout(6000),
     });
@@ -794,7 +896,10 @@ async function syncRooms() {
     }
     window.connectionStatus('');
   } catch {
-    window.connectionStatus('Reconnecting to ' + location.host + '…');
+    if (activeRoom === 'demo' && !overview) {
+      window.connectionStatus('');
+      $('mode').textContent = 'Offline demo';
+    } else window.connectionStatus('Reconnecting to ' + location.host + '…');
   } finally {
     setTimeout(syncRooms, 2500);
   }
@@ -817,8 +922,8 @@ function drawTiles(t) {
     else if (h < 64) w = Math.min(320, Math.round((h = 64) * aspect));
     h = Math.min(192, h);
     // Keep side stations visible in portrait mosaics.
-    const left = team ? 0 : Math.max(0, Math.min(cast[0].x - w / 2, 320 - w));
-    const top = team ? Math.min(40, 192 - h) : Math.max(0, Math.min(cast[0].y - 21 - h / 2, 192 - h));
+    const left = team ? 0 : Math.max(0, Math.min((cast[0]?.x ?? 160) - w / 2, 320 - w));
+    const top = team ? Math.min(40, 192 - h) : Math.max(0, Math.min((cast[0]?.y ?? 120) - 21 - h / 2, 192 - h));
     if (canvas.width !== w * scale || canvas.height !== h * scale) {
       canvas.width = w * scale;
       canvas.height = h * scale;
@@ -873,9 +978,11 @@ function showRooms() {
   document.documentElement.classList.add('overview');
   const available = roomOrder.filter((id) => rooms[id]);
   const open = available.filter((id) => !closedRooms.has(id));
+  // A mosaic of one is just a detour. Open the room itself.
+  if (open.length === 1) return selectRoom(open[0]);
   $('mosaic').hidden = !open.length;
   $('noRooms').hidden = !!open.length;
-  $('roomTitle').textContent = 'Research rooms';
+  $('roomTitle').textContent = 'Longevidence Lab';
   $('mosaic').classList.toggle('fewRooms', open.length < 5);
   for (const [id, tile] of tiles) {
     if (!open.includes(id)) {
@@ -905,18 +1012,18 @@ function showRooms() {
     }
     const tile = tiles.get(id);
     const { button } = tile;
-    const team = !jobs[id];
+    const team = !jobs[id] || room.roster?.length > 1 || (room.events.at(-1)?.action === 'done' && room.events.at(-1).team?.length > 0);
     const sample = room.phase === 'demo';
     const history = sample ? demo.slice(0, 9) : room.events;
-    tile.cast = castFor(history, team ? agents : [room.events[0].agent], !team && !running(room));
+    tile.cast = missionCast(room, castFor(history, !jobs[id] ? agents : [room.events[0].agent], !team && !running(room)));
     button.classList.toggle('active', running(room));
     button.classList.toggle('teamTile', team);
-    const x = tile.cast[0].x;
+    const x = tile.cast[0]?.x ?? 160;
     button.firstChild.style.objectPosition = team ? 'center' : x < 80 ? 'left' : x > 240 ? 'right' : 'center';
     button.querySelector('b').textContent = room.title;
     const latest = room.phase === 'demo' ? demo[8] : room.events.at(-1);
     const cue = latest && activity(latest);
-    const label = running(room)
+    const label = room.sandbox && latest?.action === 'done' ? 'Submitted' : running(room)
       ? cue?.model ||
         modelStations[cue?.action]?.title ||
         {
@@ -930,14 +1037,16 @@ function showRooms() {
           done: 'Finished',
         }[latest?.action]
       : null;
-    const brief = [sample ? 'Sample replay' : label || room.phase, timestamp(latest || {})]
+    const brief = [sample ? 'Sample replay' : label || phaseText(room), timestamp(latest || {})]
       .filter(Boolean)
       .join(' · ');
     button.querySelector('small em').textContent = brief;
     button.querySelector('small i').innerHTML = latest ? icon(cue.action) : '';
     button.querySelector('small i').hidden = !latest;
-    button.title = room.phase + ' · ' + (latest?.text || room.title);
-    button.querySelector('span').textContent = latest?.text || room.title;
+    button.title = (room.roster || []).map((p) => [p.name, p.provider, p.task].join(' · ')).join('\n') || room.phase + ' · ' + (latest?.text || room.title);
+    button.querySelector('span').textContent = room.sandbox && room.phase === 'paused' && latest?.action !== 'done'
+      ? 'Waiting for quota. Work resumes automatically when the budget allows.'
+      : latest?.text || room.title;
   }
   drawTiles(0);
 }
@@ -953,23 +1062,24 @@ function selectRoom(id) {
 
   events = room.events;
   live = room.phase !== 'demo' && room.phase !== 'replay';
+  replaying = false;
   playing = live || !reduced;
   speed = 1;
   $('speed').textContent = '1×';
-  render(live ? events.length - 1 : saved ? 0 : 8, false);
+  render(live ? events.length - 1 : 0, false);
 }
 function updateHome(data) {
   const reset = rooms.home?.events[0]?.at !== data[0]?.at;
   const firstRun = !rooms.home;
-  rooms.home = { title: 'Pocket Lab', events: data, phase: 'live' };
+  rooms.home = { title: 'Longevidence Lab', events: data, phase: 'live' };
   // Replace the sample on first connection. It remains recoverable from Reopen.
   if (firstRun && rooms.demo && !showDemoAlongsideCLI) closedRooms.add('demo');
   if (overview) return showRooms();
-  if (firstRun && activeRoom === 'demo') {
+  if (firstRun && activeRoom === 'demo' && !showDemoAlongsideCLI) {
     if (closedRooms.has('home')) return showRooms();
     return selectRoom('home');
   }
-  if (activeRoom !== 'home') return;
+  if (activeRoom !== 'home' || replaying) return;
   events = data;
   render(playing || reset ? events.length - 1 : pos, !reset && playing);
   if (playing && events.length) chirp();
@@ -982,13 +1092,15 @@ window.loadSession = (text) =>
       .map((line) => JSON.parse(line)),
   );
 window.loadRooms = (changes) => {
-  for (const [id, { phase, log }] of Object.entries(changes)) {
+  for (const [id, { phase, log, roster }] of Object.entries(changes)) {
     if (!jobs[id]) continue;
-    rooms[id] = { title: jobs[id][0], phase, events: roomEvents(id, log) };
+    rooms[id] = { title: jobs[id][0], phase, roster, sandbox: /^(codex|agy|claude|opencode|mission)(-\d+)?$/.test(id), events: roomEvents(id, log) };
   }
   $('allRooms').hidden = false;
   if (!started || overview) showRooms();
   else if (changes[activeRoom]) {
+    // Keep a selected historical event stable when another task replaces the log.
+    if (replaying || (!playing && rooms[activeRoom].sandbox)) return;
     events = rooms[activeRoom].events;
     render(playing ? events.length - 1 : pos, playing);
     if (playing) chirp();
@@ -1023,9 +1135,12 @@ function showBoard() {
 }
 
 render(pos, false);
-if (closedRooms.has(activeRoom)) showRooms();
+if (closedRooms.has(activeRoom) && navigator.onLine) showRooms();
 if (saved) $('credit').textContent = 'Recorded session · ' + events.length + ' events';
-if (remote) {
+if (!navigator.onLine && rooms.demo) {
+  $('mode').textContent = 'Offline demo';
+  window.addEventListener('online', () => location.reload(), { once: true });
+} else if (remote) {
   window.connectionStatus('Connecting to ' + (window.pocketRemote || location.host) + '…');
   if (!window.pocketDesktop) syncRooms();
 } else if (followCLI) {
@@ -1034,3 +1149,32 @@ if (remote) {
   sync();
 }
 setInterval(tick, 100);
+
+// Keep native webviews and exported recordings independent of the installed web app.
+if (!saved && !window.pocketDesktop && isSecureContext && /^https?:$/.test(location.protocol)
+    && 'serviceWorker' in navigator && !location.pathname.includes('/view/')) {
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+    .catch(error => console.warn('Offline Lab unavailable', error));
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    installPrompt = event;
+    if (dialog.open && $('watchDemo')) offerInstall();
+  });
+  window.addEventListener('appinstalled', () => {
+    installPrompt = null;
+    $('installLab')?.remove();
+  });
+}
+
+function offerInstall() {
+  if (!installPrompt || $('installLab')) return;
+  const button = document.createElement('button');
+  button.id = 'installLab';
+  button.innerHTML = icon('computer') + 'Install Longevidence Lab';
+  button.onclick = () => {
+    installPrompt.prompt();
+    installPrompt = null;
+    button.remove();
+  };
+  $('watchDemo').before(button);
+}

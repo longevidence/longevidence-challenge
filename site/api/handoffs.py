@@ -106,8 +106,13 @@ def _seconds_since(iso):
 
 # ---------- schema ----------
 
+import scientific_memory
+
+
 def migrate(c):
+    scientific_memory.migrate(c)
     for stmt in (
+
         '''CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY AUTOINCREMENT, lease_hash TEXT NOT NULL, task_id INTEGER NOT NULL,
            account_id INTEGER, mission_id INTEGER, mission_revision INTEGER, program_id TEXT, parent_attempt_id INTEGER,
            parent_checkpoint_id INTEGER, model TEXT, hardware_json TEXT NOT NULL DEFAULT '{}', choice_json TEXT NOT NULL DEFAULT '{"kind":"auto"}',
@@ -427,7 +432,7 @@ def status(c, a, base):
     successor = None
     if a['branch_id'] and c.execute('SELECT 1 FROM branches WHERE id=? AND root_attempt_id=? AND parent_branch_id IS NOT NULL', (a['branch_id'], a['id'])).fetchone():
         successor = 'Someone else continued your earlier branch. You are on a parallel branch; both are kept.'
-    return dict(ok=True, server_time=now(), attempt_id=a['id'], state=a['state'], branch_id=a['branch_id'], stalled=stalled,
+    return dict(science=scientific_memory.brief(c, a), ok=True, server_time=now(), attempt_id=a['id'], state=a['state'], branch_id=a['branch_id'], stalled=stalled,
                 last_contact_at=a['last_contact_at'], last_progress_at=a['last_progress_at'], last_checkpoint=_last(c, a['last_checkpoint_id']),
                 mission_revision=rev, attempt_mission_revision=a['mission_revision'], revision_diff=diff, stop=stop,
                 note=' '.join(x for x in (note, successor) if x) or None)
@@ -711,6 +716,7 @@ def commit(c, account, body, channel='api'):
                     (a['id'], a['branch_id'], a['task_id'], account['id'], rid, digest, kind, parent, a['mission_id'], rev, release, notes,
                      json.dumps(manifest, ensure_ascii=False), sum(f['size'] for f in manifest['files']), now()))
     cid = cur.lastrowid
+    scientific_memory.publish(c, a, cid, manifest['files'], rev)
     c.executemany('INSERT INTO checkpoint_files(checkpoint_id,path,sha256,size) VALUES(?,?,?,?)',
                   [(cid, f['path'], f['sha256'], f['size']) for f in manifest['files']])
     c.execute('UPDATE attempts SET last_checkpoint_id=?, mission_revision=?, release_digest=COALESCE(?, release_digest) WHERE id=?',
