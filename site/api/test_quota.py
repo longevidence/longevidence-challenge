@@ -121,6 +121,27 @@ class MissionAssignmentTests(unittest.TestCase):
                              [body, dict(body, choice=dict(kind='auto')), body])
             self.assertEqual(body['choice']['id'], 'cryo')
 
+    def test_fallback_keeps_the_reason_in_plain_words(self):
+        empty = dict(no_tasks=True, scope=dict(kind='mission', id='cryo', title='Cryoprotectant simulation'),
+                     skipped={'already worked on by you': 4, 'hardware': 2})
+        with patch.object(worker, 'call', side_effect=[(404, empty), (201, dict(lease='other'))]):
+            reply = worker.claim_next('base', dict(choice=dict(kind='mission', id='cryo')))[1]
+        self.assertEqual(reply['fallback_why']['scope']['title'], 'Cryoprotectant simulation')
+        self.assertEqual(worker.skipped_line(reply['fallback_why']),
+                         'It has 6 open tasks: 4 you already worked on, 2 need more hardware than this machine has.')
+        self.assertEqual(worker.skipped_line({'skipped': {'hardware': 1}}),
+                         'It has 1 open task: 1 needs more hardware than this machine has.')
+        self.assertEqual(worker.result_line('test', dict(outcome='falsified', decisive_result='No survival gain past 80.')),
+                         'falsified: No survival gain past 80.')
+
+    def test_say_detail_reaches_the_log(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(worker, 'LAB_LOG', Path(d) / 'log.jsonl'):
+            worker.main(['--role', 'Researcher', '--say', 'search', 'Reading the register study',
+                         '--detail', 'The bypass register paper. Checking survival past 10 years. ' + 'x' * 2000])
+            row = json.loads((Path(d) / 'log.jsonl').read_text())
+        self.assertEqual(row['text'], 'Researcher · Reading the register study')
+        self.assertEqual(len(row['detail']), 1000)
+
     def test_no_scope_escape_on_error_or_explicit_constraints(self):
         body = dict(choice=dict(kind='mission', id='cryo'))
         for code, request, strict in [(401, body, False), (429, body, False), (404, body, True),

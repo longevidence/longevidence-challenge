@@ -105,6 +105,10 @@
       <button id="roomList"><i data-icon="rooms"></i>All rooms</button>
       <button id="reopenRooms"><i data-icon="reopen"></i>Reopen rooms<small></small></button>
     </div>
+    <div class="menuGroup" id="sandboxGroup" hidden>
+      <button id="workersButton" hidden><i data-icon="workers"></i>Workers<small></small></button>
+      <button id="contribButton"><i data-icon="contrib"></i>My contributions</button>
+    </div>
     <div class="menuGroup">
       <button id="connect"><i data-icon="cli"></i>Connect agent</button>
       <button id="computer"><i data-icon="computer"></i>Computer<small></small></button>
@@ -124,12 +128,12 @@
     <p>Run the local viewer from the <code>lab</code> folder, then open the address it prints.</p>
     <pre>python3 lab.py serve</pre>
     <p>Give your CLI agent these instructions from the same folder.</p>
-    <pre id="prompt">Use python3 lab.py to show your research in Longevidence Lab. Start with python3 lab.py goal "your question". Report milestones as miso (Researcher), pip (Assistant 1) or moss (Assistant 2). Use brief, public summaries. Examples:
+    <pre id="prompt">Use python3 lab.py to show your research in Longevidence Lab. Start with python3 lab.py goal "your question". Report milestones as miso (Researcher), pip (Assistant 1) or moss (Assistant 2). Keep the main text to a few plain words; it shows over the robot. Put the full story in --detail: name the exact paper, dataset or model, say why, and say what you found. Examples:
 
 python3 lab.py miso assign "Check the data" --to pip
-python3 lab.py pip search "Reading the source" --why "We need the original figures."
+python3 lab.py pip search "Reading the source" --detail "The CDC life tables the calculator cites. We need the original figures to rebuild its input file."
 python3 lab.py moss test "Reviewing the model output" --model CellGemma
-python3 lab.py pip finding "All input rows match."
+python3 lab.py pip finding "All input rows match" --detail "Every row of the rebuilt file matches the calculator's input byte for byte."
 
 For model runs use test --model with the actual model name. Other actions are think, write and done. Use assign when delegating actual work. End with miso done and the outcome.</pre>
     <button class="raised join" id="copy">Copy instructions</button>

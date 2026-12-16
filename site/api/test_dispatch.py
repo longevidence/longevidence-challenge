@@ -462,6 +462,28 @@ class Routes(Base):
         code, res = self.call('/challenge/api/work/claim', dict(caps=CAPS, protocol=2, choice=dict(kind='planet', id='x')), 'a')
         self.assertEqual(code, 400)
 
+    def test_chosen_scope_404_explains_skips(self):
+        m = self.mission('cryo-sim', 'cryo')
+        self.task('cryo', 'build', mission_id=m, needs=dict(gpu_memory_gb=80))
+        self.task('cryo', 'audit', mission_id=m)
+        self.task('other', 'audit')
+        code, first = self.call('/challenge/api/work/claim', dict(caps=CAPS, protocol=2, types=['audit'], hardware=BIG,
+                                                                  choice=dict(kind='mission', id='cryo-sim')), 'a')
+        self.assertEqual(code, 201, first)
+        code, res = self.call('/challenge/api/work/claim', dict(caps=CAPS, protocol=2, hardware=BIG,
+                                                                choice=dict(kind='mission', id='cryo-sim')), 'a')
+        self.assertEqual(code, 404, res)
+        self.assertEqual(res['scope']['title'], 'Mission cryo-sim')
+        self.assertEqual(res['skipped'], {'already worked on by you': 1, 'hardware': 1})
+
+    def test_claim_explains_routing(self):
+        m = self.mission('flagship', 'cryo', priority='P0', target_share=0.2)
+        self.task('cryo', 'audit', mission_id=m)
+        code, res = self.call('/challenge/api/work/claim', dict(caps=CAPS, protocol=2, hardware=BIG), 'a')
+        self.assertEqual(code, 201, res)
+        self.assertIn('donated agent time against a 20% target', res['task']['routing']['explanation'])
+        self.assertEqual(dispatch.explain('donor chose mission x, score 1.00'), 'It is the best open task in the mission you chose.')
+
     def test_mission_choices(self):
         m = self.mission('flagship', 'cryo', priority='P0')
         self.task('cryo', 'build', mission_id=m, needs=dict(gpu_memory_gb=24))

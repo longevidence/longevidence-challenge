@@ -894,7 +894,8 @@ class Engine(unittest.TestCase):
             lab = Path(work) / '.longevidence'
             events = [json.loads(line) for line in (lab / 'pocket-lab.jsonl').read_text().splitlines()]
             self.assertEqual([e['action'] for e in events], ['goal', 'done'])
-            self.assertRegex(events[1]['text'], r'^Submitted W-\d+\.$')
+            self.assertRegex(events[1]['text'], r'^Submitted W-\d+$')
+            self.assertIn('/science/W-', events[1]['detail'])
             self.assertEqual(json.loads((lab / 'pocket-lab-status.json').read_text())['phase'], 'stopped')
         with server.db() as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM nodes WHERE kind='hypothesis' AND status='proposed'").fetchone()[0], 2)

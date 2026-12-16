@@ -16,6 +16,7 @@ Shares are agent-hours from attempt_intervals over a rolling window (24 h by def
 import copy
 import datetime
 import json
+import re
 import secrets
 import sys
 import time
@@ -346,19 +347,21 @@ def rank(c, x, w, scope=None, limit=20, rejected=None):
     scored = []
     for t in x['tasks']:
         pid = t['program_id']
-        if pid not in x['weights']:
-            why_not(f'program {pid} is {x["program_status"].get(pid, "missing")}')
+        mid = effective_mission(x, t)
+        # Tasks outside the chosen scope are not counted, so a donor's counts describe only their choice.
+        if scope and (scope['mission_id'] and mid != scope['mission_id'] or scope['programs'] is not None and pid not in scope['programs']):
             continue
         if (w['program'] and pid != w['program']) or (w['problem'] and x['problem_of'].get(pid) != w['problem']):
             continue
-        mid = effective_mission(x, t)
+        if pid not in x['weights']:
+            why_not(f'program {pid} is {x["program_status"].get(pid, "missing")}')
+            continue
         m = x['missions'].get(mid)
         if m and m['status'] != 'active':
             why_not(f'mission {m["slug"]} is {m["status"]}')
             continue
-        if scope and (scope['mission_id'] and mid != scope['mission_id'] or scope['programs'] is not None and pid not in scope['programs']):
-            continue
         if w['types'] and t['type'] not in w['types']:
+            why_not('task type not selected')
             continue
         if caps is not None and not wt.caps_satisfied(set(json.loads(t['caps_json'])), caps):
             why_not('capabilities')
@@ -368,6 +371,7 @@ def rank(c, x, w, scope=None, limit=20, rejected=None):
             why_not('hardware')
             continue
         if t['id'] in mine:
+            why_not('already worked on by you')
             continue
         qid = t['question_id']
         if t['type'] == 'hypothesize' and (x['q_proposed'].get(qid, 0) if qid else x['proposed'].get(pid, 0)) >= engine.FLOOD_LIMIT:
@@ -376,9 +380,11 @@ def rank(c, x, w, scope=None, limit=20, rejected=None):
         if t['type'] in ('review', 'replicate', 'redteam'):
             a_handle, a_account, a_model = engine._author(c, t)
             if engine.self_eval_blocked(w['handle'], w['account_id'], w['model'], a_handle, a_account, a_model):
+                why_not('checks work by you or your model')
                 continue
             if w['account_id'] and t['target_submission'] and w['account_id'] != a_account and \
                     w['account_id'] in handoffs.branch_accounts(c, t['target_submission']):
+                why_not('checks work you contributed to')
                 continue   # people who worked on a branch don't review it
         age_h = (ranked_at - _ts(t['created_at'])).total_seconds() / 3600
         score = wt.TYPES[t['type']]['weight'] * x['weights'][pid] * (1 + min(age_h / 48, 1)) / (1 + x['out'].get(t['id'], 0) + x['pending'].get(t['id'], 0))
@@ -659,6 +665,11 @@ def claim_route(h, match, query):
             if scope:
                 res['error'] = f'No open work in {scope["kind"]} {scope["id"]} that this machine can run right now. Wait and claim again, or pick another choice.'
                 res['choice'] = choice
+                # Say why, so the donor sees which tasks exist and what ruled each one out.
+                skipped = {}
+                rank(c, context(c), w, scope, limit=1, rejected=skipped)
+                res['scope'] = dict(kind=scope['kind'], id=scope['id'], title=scope['title'])
+                res['skipped'] = skipped
             if protocol >= 2 or scope:
                 res['alternatives'] = alternatives(c, w)
             return h.send(404, res)
@@ -683,10 +694,34 @@ def claim_route(h, match, query):
             pk['needs'] = json.loads(task.get('needs_json') or '{}')
             pk['difficulty'] = task.get('difficulty') or 'research'
             pk['continuation'] = got['continuation']
-            pk['routing'] = dict(reason=got['reason'], choice=choice)
+            pk['routing'] = dict(reason=got['reason'], choice=choice, explanation=explain(got['reason'], m))
             res.update(protocol=2, attempt=handoffs.claim_extras(c, got['attempt_id'], srv.BASE), release_info=release_routes.current())
     knowledge_api.packet(pk, srv.BASE)
     return h.send(201, res)
+
+
+def explain(reason, m=None):
+    """The routing reason in plain words, for the donor's activity log."""
+    reason = reason or ''
+    name = m['title'] if m else 'This mission'
+    suggested = ' Its Researcher also suggested this task.' if 'suggested by mission Director' in reason else ''
+    if reason.startswith('resuming'):
+        return 'Someone saved this task part way through, so it continues from their checkpoint.'
+    if reason.startswith('donor chose'):
+        return 'It is the best open task in the mission you chose.' + suggested
+    found = re.match(r'shortfall: \S+ at (\d+%) of auto-routed agent-hours, target (\d+%)', reason)
+    if found:
+        return f'{name} has had {found[1]} of donated agent time against a {found[2]} target, so it is next in line.' + suggested
+    found = re.match(r'protected: (.+?) at (\d+%) of auto-routed agent-hours', reason)
+    if found:
+        return f'{found[1]} has a guaranteed share of donated time and is at {found[2]}, so it comes first.' + suggested
+    found = re.match(r'\S+ at (\d+%), above its (\d+%) target', reason)
+    if found:
+        return f'{name} is already above its {found[2]} share of donated time, but nothing else this machine can run ranks higher.' + suggested
+    found = re.match(r'(\w+) mission \S+', reason)
+    if found:
+        return f'It is the highest-scoring open task this machine can run, in a {found[1]}-priority mission.' + suggested
+    return 'It is the highest-scoring open task this machine can run.' + suggested
 
 
 def choices(c, w, base):

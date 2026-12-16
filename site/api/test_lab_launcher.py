@@ -19,7 +19,6 @@ sw_vers() { echo 15.1; }
 fake_docker() { echo "$*" >>"$HOME/calls"; }
 curl() { return 0; }
 start_gateway() { echo gateway; }
-open_lab_app() { echo native; }
 open_url() { echo "browser $1"; }
 DOCKER=fake_docker BASE=https://example.org STARTED=codex IMAGE=test
 INTERACTIVE=1 AUTO_INSTALL=1 LAB_PORT=8788 LAB_DIR=$HOME/viewer
@@ -34,20 +33,21 @@ start_lab
             return r.stdout.splitlines()
 
     def test_skip_keeps_server_and_network(self):
-        self.assertEqual(self.run_setup(), ['gateway'])
+        self.assertEqual(self.run_setup('n'), ['gateway'])
         self.assertEqual(self.run_setup('y', 'no'), ['gateway'])
 
     def test_opt_in_launches_correct_viewer(self):
-        self.assertEqual(self.run_setup('y'), ['gateway', 'native'])
-        self.assertEqual(self.run_setup(mode='yes'), ['gateway', 'native'])
-        self.assertEqual(self.run_setup('yes', system='Linux'), ['gateway', 'browser http://127.0.0.1:8788/'])
+        browser = ['gateway', 'browser http://127.0.0.1:8788/']
+        self.assertEqual(self.run_setup('y'), browser)
+        self.assertEqual(self.run_setup(), browser)
+        self.assertEqual(self.run_setup(mode='yes'), browser)
+        self.assertEqual(self.run_setup('yes', system='Linux'), browser)
 
     def test_assets_and_tamper_detection(self):
         with tempfile.TemporaryDirectory() as work:
             script = SCRIPT + r"""
 LAB_DIR=$HOME/viewer
 lab_download "$LAB_GATEWAY_SHA" pyz
-lab_download "$LAB_MAC_SHA" zip
 curl() { printf 'bad download' > "$LAB_DIR/bad"; return 0; }
 echo invalid > "$LAB_DIR/$LAB_GATEWAY_SHA.pyz"
 if lab_download "$LAB_GATEWAY_SHA" pyz; then exit 9; fi

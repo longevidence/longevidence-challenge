@@ -100,6 +100,10 @@ const doodles = {
   reopen: '<path d="M19.6 12.4A7.6 7.6 0 1 1 16.8 6.3"/><path d="M13.2 6.6l3.8-.4.2-3.9"/>',
   computer:
     '<path d="M3 4.2q9-.6 18 .1l-.2 11.2q-8.8.5-17.6 0z" fill="#d6eef7"/><path d="M12 15.6v3.6M7.6 20.2q4.4-.6 8.8 0"/><path d="M6.4 8l2.6 2-2.6 2M10.6 12.4h3" stroke-width="1.5"/>',
+  workers:
+    '<path d="M5.4 8.2q6.6-.6 13.2 0l-.2 9.6q-6.4.5-12.8 0z" fill="#c8f0dc"/><path d="M12 8V4.4M9 12.4h.2M15 12.4h.2" stroke-width="2"/><path d="M9.6 15.2q2.4.6 4.8 0M3.4 11.6v3M20.6 11.6v3"/>',
+  contrib:
+    '<path d="M12 3.4l2.5 5.2 5.6.7-4.1 3.9 1 5.6-5-2.7-5 2.7 1-5.6-4.1-3.9 5.6-.7z" fill="#ffe79d"/>',
   pin: '<path d="M8.4 3.4q3.8-.6 7.4.2l-1 5.6 3 3.4q-5.6 1-11.8 0l3-3.4z" fill="#f4b3a8"/><path d="M12 12.8l-.2 8.6"/>',
   cli: '<path d="M4.4 7.2l5 4.6-5 4.8M12 17.4q3.8-.5 7.6 0"/>',
   arrow: '<path d="M5.4 18.6L18 6M9 5.6q4.8-.4 9.4.2.4 4.6.2 9.2"/>',
@@ -176,6 +180,25 @@ const running = (room) => ['running', 'finishing', 'live'].includes(room.phase);
 const timestamp = (e) =>
   e.at ? new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
 
+// The log links public research sources. Everything else stays plain text.
+const sourceLink =
+  /https:\/\/(?:[a-z0-9-]+\.)*(?:longevidence\.org|ncbi\.nlm\.nih\.gov|doi\.org|arxiv\.org|biorxiv\.org|medrxiv\.org|clinicaltrials\.gov|europepmc\.org|github\.com)(?:[/?#][^\s<>"]*)?/g;
+function withLinks(node, text) {
+  let at = 0;
+  for (const match of text.matchAll(sourceLink)) {
+    const url = match[0].replace(/[.,;:!?)\]]+$/, '');
+    node.append(document.createTextNode(text.slice(at, match.index)));
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = url.replace(/^https:\/\/(www\.)?/, '');
+    node.append(a);
+    at = match.index + url.length;
+  }
+  node.append(document.createTextNode(text.slice(at)));
+  return node;
+}
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // A real process roster comes from the sandbox heartbeat. Leave recorded rooms alone.
 function phaseText(room) {
@@ -426,9 +449,9 @@ function listUpdates() {
         .filter(Boolean)
         .join(' · ');
       words.append(meta, document.createTextNode(e.text));
-      if (e.why) {
+      if (e.detail || e.why) {
         const why = document.createElement('em');
-        why.textContent = e.why;
+        why.textContent = e.detail || e.why;
         words.append(why);
       }
       button.append(kind, words);
@@ -671,12 +694,230 @@ function showMenu() {
   $('reopenRooms').disabled = !count;
   $('reopenRooms').onclick = showClosedRooms;
   $('connect').onclick = showAgentSetup;
+  if (sandboxControls) {
+    $('sandboxGroup').hidden = false;
+    $('contribButton').onclick = showContributions;
+    $('workersButton').onclick = showWorkers;
+    if (!viewOnly)
+      labRequest('workers')
+        .then((data) => {
+          const button = $('workersButton');
+          if (!button) return;
+          button.hidden = false;
+          const on = data.clis.reduce((sum, cli) => sum + cli.slots.filter((s) => s.on).length, 0);
+          button.querySelector('small').textContent = on + ' on';
+        })
+        .catch(() => {});
+  }
   $('computer').hidden = $('pin').hidden = !window.pocketDesktop;
   if (window.pocketDesktop) {
     $('computer').querySelector('small').textContent = window.pocketRemote || thisComputer;
     $('computer').onclick = showComputer;
     $('pin').onclick = () => tellHost({ action: 'pin' });
     updatePin(window.pocketPinned);
+  }
+}
+// Docker sandbox controls. They use the same native channel as the usage panel.
+const sandboxControls = window.pocketDesktop
+  ? !!(window.pocketRemote && window.webkit?.messageHandlers?.lab)
+  : params.has('rooms');
+const viewOnly = location.pathname.includes('/view/');
+const labPending = new Map();
+let labSerial = 0;
+if (window.pocketDesktop && window.webkit?.messageHandlers?.lab)
+  window.labQuotaReply = (id, status, body) => labPending.get(id)?.({ status, body });
+async function labRequest(path, values) {
+  let reply;
+  if (window.pocketDesktop) {
+    const id = 'lab-' + ++labSerial;
+    reply = await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        labPending.delete(id);
+        resolve({ status: 0 });
+      }, 8000);
+      labPending.set(id, (response) => {
+        clearTimeout(timer);
+        labPending.delete(id);
+        resolve(response);
+      });
+      tellHost({ action: 'quota', path, id, body: values ? JSON.stringify(values) : '' });
+    });
+  } else {
+    const response = await fetch(path, {
+      method: values ? 'POST' : 'GET',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+      ...(values && {
+        headers: { 'Content-Type': 'application/json', 'X-Lab-Settings': '1' },
+        body: JSON.stringify(values),
+      }),
+    });
+    reply = { status: response.status, body: await response.text() };
+  }
+  if (reply.status !== 200) throw new Error(String(reply.status));
+  return JSON.parse(reply.body);
+}
+function element(parent, tag, text, cls) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (cls) node.className = cls;
+  parent.append(node);
+  return node;
+}
+const launcher = 'curl -fsSL https://longevidence.org/challenge/go | sh -s -- --agents ';
+function slotState(slot) {
+  if (!slot.on) return slot.phase === 'stopped' ? 'Stopped' : 'Stopping…';
+  return (
+    { running: 'Working', waiting: 'Waiting for a task', paused: 'Paused for usage', offline: 'Offline' }[slot.phase] ||
+    'Starting…'
+  );
+}
+let workersTimer;
+function showWorkers() {
+  openDialog('Workers');
+  const view = element($('detail'), 'div', null, 'workers');
+  const note = element($('detail'), 'p', '', 'note');
+  note.setAttribute('role', 'status');
+  let data;
+  async function change(cli, slots) {
+    view.querySelectorAll('button').forEach((b) => (b.disabled = true));
+    try {
+      draw(await labRequest('workers', { cli: cli.id, slots, revision: data.revision }));
+      note.textContent = 'Saved. Workers pick this up within a few seconds.';
+    } catch (error) {
+      note.textContent = error.message === '409' ? 'Workers changed elsewhere. Showing the latest.' : 'Could not save. Try again.';
+      refresh();
+    }
+  }
+  function draw(next) {
+    data = next;
+    view.replaceChildren();
+    for (const cli of data.clis) {
+      const section = element(view, 'section', null, 'workerCli');
+      const head = element(section, 'div', null, 'workerHead');
+      element(head, 'h3', cli.label);
+      element(head, 'small', cli.slots.filter((s) => s.on).length + ' on');
+      const switches = cli.slots.map((s) => s.on);
+      for (const slot of cli.slots) {
+        const row = element(section, 'div', null, 'workerRow' + (slot.on ? '' : ' off'));
+        const words = element(row, 'div');
+        const line = element(words, 'div', null, 'workerLine');
+        element(line, 'b', 'Worker ' + slot.slot);
+        element(line, 'span', slotState(slot), 'workerPhase ' + (slot.on ? slot.phase : 'stopped'));
+        if (slot.question || slot.title) element(words, 'p', slot.question || slot.title);
+        if (slot.question && slot.title) element(words, 'small', slot.title);
+        const toggle = element(row, 'button', slot.on ? 'Stop' : 'Start', 'raised');
+        toggle.onclick = () => change(cli, switches.map((on, i) => (i === slot.slot - 1 ? !slot.on : on)));
+      }
+      const add = element(section, 'button', '+ Add worker', 'raised join addWorker');
+      add.onclick = () => {
+        const next = [...switches];
+        const free = next.indexOf(false);
+        if (free >= 0) next[free] = true;
+        else next.push(true);
+        change(cli, next);
+      };
+    }
+    if (data.available.length) {
+      element(view, 'h3', 'Add another CLI');
+      element(view, 'p', 'Run this on the computer with your workers. It signs in the new CLI and starts it next to the others.');
+      const running = data.clis.map((c) => c.id);
+      for (const cli of data.available) {
+        const command = launcher + [...running, cli.id].join(',');
+        const row = element(view, 'div', null, 'workerCommand');
+        element(row, 'b', cli.label);
+        element(row, 'pre', command);
+        const copy = element(row, 'button', 'Copy', 'raised');
+        copy.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(command);
+            copy.textContent = 'Copied!';
+          } catch {
+            getSelection().selectAllChildren(row.querySelector('pre'));
+            copy.textContent = 'Selected';
+          }
+        };
+      }
+    }
+  }
+  async function refresh() {
+    try {
+      draw(await labRequest('workers'));
+    } catch {
+      if (!data) view.textContent = 'Could not reach the workers. Check the connection and reopen.';
+    }
+  }
+  clearInterval(workersTimer);
+  workersTimer = setInterval(() => {
+    if (!dialog.open || !$('detail').contains(view)) return clearInterval(workersTimer);
+    if (!document.hidden && !view.querySelector('button:disabled')) refresh();
+  }, 4000);
+  refresh();
+}
+const outcomes = {
+  submitted: 'Submitted',
+  handed_off: 'Saved for others to continue',
+  released: 'Released',
+  running: 'In progress',
+};
+const number = (n) => n.toLocaleString(undefined, { maximumFractionDigits: 0 });
+const duration = (seconds) =>
+  seconds >= 3600 ? (seconds / 3600).toFixed(1) + ' h' : Math.max(1, Math.round(seconds / 60)) + ' min';
+const when = (at) =>
+  new Date(at * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+async function showContributions() {
+  openDialog('My contributions');
+  const view = element($('detail'), 'div', 'Loading…', 'contributions');
+  let data;
+  try {
+    data = await labRequest('contributions');
+  } catch {
+    view.textContent = 'Could not load contributions. Check the connection and reopen.';
+    return;
+  }
+  view.replaceChildren();
+  const t = data.totals;
+  const stats = element(view, 'div', null, 'contribTotals');
+  for (const [value, label] of [
+    [t.sessions, t.sessions === 1 ? 'task' : 'tasks'],
+    [t.submitted, 'submitted'],
+    [t.handed_off, 'saved for others'],
+    [duration(t.seconds), 'agent time'],
+    [t.tokens ? number(t.tokens) : '–', 'tokens'],
+  ]) {
+    const cell = element(stats, 'div');
+    element(cell, 'b', typeof value === 'number' ? number(value) : value);
+    element(cell, 'small', label);
+  }
+  const account = element(view, 'a', 'Everything your account contributed, on longevidence.org', 'contribAccount');
+  account.href = 'https://longevidence.org/challenge/account';
+  account.target = '_blank';
+  account.rel = 'noopener';
+  if (!t.sessions) element(view, 'p', 'Finished tasks appear here as your workers complete them.');
+  for (const cli of data.clis) {
+    for (const worker of cli.workers) {
+      const tasks = worker.sessions.length;
+      element(view, 'h3', cli.label + ' · Worker ' + worker.slot + ' · ' + tasks + (tasks === 1 ? ' task' : ' tasks'));
+      const list = element(view, 'ul', null, 'contribList');
+      for (const s of worker.sessions) {
+        const item = element(list, 'li');
+        const line = element(item, 'div', null, 'workerLine');
+        if (s.result) {
+          const link = element(line, 'a', s.title || s.task);
+          link.href = 'https://longevidence.org/science/' + s.result;
+          link.target = '_blank';
+          link.rel = 'noopener';
+        } else element(line, 'b', s.title || s.task);
+        element(line, 'span', outcomes[s.outcome] || 'Earlier work', 'workerPhase ' + (s.outcome || 'earlier'));
+        const facts = [when(s.start)];
+        if (s.end) facts.push(duration(s.end - s.start));
+        if (s.tokens) facts.push(number(s.tokens) + ' tokens');
+        if (s.agents > 1) facts.push(s.agents + ' agents');
+        if (s.mission_title) facts.unshift(s.mission_title);
+        element(item, 'small', facts.join(' · '));
+      }
+    }
   }
 }
 function updatePin(pinned) {
@@ -721,6 +962,7 @@ function showPreviews() {
   }
   preparePreviews();
 }
+// The full story: one section per task, newest first, its steps in order underneath.
 function showLog(agent) {
   openDialog(
     solo()
@@ -729,24 +971,52 @@ function showLog(agent) {
         ? names[agent] + ' · ' + (agent === 'miso' ? 'Researcher' : 'Assistant ' + agents.indexOf(agent))
         : 'Activity log',
   );
-  for (let i = pos; i >= 0 && events.length; i--) {
-    const e = events[i];
-    if (agent && agent !== e.agent && agent !== e.to) continue;
-    const button = document.createElement('button');
-    button.className = 'event ' + e.agent + (i === pos ? ' current' : '');
-    const label = document.createElement('strong');
-    label.textContent = i + 1 + '. ' + names[e.agent] + ' · ' + describe(e);
-    button.append(label, document.createTextNode(e.text));
-    if (e.why) {
-      const why = document.createElement('small');
-      why.textContent = e.why;
-      button.append(why);
+  const room = rooms[activeRoom];
+  const tasks = [];
+  events.slice(0, pos + 1).forEach((e, i) => {
+    if (e.action === 'goal' || !tasks.length) tasks.push({ goal: e.action === 'goal' ? e : null, steps: [] });
+    if (e.action !== 'goal' && (!agent || agent === e.agent || agent === e.to)) tasks.at(-1).steps.push([e, i]);
+  });
+  for (const { goal, steps } of tasks.reverse()) {
+    if (agent && !steps.length) continue;
+    const section = document.createElement('section');
+    section.className = 'logTask';
+    if (goal) {
+      const head = document.createElement('h3');
+      head.textContent = goal.text;
+      const meta = document.createElement('small');
+      meta.textContent = [goal.provider, room?.sandbox && room.title !== goal.text && room.title, timestamp(goal)]
+        .filter(Boolean)
+        .join(' · ');
+      section.append(head, meta);
+      if (goal.detail) section.append(withLinks(document.createElement('p'), goal.detail));
     }
-    button.onclick = () => {
-      dialog.close();
-      seek(i);
-    };
-    $('detail').append(button);
+    for (const [e, i] of steps) {
+      const row = document.createElement('div');
+      row.className = 'event ' + e.agent + (i === pos ? ' current' : '');
+      const jump = document.createElement('button');
+      jump.title = 'Show this moment in the room';
+      const label = document.createElement('small');
+      label.textContent = [
+        e.assistant ? 'Assistant ' + e.assistant : !solo() && names[e.agent],
+        describe(e),
+        !solo() && timestamp(e),
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      const lead = document.createElement('strong');
+      lead.textContent = e.text;
+      jump.append(label, lead);
+      jump.onclick = () => {
+        dialog.close();
+        seek(i);
+      };
+      row.append(jump);
+      const more = [e.detail, !e.detail && e.why].filter(Boolean).join(' ');
+      if (more) row.append(withLinks(document.createElement('p'), more));
+      section.append(row);
+    }
+    $('detail').append(section);
   }
   if (!$('detail').children.length) $('detail').textContent = 'No activity yet.';
 }

@@ -451,6 +451,33 @@ li.empty {
 .event:hover {
   background: #f5eddb;
 }
+.logTask {
+  padding: 14px 0 6px;
+  border-bottom: 2px solid var(--ink);
+}
+.logTask h3 {
+  margin: 0;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 18px;
+  line-height: 1.25;
+}
+.logTask > small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
+  margin: 3px 0 6px;
+}
+.logTask p {
+  margin: 4px 0 8px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.logTask a {
+  color: inherit;
+  font-weight: 700;
+}
 .member canvas {
   width: 46px;
   background: var(--soft);
@@ -531,13 +558,24 @@ pre {
   display: block;
   width: 100%;
   text-align: left;
-  padding: 12px 8px;
+  padding: 10px 8px;
   border-bottom: 1px dashed #cdbfa9;
+}
+.event:last-child {
+  border-bottom: 0;
+}
+.event button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 0;
 }
 .event strong {
   display: block;
   font-weight: 900;
-  margin-bottom: 4px;
+}
+.event p {
+  margin: 3px 0 0;
 }
 .event.current {
   background: var(--soft);
@@ -1558,6 +1596,13 @@ dialog::backdrop {
   font-style: normal;
   font-weight: 600;
   margin-top: 2px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.update.current em {
+  -webkit-line-clamp: unset;
 }
 
 /* The compact room: the scene, then the goal and updates in a sidebar. */
@@ -1719,3 +1764,153 @@ dialog::backdrop {
 }
 
 input, select, textarea, code, pre, kbd { font-family: Nunito, sans-serif; }
+
+/* Workers and contributions from the Docker sandbox. */
+.workerCli {
+  padding: 10px 0 14px;
+  border-top: 1px solid var(--line);
+}
+.workerCli:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.workerHead,
+.workerLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.workerHead {
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.workerHead h3,
+.workers > h3,
+.contributions > h3 {
+  font-size: 15px;
+}
+.workerHead small,
+.workerRow small,
+.contribList small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.workerRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.workerRow > div {
+  flex: 1;
+  min-width: 0;
+}
+.workerRow p {
+  margin: 2px 0 0;
+  font-size: 14px;
+}
+.workerRow small {
+  display: block;
+}
+.workerRow.off {
+  opacity: 0.65;
+}
+.workerRow .raised,
+.workerCommand .raised {
+  flex: none;
+  padding: 4px 12px;
+  font-size: 14px;
+}
+.workerPhase {
+  padding: 1px 8px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  background: var(--line);
+}
+.workerPhase:is(.running, .submitted) {
+  background: var(--mint);
+}
+.workerPhase:is(.paused, .handed_off) {
+  background: #ffe79d;
+}
+.addWorker {
+  margin-top: 4px;
+  padding: 4px 12px;
+  font-size: 14px;
+}
+.workers > h3,
+.contributions > h3 {
+  margin: 18px 0 6px;
+}
+.workerCommand {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 10px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.workerCommand b {
+  grid-column: 1 / -1;
+}
+.workerCommand pre {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.contribTotals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.contribTotals div {
+  display: grid;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.contribTotals b {
+  font-size: 20px;
+}
+.contribTotals small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.contribAccount {
+  font-weight: 800;
+  font-size: 14px;
+}
+.contribList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.contribList li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.contribList .workerLine {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.contribList a,
+.contribList b {
+  font-size: 14px;
+  font-weight: 800;
+}
+.contribList small {
+  display: block;
+  margin-top: 2px;
+}
+.contribList li {
+  display: block;
+}
+.contribList .workerLine > :first-child {
+  flex: 1;
+  min-width: 0;
+}

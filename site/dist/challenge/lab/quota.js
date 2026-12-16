@@ -4,7 +4,11 @@
   if (native ? !window.pocketRemote : !location.search.includes('rooms') || location.pathname.includes('/view/')) return;
   let serial = 0;
   const pending = new Map();
-  if (native) window.labQuotaReply = (id, status, body) => pending.get(id)?.({ status, body });
+  if (native) {
+    // lab.js shares this native reply channel for workers and contributions.
+    const previous = window.labQuotaReply;
+    window.labQuotaReply = (id, status, body) => pending.has(id) ? pending.get(id)({ status, body }) : previous?.(id, status, body);
+  }
   async function request(values) {
     let reply;
     if (native) {
@@ -31,14 +35,14 @@
 
   const button = document.createElement('button');
   button.id = 'quotaButton';
-  button.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 7h5m5 0h8M3 17h10m5 0h3"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>Quota';
+  button.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 7h5m5 0h8M3 17h10m5 0h3"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>Usage';
   button.setAttribute('aria-haspopup','dialog');
   const panel = document.createElement('dialog');
   panel.id = 'quotaPanel';
   panel.setAttribute('aria-labelledby','quotaTitle');
   panel.innerHTML = `
     <form>
-      <div class="qHead"><h2 id="quotaTitle">Subscription quota</h2><button type="button" aria-label="Close settings">×</button></div>
+      <div class="qHead"><h2 id="quotaTitle">Usage</h2><button type="button" aria-label="Close settings">×</button></div>
       <div class="qPanes">
         <button type="button" id="showUsage">Usage</button>
         <button type="button" id="showSettings">Settings</button>
@@ -238,7 +242,7 @@
       },30000);
       panel.scrollTop = 0;
     } catch {
-      window.alert('Could not read quota settings. Check the connection and try again.');
+      window.alert('Could not read usage. Check the connection and try again.');
     } finally { button.disabled = false; }
   };
   async function connect() {

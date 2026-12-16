@@ -17,7 +17,7 @@
 #   7. Starts one container per CLI. Each agent claims a task, saves checkpoints, submits the result
 #      and claims the next, until you stop it.
 #   8. Starts the read-only viewer on localhost, private LAN links and same-owner Tailscale.
-#      Offers to download the Mac app or open the local viewer in a browser.
+#      Opens it in your browser at http://127.0.0.1:8767/, the same address every time.
 #
 # What a sandbox can see and touch:
 #   - Its own Docker volume (longevidence-<cli>), mounted as its home folder. Logins, installed
@@ -33,7 +33,7 @@
 #
 # Commands:
 #   ... | sh -s -- --yes                    install missing Mac setup tools automatically (-y or --auto-install)
-#   ... | sh -s -- --pocket-lab              download and launch Longevidence Lab after setup
+#   ... | sh -s -- --pocket-lab              open Longevidence Lab in your browser after setup
 #   ... | sh -s -- --no-pocket-lab           run the server without opening a viewer
 #   ... | sh -s -- lab                       open Longevidence Lab for already running workers
 #   ... | sh -s -- links                     show the current viewer addresses
@@ -246,6 +246,8 @@ main() {
   for agent in $selected; do sign_in "$agent"; done
   choose_mission
   save_policy "$LC_QUOTA_MODE" "$LC_RESERVE_5H" "$LC_RESERVE_WEEKLY"
+  # Each launch starts --workers agents per CLI. Longevidence Lab can switch them on and off afterwards.
+  rm -f "$POLICY_DIR/workers.json"
   STARTED=
   for agent in $selected; do start_worker "$agent"; done
   [ -n "$STARTED" ] || { say "No CLI is signed in, so nothing started."; exit 1; }
@@ -256,11 +258,11 @@ main() {
     hint "After Docker restarts, launch again to approve Codex access."
   fi
   say ""
-  hint "Change your quota anytime in Longevidence Lab or run the launcher with quota immediate or quota paced."
   say "     ${blue}Stop${reset}   curl -fsSL $BASE/challenge/go | sh -s -- stop"
   say "     ${blue}Logs${reset}   curl -fsSL $BASE/challenge/go | sh -s -- logs"
   start_lab
   step "Live activity"
+  say "     ${bold}Longevidence Lab${reset}  ${mint}http://127.0.0.1:$LAB_PORT/${reset}  ${dim}click to watch and manage your agents${reset}"
   hint "Press Ctrl+C to leave this view. Your agents will keep working."
   follow_logs
 }
@@ -1021,8 +1023,7 @@ start_worker() {
 # Longevidence Lab
 # ---------------------------------------------------------------------------------------------
 
-LAB_MAC_SHA=6d24133c1032a0c2bfd66c0a68c06f4e69983e4fae507a42a6384eb72698e843
-LAB_GATEWAY_SHA=e1ad93d5cc2a1bb94081d4e4569656b088243d551f45306645a919cba256552d
+LAB_GATEWAY_SHA=4498f9862eda0f07029504c5e3071da3929d9fc398f3938dabefefa15a39ac0b
 
 # The launcher pins the exact downloads before running anything on the host.
 lab_download() (
@@ -1052,7 +1053,8 @@ stop_gateway() {
 }
 
 lab_links() {
-  say "     ${mint}This computer${reset}  http://127.0.0.1:$LAB_PORT/"
+  say "     ${bold}Click to open Longevidence Lab${reset}  ${mint}http://127.0.0.1:$LAB_PORT/${reset}"
+  hint "Bookmark it. The address stays the same every time you run this."
   if [ -f "$LAB_DIR/links" ]; then
     while IFS= read -r link; do
       case $link in LAN*) if [ ! -t 2 ] && [ "$LAB_OPEN" != links ]; then continue; fi ;; esac
@@ -1075,19 +1077,6 @@ start_gateway() {
   [ -s "$LAB_DIR/links" ]
 }
 
-open_lab_app() (
-  step "Opening Longevidence Lab"
-  lab_download "$LAB_MAC_SHA" zip || exit 1
-  directory=$(mktemp -d "$LAB_DIR/app.XXXXXXXX") || exit 1
-  trap 'rm -rf "$directory"' EXIT
-  ditto -x -k "$LAB_DIR/$LAB_MAC_SHA.zip" "$directory" || exit 1
-  codesign --verify --deep --strict "$directory/Longevidence Lab.app" || exit 1
-  bundle="$LAB_DIR/mac-$LAB_MAC_SHA"
-  if [ ! -d "$bundle" ]; then mv "$directory" "$bundle" || exit 1; fi
-  codesign --verify --deep --strict "$bundle/Longevidence Lab.app" || exit 1
-  open -n "$bundle/Longevidence Lab.app" --args -DockerPort "$LAB_PORT"
-)
-
 view_lab() {
   local_url="http://127.0.0.1:$LAB_PORT/"
   if ! curl -fs --max-time 3 "${local_url}feed" -o /dev/null; then
@@ -1097,38 +1086,31 @@ view_lab() {
   [ -s "$LAB_DIR/links" ] || start_gateway || say "     Remote viewing unavailable. Local viewing still works."
   lab_links
   case $LAB_OPEN in no|links) return 0 ;; esac
-  native=
-  if [ "$(uname -s)" = Darwin ] && [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 13 ]; then native=1; fi
   if [ "$LAB_OPEN" = ask ]; then
     [ -n "$INTERACTIVE" ] || return 0
     say ""
-    if [ -n "$native" ]; then
-      say "     Watch your agents work in a little animated lab on your Mac."
-      prompt "Download and open Longevidence Lab?" "y/N"
-    else
-      prompt "Open Longevidence Lab in your browser?" "y/N"
-    fi
+    prompt "Open Longevidence Lab in your browser now?" "Y/n"
     read -r answer </dev/tty || answer=n
-    case $answer in y|Y|yes|YES|Yes) ;; *) hint "The viewer stays online. To open it later, run"
+    case $answer in ''|y|Y|yes|YES|Yes) ;; *) hint "Open it anytime from the link above, or run"
       say "     curl -fsSL $BASE/challenge/go | sh -s -- lab"; return 0 ;; esac
-  fi
-  if [ -n "$native" ]; then
-    if open_lab_app; then return 0; fi
-    say "     The Mac app couldn’t open. Trying the browser."
   fi
   open_url "$local_url"
 }
 
 # Docker only publishes to loopback. The host gateway forwards viewer requests.
 start_lab() {
-  step "Longevidence Lab"
-  hint "The server stays online while your agents work. The app is optional."
+  step "Longevidence Lab: your control panel"
+  say "     Watch your agents research as a little animated lab. Read what each one is doing,"
+  say "     add or stop workers, see everything you have contributed and set how much of your"
+  say "     subscription they use. It stays online while your agents work."
   rooms=
   for a in $STARTED; do rooms="$rooms -v longevidence-$a:/rooms/$a:ro"; done
   if ! $DOCKER network inspect longevidence-viewer >/dev/null 2>&1; then
     $DOCKER network create longevidence-viewer >/dev/null || { say "Could not create the isolated viewer network."; return 1; }
   fi
   $DOCKER rm -f longevidence-lab >/dev/null 2>&1 || true
+  # The same port on every run, so the bookmark keeps working.
+  (umask 077; mkdir -p "$LAB_DIR" && printf '%s\n' "$LAB_PORT" >"$LAB_DIR/port") || true
   # shellcheck disable=SC2086
   if $DOCKER run -d --name longevidence-lab --network longevidence-viewer --restart unless-stopped --init --user "$(id -u):$(id -g)" \
     -v "${POLICY_DIR:-$HOME/.longevidence/quota}:/quota:rw" -e LC_QUOTA_FILE=/quota/settings -p "127.0.0.1:$LAB_PORT:8767" $rooms -e LC_BASE -e LC_WORKERS $IMAGE \
@@ -1138,7 +1120,7 @@ start_lab() {
     until curl -fs --max-time 2 -o /dev/null "http://127.0.0.1:$LAB_PORT/feed" || [ "$tries" -ge 30 ]; do tries=$((tries + 1)); sleep 1; done
     view_lab
   else
-    say "  Longevidence Lab didn't start. Port $LAB_PORT may be taken; set LC_LAB_PORT to another one."
+    say "  Longevidence Lab didn't start. Port $LAB_PORT may be taken; set LC_LAB_PORT to another one and it is kept for later runs."
   fi
 }
 

@@ -16,7 +16,7 @@ Run directly, it has the same access as the agent CLI you give it, in the folder
   python3 worker.py --agent codex --quota                # local JSON, no task or site key
   python3 worker.py --agent codex --quota --wait         # returns once a task can start
   python3 worker.py --hardware                           # this machine, as sent with claims
-  python3 worker.py --say search "Reading the source."   # one public update for Longevidence Lab
+  python3 worker.py --say search "Reading the source." --detail "..."   # one public update for Longevidence Lab
 
 The agent's instructions come from a versioned release (https://longevidence.org/challenge/releases/current.json):
 the guide sections, this worker and mission_client.py, each checked against the release's SHA-256 manifest and kept
@@ -28,6 +28,8 @@ for you.
 
 LC_WORKERS sets the number of simultaneous agents per CLI (default 1). Each has its own
 task folder, pending ticket, Longevidence Lab log and --max-tasks count. Account usage is shared.
+In the sandbox, Longevidence Lab can add, stop and restart them through workers.json next to the quota settings.
+Each finished task adds a line to ~/.longevidence/contributions.jsonl, listed in the Lab under My contributions.
 --max-specialists (LC_MAX_SPECIALISTS) sets how many specialists run at once per CLI (default 3).
 
 Use quota straight away by default, or pass --quota-mode paced.
@@ -206,10 +208,12 @@ def claim_next(base, body, strict=False):
             or code != 404 or not reply.get('no_tasks')):
         return code, reply
     # A new claim in automatic mode leaves the saved preference intact.
+    empty = reply
     code, reply = call(base, '/claim', dict(body, choice={'kind': 'auto'}))
     if code == 201:
         print(f"No eligible task in {body['choice']['id']}. Taking other work and checking the mission again next time.", flush=True)
         reply['fallback_from'] = body['choice']['id']
+        reply['fallback_why'] = {k: empty.get(k) for k in ('scope', 'skipped')}
     return code, reply
 
 
@@ -567,9 +571,10 @@ def quota_wait(status):
 
 
 def lab_event(action, text, **extra):
-    """Append one update for Longevidence Lab. A goal starts a new run, as in Longevidence Lab's own CLI."""
+    """Append one update for Longevidence Lab. A goal starts a new run, as in Longevidence Lab's own CLI.
+    text is the short line the room shows. detail is the full version for the activity log."""
     event = {'agent': 'miso', 'roles_version': 2, 'action': action, 'text': ' '.join(text.split())[:400],
-             **{k: ' '.join(v.split())[:200] for k, v in extra.items() if v},
+             **{k: ' '.join(v.split())[:1000 if k == 'detail' else 200] for k, v in extra.items() if v},
              'at': datetime.now(timezone.utc).isoformat()}
     try:
         LAB_LOG.parent.mkdir(parents=True, exist_ok=True)
@@ -701,7 +706,8 @@ class Team:
             def started():
                 LAB_TEAM.setdefault('members', {})[uid] = 'Assistant'
                 lab_status('running')
-                lab_event('think', 'Assistant started a separate check.', helper=uid, transition='start')
+                lab_event('think', 'Assistant started a separate check.', helper=uid, transition='start',
+                          detail='Brief from the Researcher: ' + brief[:900])
             reported = False
             try:
                 out = run_agent(self.argv, prompt, 0, path, self.quota, env,
@@ -772,6 +778,88 @@ def lab_status(phase):
         recent = LAB_LOG.with_suffix('.submitted')
         if recent.exists() and time.time() - recent.stat().st_mtime > 8:
             recent.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+TYPE_WORDS = {'catalogue': 'catalogue sources', 'map': 'map what is known', 'audit': 'audit a claim', 'hypothesize': 'propose a hypothesis',
+              'redteam': 'stress-test a hypothesis', 'test': 'test a hypothesis', 'replicate': 'replicate a result',
+              'rerun': 'rerun a result on new data', 'design': 'design an experiment', 'build': 'build a tool or dataset',
+              'scout': 'find the next useful tasks', 'synthesize': 'sum up a mission', 'review': 'review a submission'}
+SKIP_WORDS = {'already worked on by you': ('you already worked on', 'you already worked on'),
+              'hardware': ('needs more hardware than this machine has', 'need more hardware than this machine has'),
+              'capabilities': ('needs tools this machine lacks', 'need tools this machine lacks'),
+              'task type not selected': ('is a task type this worker skips', 'are task types this worker skips'),
+              'checks work by you or your model': ('checks work by you or your model', 'check work by you or your model'),
+              'checks work you contributed to': ('checks work you contributed to', 'check work you contributed to'),
+              'flood limit: hypotheses awaiting red-team': ('waits for earlier hypotheses to be stress-tested',
+                                                            'wait for earlier hypotheses to be stress-tested')}
+
+
+def sentence(text):
+    text = ' '.join(str(text or '').split())
+    return text if text[-1:] in ('.', '?', '!') else text + '.'
+
+
+def task_line(task):
+    """T-000412: <title>. The job is to propose a hypothesis, in the mission <mission>."""
+    mission = (task.get('mission') or {}).get('title')
+    kind = TYPE_WORDS.get(task.get('type'), task.get('type') or 'task')
+    return sentence(f'{task.get("ref")}: {task.get("title")}') + f' The job is to {kind}' + (f', in the mission {mission}.' if mission else '.')
+
+
+def skipped_line(reply):
+    """Why a chosen mission had nothing, from the server's counts: It has 6 open tasks: 4 you already worked on, 2 need..."""
+    skipped = reply.get('skipped') or {}
+    total = sum(skipped.values())
+    if not total:
+        return 'It has no open tasks right now.'
+    parts = []
+    for reason, n in sorted(skipped.items(), key=lambda kv: -kv[1]):
+        if reason in SKIP_WORDS:
+            parts.append(f'{n} {SKIP_WORDS[reason][n > 1]}')
+        else:  # "mission x is paused", "program y is closed"
+            found = re.fullmatch(r'(mission|program) \S+ is (\w+)', reason)
+            parts.append(f'{n} in a {found[1]} that is {found[2]} right now' if found else f'{n}: {reason}')
+    return f'It has {total} open {"task" if total == 1 else "tasks"}: ' + ', '.join(parts) + '.'
+
+
+def result_line(kind, result):
+    """One sentence on what was submitted, from the result's headline field."""
+    r = result if isinstance(result, dict) else {}
+    def w(key):
+        return str(r.get(key) or '').replace('_', ' ')
+    reasons = r.get('reasons') if isinstance(r.get('reasons'), list) else []
+    tasks = r.get('tasks') if isinstance(r.get('tasks'), list) else None
+    pick = {'hypothesize': lambda: w('statement'),
+            'test': lambda: r.get('outcome') and f'{w("outcome")}: {w("decisive_result")}',
+            'audit': lambda: r.get('verdict') and f'{w("verdict")}: {w("claim")}',
+            'redteam': lambda: r.get('verdict') and f'{w("verdict")}. {"; ".join(map(str, reasons[:2]))}',
+            'replicate': lambda: r.get('outcome') and f'{w("outcome")}: {w("observed")}',
+            'rerun': lambda: r.get('conclusion') and f'conclusion {w("conclusion")}: {w("after")}',
+            'review': lambda: r.get('verdict') and f'{w("verdict")}. {w("note")}',
+            'build': lambda: r.get('name') and f'{w("name")}: {w("description")}', 'design': lambda: w('system'),
+            'scout': lambda: tasks is not None and f'{len(tasks)} new tasks. {w("reason")}'}.get(kind)
+    pick = pick and pick()
+    text = pick or r.get('summary') or ''
+    text = ' '.join(str(text).split())
+    return text[:400] + ('…' if len(text) > 400 else '')
+
+
+# One line per finished task, shared by every slot in this volume. Longevidence Lab lists them under My contributions.
+CONTRIBUTIONS = LAB_LOG.with_name('contributions.jsonl')
+
+
+def record_contribution(task, started, outcome, receipt=None):
+    mission = task.get('mission') or {}
+    result = re.search(r'/science/([A-Z]-[0-9]{6,9})$', (receipt or {}).get('url') or '')
+    row = {'start': round(started, 3), 'end': round(time.time(), 3), 'slot': SLOT, 'task': task.get('ref'),
+           'type': task.get('type'), 'title': (task.get('title') or '')[:200], 'mission': mission.get('id'),
+           'mission_title': mission.get('title'), 'outcome': outcome, 'result': result[1] if result else None}
+    try:
+        CONTRIBUTIONS.parent.mkdir(parents=True, exist_ok=True)
+        with os.fdopen(os.open(CONTRIBUTIONS, os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600), 'a', encoding='utf-8') as stream:
+            stream.write(json.dumps(row, ensure_ascii=False) + '\n')
     except OSError:
         pass
 
@@ -1078,9 +1166,23 @@ def wait(seconds):
     return STOP_FILE.exists()
 
 
-def run_pool(count, argv):
-    """Run independent worker loops in the CLI's existing login session and Docker volume."""
-    children = []
+def slot_plan(agent, count):
+    """Which worker slots the owner wants on. Longevidence Lab writes workers.json next to the quota settings."""
+    path = ENV('LC_QUOTA_FILE')
+    if path and agent:
+        try:
+            plan = json.loads((Path(path).parent / 'workers.json').read_text()).get(agent)
+            if isinstance(plan, list) and 0 < len(plan) <= 64 and all(type(on) is bool for on in plan):
+                return plan
+        except (OSError, ValueError, AttributeError):
+            pass
+    return [True] * count
+
+
+def run_pool(count, argv, agent=None, poll=3):
+    """Run independent worker loops in the CLI's existing login session and Docker volume.
+    Starts and stops slots as the owner switches them in Longevidence Lab."""
+    children, stopping, finished = {}, set(), set()
 
     def shutdown(*_):
         raise SystemExit(130)
@@ -1088,22 +1190,39 @@ def run_pool(count, argv):
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
     try:
-        for slot in range(1, count + 1):
-            env = dict(os.environ, LC_WORKERS='1', LC_WORKER_SLOT=str(slot))
-            children.append(subprocess.Popen([sys.executable, __file__, *argv], env=env))
-        while children:
-            for child in children.copy():
+        while True:
+            plan = slot_plan(agent, count)
+            for slot in range(1, max(len(plan), max(children, default=0)) + 1):
+                on = slot <= len(plan) and plan[slot - 1]
+                child = children.get(slot)
+                if not on:
+                    finished.discard(slot)
+                    if child and slot not in stopping:
+                        # A stopped slot saves its task and continues it when switched back on.
+                        child.terminate()
+                        stopping.add(slot)
+                elif child is None and slot not in finished:
+                    env = dict(os.environ, LC_WORKERS='1', LC_WORKER_SLOT=str(slot))
+                    children[slot] = subprocess.Popen([sys.executable, __file__, *argv], env=env)
+            for slot, child in list(children.items()):
                 code = child.poll()
-                if code is not None:
-                    children.remove(child)
-                    if code:
-                        raise SystemExit(code)
-            if children:
-                time.sleep(1)
+                if code is None:
+                    continue
+                del children[slot]
+                if slot in stopping:
+                    stopping.discard(slot)
+                elif code:
+                    raise SystemExit(code)
+                else:
+                    finished.add(slot)
+            wanted = {slot for slot, on in enumerate(slot_plan(agent, count), 1) if on}
+            if not children and (STOP_FILE.exists() or (wanted and wanted <= finished)):
+                return
+            time.sleep(poll)
     finally:
-        for child in children:
+        for child in children.values():
             child.terminate()
-        for child in children:
+        for child in children.values():
             child.wait()
 
 
@@ -1138,6 +1257,7 @@ def main(argv=None):
     ap.add_argument('--say', nargs=2, metavar=('ACTION', 'TEXT'), help='add one public update to Longevidence Lab and exit: search, think, test, write or finding, then a short sentence')
     ap.add_argument('--role', help='with --say: Researcher or Assistant with an optional number')
     ap.add_argument('--why', help='with --say: the reason, in a few words')
+    ap.add_argument('--detail', help='with --say: the full version for the activity log: what exactly, why, and what you found')
     ap.add_argument('--using', help='with --say test: the model being run, e.g. CellGemma')
     ap.add_argument('--reserve-5h', type=reserve_percent, default=ENV('LC_RESERVE_5H', '20'),
                     help='five-hour percentage to keep (default 20, 0 skips this window)')
@@ -1174,7 +1294,7 @@ def main(argv=None):
             if not re.fullmatch(r'Researcher|Assistant(?: [1-9][0-9]*)?', a.role):
                 raise SystemExit('Use Researcher or an Assistant such as Assistant 2.')
             text = f'{a.role} · {text}'
-        lab_event(action, text, role=a.role, why=a.why, model=a.using if action == 'test' else None)
+        lab_event(action, text, role=a.role, why=a.why, detail=a.detail, model=a.using if action == 'test' else None)
         return
     if a.hardware:
         print(json.dumps(hardware()))
@@ -1224,8 +1344,8 @@ def main(argv=None):
     count = int(ENV('LC_WORKERS', '1'))
     if count < 1:
         raise SystemExit('LC_WORKERS must be positive')
-    if count > 1:
-        return run_pool(count, sys.argv[1:] if argv is None else argv)
+    if count > 1 or (argv is None and ENV('LC_QUOTA_FILE') and not ENV('LC_WORKER_SLOT') and a.agent in PRESETS):
+        return run_pool(count, sys.argv[1:] if argv is None else argv, a.agent)
 
     def check_quota():
         status = quota_status(a.agent, a.model, reserves, a.quota_mode)
@@ -1365,7 +1485,12 @@ def main(argv=None):
                 waiting_for = scope if choice['kind'] != 'auto' and (choice['kind'] != 'mission' or a.strict_mission or offer) else 'the full queue'
                 message = f'No eligible task in {waiting_for} for this account and machine. Checking again in {a.idle_wait}s.'
                 print(message, flush=True)
-                lab_event('think', message)
+                named = (claim.get('scope') or {}).get('title') or waiting_for
+                minutes = max(1, round(a.idle_wait / 60))
+                lab_event('think', 'Waiting for a task',
+                          detail=f'Nothing open in {named} that this machine can take. '
+                                 + (skipped_line(claim) + ' ' if claim.get('skipped') else '')
+                                 + f'Checking again every {minutes} {"minute" if minutes == 1 else "minutes"}.')
             idle = True
             phase('waiting')
             pause(a.idle_wait)
@@ -1383,14 +1508,21 @@ def main(argv=None):
             save_claim(pending, claim)
         rel = pinned(claim)
         state['lease'] = lease
+        started = time.time()
         count = f'{done + 1}/{a.max_tasks}' if a.max_tasks else f'{done + 1}'
         print(f'[{count}] {task["ref"]} · {task["type"]} · {task["title"]}', flush=True)
+        why = (task.get('routing') or {}).get('explanation') or ''
         if resuming and LAB_LOG.exists():
-            lab_event('think', 'Resuming from the last saved step.')
+            lab_event('think', 'Picking up where it left off', detail=f'Back on {task_line(task)} Continuing from the last saved step.')
         else:
-            lab_event('goal', task['title'])
+            lab_event('goal', task['title'], detail=f'Started {task_line(task)} {why}'.strip())
             if claim.get('fallback_from'):
-                lab_event('think', 'The preferred mission has no eligible tasks. Working on another task until the next check.')
+                gone = claim.get('fallback_why') or {}
+                name = (gone.get('scope') or {}).get('title') or claim['fallback_from']
+                lab_event('think', 'Your mission is empty, trying another',
+                          detail=f'No open task in {name} for this machine. {skipped_line(gone)} '
+                                 f'Picked this instead: {sentence(task["ref"] + ": " + task["title"])} {why} '
+                                 f'Your mission is checked again before the next task.')
         m = task.get('mission') or {}
         LAB_TEAM.update(mission=m.get('id'), title=m.get('title'), task=task['ref'], question=task['title'][:140],
                         attempt=(claim.get('attempt') or {}).get('attempt_id'), members={})
@@ -1457,6 +1589,8 @@ def main(argv=None):
             save_claim(pending, claim)
             phase('paused')
             print(f'{exc}. Keeping {task["ref"]} and its progress. Will continue automatically.', flush=True)
+            lab_event('think', 'Paused to save your quota',
+                      detail=f'{exc}. {task["ref"]} and its progress are saved, and work resumes on its own once your usage settings allow it.')
             # Providers may reject requests before publishing usage, or have no quota API.
             pause(POLL_SECONDS if protected else 300)
             continue
@@ -1465,7 +1599,11 @@ def main(argv=None):
             sup.hand_off('steered')
             pending.unlink(missing_ok=True)
             state['lease'] = state['sup'] = None
+            record_contribution(task, started, 'handed_off')
             print(f'  the mission changed: saved {task["ref"]} for whoever continues it and moving on.', flush=True)
+            lab_event('done', 'Mission changed, work saved',
+                      detail=f'The mission\'s direction changed while {task["ref"]} was running. Its work so far is saved for whoever '
+                             'continues it, and this worker moves on to the next task.')
             continue
         except (RuntimeError, subprocess.TimeoutExpired) as exc:
             print(f'  agent failed: {exc}', flush=True)
@@ -1473,17 +1611,29 @@ def main(argv=None):
         pending.unlink(missing_ok=True)
         state['lease'] = state['sup'] = None
         if receipt:
+            record_contribution(task, started, 'submitted', receipt)
             done, failures = done + 1, 0
             print(f'  submitted {receipt["ref"]}: {receipt["url"]}', flush=True)
             phase('waiting')
-            lab_event('done', f'Submitted {receipt["ref"]}.')
+            said = result_line(task.get('type'), envelope.get('result'))
+            lab_event('done', f'Submitted {receipt["ref"]}',
+                      detail=f'Submitted {receipt["ref"]} for {task["ref"]}: {receipt["url"]}. ' + (f'{said} ' if said else '')
+                             + 'A reviewer agent checks it next.')
         else:
             if sup.active():
                 sup.hand_off('failed')
+                record_contribution(task, started, 'handed_off')
                 print('  saved the work so far for someone to continue.', flush=True)
+                lab_event('done', 'Stopped, work saved for others',
+                          detail=f'{task["ref"]} ended without a result. The work so far is saved so another agent can continue it. '
+                                 'This worker moves on to the next task.')
             else:
                 call(base, '/release', {'lease': lease})
+                record_contribution(task, started, 'released')
                 print('  released the task without a submission.', flush=True)
+                lab_event('done', 'Gave the task back',
+                          detail=f'{task["ref"]} ended without a result or saved work, so it went back to the queue for another agent. '
+                                 'This worker moves on to the next task.')
             phase('waiting')
             failures += 1
             if failures >= 3:
