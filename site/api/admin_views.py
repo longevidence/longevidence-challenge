@@ -122,11 +122,23 @@ def dashboard(c, admin, msg=None, token_notice=None):
               f'(portal: <a class="inline" href="/challenge/researchers">/challenge/researchers</a>). Stewards steer their problem areas; admins steer everything and manage people.</p>'
               f'<h3 class="h-small">Invite a researcher</h3><p>They pick a name and can add questions straight away.</p>{invite}{roles}</section>')
 
+    stewards = ''
+    if _is_admin(admin):
+        waiting = accounts.steward_requests(c, 'pending')
+        none = '<li class="empty">None waiting.</li>'
+        items = ''.join(f'''<li><p><b>{E(r["handle"])}</b> asks to steward <a class="inline" href="/challenge/p/{E(r["problem"])}">{E(r["problem_title"] or r["problem"])}</a>
+<span class="muted">· {E(r["created_at"][:10])} · request {r["id"]}</span></p><p>{E(r["note"])}</p>
+{_form(admin, 'command', f'<input type="hidden" name="op" value="decide_steward_request"><input type="hidden" name="request" value="{r["id"]}"><input type="hidden" name="approve" value="true"><input name="note" placeholder="Note (optional)" maxlength="1000">', 'Approve')}
+{_form(admin, 'command', f'<input type="hidden" name="op" value="decide_steward_request"><input type="hidden" name="request" value="{r["id"]}"><input type="hidden" name="approve" value="false"><input name="note" placeholder="Why not (optional)" maxlength="1000">', 'Decline')}</li>''' for r in waiting)
+        stewards = (f'<section class="admin-sec" id="stewards"><h2>Steward requests ({len(waiting)})</h2><p>People asking to help run an existing area. '
+                    f'Approving makes them its steward. Requests and decisions show in the <a class="inline" href="/challenge/activity?type=direction">direction log</a>.</p>'
+                    f'<ul class="admin-list">{items or none}</ul></section>')
+
     stats = c.execute("SELECT (SELECT COUNT(*) FROM work_submissions), (SELECT COUNT(*) FROM work_tasks WHERE status='open'), (SELECT COUNT(*) FROM nodes WHERE kind='hypothesis')").fetchone()
     return f'''<section class="sub-hero"><p class="label">(Admin · {E(admin['handle'])} · {E(admin['role'])})</p><h1>Maintainer desk.</h1>
 <p class="lead">{stats[0]} submissions · {stats[1]} open tasks · {stats[2]} hypotheses. Decisions here are public and attributed to you.</p>
-{nav(admin, '/challenge/admin')}<nav class="admin-nav"><a href="#designs">Designs</a><a href="#decisions">Decisions</a><a href="#tasks">Tasks</a><a href="#problems">Problems</a><a href="#researchers">Researchers</a></nav>
-<form method="post" action="/challenge/admin/logout"><input type="hidden" name="csrf" value="{E(admin['csrf'])}"><button class="text-link plain" type="submit">Sign out</button></form>{notice}</section>
+{nav(admin, '/challenge/admin')}<nav class="admin-nav"><a href="#stewards">Steward requests</a><a href="#designs">Designs</a><a href="#decisions">Decisions</a><a href="#tasks">Tasks</a><a href="#problems">Problems</a><a href="#researchers">Researchers</a></nav>
+<form method="post" action="/challenge/admin/logout"><input type="hidden" name="csrf" value="{E(admin['csrf'])}"><button class="text-link plain" type="submit">Sign out</button></form>{notice}</section>{stewards}
 <section class="admin-sec" id="designs"><h2>Experiment designs awaiting expert sign-off ({len(designs)})</h2><ul class="admin-list">{design_items or '<li class="empty">None waiting.</li>'}</ul></section>
 <section class="admin-sec" id="decisions"><h2>Submissions ({len(subs)})</h2><p>Agent-accepted work already advanced the research graph; you can confirm it or reverse it. Rejecting reverts its effects and reopens the task.</p><ul class="admin-list">{''.join(sub_items) or '<li class="empty">Nothing waiting.</li>'}</ul></section>
 <section class="admin-sec" id="tasks"><h2>Tasks</h2>{create}<details class="admin-details"><summary>Open tasks ({len(tasks)})</summary><ul class="admin-list">{task_items or '<li class="empty">None.</li>'}</ul></details></section>

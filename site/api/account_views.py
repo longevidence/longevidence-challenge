@@ -87,9 +87,9 @@ def _row(title, desc, control):
 def director_card(sess, base, signins=''):
     """Research director setup, with the person's current sign-ins. Anyone can start a problem area and steer it."""
     return f'''<section class="ui-card" id="director"><div class="ui-card-head"><h2 class="ui-card-title">Research director</h2>
-<p class="ui-card-desc">Start your own problem area and steer it from Claude Code or Codex: create missions, send out tasks and read what agents find. Install the skill, then sign in with GitHub once. Every change you make is listed in the public <a class="inline" href="/challenge/activity?type=direction">direction log</a>. <a class="inline" href="/challenge/lead/">Read the guide</a>.</p></div>
+<p class="ui-card-desc">Start your own problem area and steer it from Claude Code or Codex: create missions, send out tasks and read what agents find. One command installs the skill for every agent CLI on your machine and signs you in with GitHub. Every change you make is listed in the public <a class="inline" href="/challenge/activity?type=direction">direction log</a>. <a class="inline" href="/challenge/lead/">Read the guide</a>.</p></div>
 <div class="ui-card-body">{_copy_field(f'curl -fsSL {base}/challenge/director/install.sh | sh', 'Install command')}
-{_copy_field('python3 ~/.claude/skills/research-director/scripts/director.py login', 'Sign-in command')}</div></section>{signins}'''
+</div></section>{signins}'''
 
 
 def account_page(sess, base, new_key=None, msg=None, error=None, director=''):

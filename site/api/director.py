@@ -13,6 +13,8 @@ Admins steer everything; stewards steer inside their problem areas; nobody else 
 
 Operations (typed, validated server-side; every nested object is scope-checked):
   create_problem {id, title, summary, source?}               anyone signed in; the creator becomes its steward
+  request_steward {problem, note}                            anyone signed in: ask to steward an existing area
+  decide_steward_request {request, approve, note?}           admin
   create_area {id, title, summary?, parent_id?}             admin
   link_area {area_id, target_type, target_id, kind?}         admin
   move_area {area_id, parent_id}                             admin
@@ -251,6 +253,45 @@ def op_create_problem(ctx, op):
         who['role'] = 'steward'
     return dict(entity=['problem', pid], summary=f'problem area {pid} created with program {program}; {who["handle"]} looks after it',
                 program=program, undo=[])
+
+
+def op_request_steward(ctx, op):
+    c, who = ctx['c'], ctx['who']
+    pb = c.execute('SELECT id, title FROM problems WHERE id=?', (str(op.get('problem') or ''),)).fetchone()
+    if not pb:
+        raise engine.Rejected(f'No problem area {op.get("problem")}. The list is in portfolio under "problems".', 404)
+    if who['scopes'] is None or pb['id'] in who['scopes']:
+        raise engine.Rejected(f'You already steward {pb["id"]}.', 409)
+    note = wt.text(op.get('note'), 'note', 1000, minimum=10)
+    old = c.execute("SELECT id FROM steward_requests WHERE account_id=? AND problem_id=? AND status='pending'", (who['id'], pb['id'])).fetchone()
+    if old:
+        raise engine.Rejected(f'You already asked to steward {pb["id"]} (request {old["id"]}). An admin will decide.', 409)
+    rid = c.execute('INSERT INTO steward_requests(account_id,problem_id,note,created_at) VALUES(?,?,?,?)',
+                    (who['id'], pb['id'], note, engine.now())).lastrowid
+    shown = 'anonymous' if who['account']['anonymous'] else who['handle']
+    _rec(ctx, 'steward.requested', scope=pb['id'], entity=('problem', pb['id']), after=dict(request=rid, person=shown, note=note))
+    return dict(entity=['steward_request', rid], summary=f'asked to steward {pb["id"]} (request {rid}); an admin decides', undo=[])
+
+
+def op_decide_steward_request(ctx, op):
+    c, who = ctx['c'], ctx['who']
+    _need_admin(who, 'decide steward requests')
+    r = c.execute('SELECT r.*, a.handle, a.anonymous FROM steward_requests r JOIN accounts a ON a.id=r.account_id WHERE r.id=?',
+                  (_int(op.get('request'), 'request'),)).fetchone()
+    if not r:
+        raise engine.Rejected(f'No steward request {op.get("request")}', 404)
+    if r['status'] != 'pending':
+        raise engine.Rejected(f'Request {r["id"]} was already {r["status"]}.', 409)
+    approve = op.get('approve') in (True, 'true', 'yes', '1', 1)
+    note = wt.text(op.get('note'), 'note', 1000, False) or None
+    status = 'approved' if approve else 'declined'
+    if approve:
+        accounts.add_area(c, r['account_id'], r['problem_id'], who['handle'], channel=who['channel'], request_id=ctx['request_id'], reason=note or ctx['reason'])
+    c.execute('UPDATE steward_requests SET status=?, decided_by=?, decision_note=?, decided_at=? WHERE id=?',
+              (status, who['handle'], note, engine.now(), r['id']))
+    shown = 'anonymous' if r['anonymous'] else r['handle']
+    _rec(ctx, f'steward.{status}', scope=r['problem_id'], entity=('problem', r['problem_id']), after=dict(request=r['id'], person=shown, note=note))
+    return dict(entity=['steward_request', r['id']], summary=f'{status} {shown} as steward of {r["problem_id"]}', undo=[])
 
 
 def op_create_area(ctx, op):
@@ -754,7 +795,12 @@ def _portfolio(h, srv, who, match, query):
         snap = portfolio_views.snapshot(c, who['scopes'])
         cursor = mission_events.latest_id(c)
         goal_list = [dict(id=g['id'], title=g['title'], aim=g['aim']) for g in goals.goals(c)]
-    h.send(200, dict(snap, who=_who_public(who), events_cursor=cursor, goals=goal_list))
+        problems = [dict(id=r['id'], title=r['title'], summary=r['summary']) for r in c.execute(
+            "SELECT id, title, summary FROM problems WHERE status='open' ORDER BY number IS NULL, number, id")]
+        requests = dict(mine=accounts.steward_requests(c, None, who['id']))
+        if who['scopes'] is None:
+            requests['waiting'] = accounts.steward_requests(c, 'pending')
+    h.send(200, dict(snap, who=_who_public(who), events_cursor=cursor, goals=goal_list, problems=problems, steward_requests=requests))
 
 
 def _who_public(who):

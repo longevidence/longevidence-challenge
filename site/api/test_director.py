@@ -161,6 +161,48 @@ class Director(unittest.TestCase):
             return [dict(r) for r in c.execute(f'SELECT * FROM audit_events WHERE {q} ORDER BY id', tuple(where.values()))]
 
     # ---- tests ----
+    def test_steward_requests(self):
+        with server.db() as c:
+            aid = c.execute("INSERT INTO accounts(handle,github_login,role,created_at) VALUES('vitri','vitri','contributor',?)", (engine.now(),)).lastrowid
+            self.cred['vitri'] = director_auth.issue(c, aid, 'test')
+        port = self.api('vitri', 'portfolio')[1]
+        self.assertIn('mp-02', [p['id'] for p in port['problems']])
+        self.assertNotIn('waiting', port['steward_requests'])
+        ask = dict(op='request_steward', problem='mp-02', note='I run vitrification experiments and want to steer the simulation work.')
+        r = self.apply('vitri', [ask], reason='Asking to help with cryopreservation')
+        rid = r['changes'][0]['entity'][1]
+        self.apply('vitri', [ask], expect=409)                                                         # one pending request per area
+        self.apply('vitri', [dict(op='request_steward', problem='nope', note='Ten characters at least.')], expect=404)
+        self.apply('cryo', [dict(op='request_steward', problem='mp-02', note='I already look after this one.')], expect=409)
+        # still no powers until an admin decides
+        self.apply('vitri', [dict(op='set_priority', mission='cpa-sim-value', priority='P0')], expect=403)
+        self.assertEqual(self.api('vitri', 'portfolio')[1]['steward_requests']['mine'][0]['status'], 'pending')
+        self.assertEqual([w['id'] for w in self.api('founder', 'portfolio')[1]['steward_requests']['waiting']], [rid])
+        # stewards can't decide; admins can, from the skill or the desk
+        self.apply('cryo', [dict(op='decide_steward_request', request=rid, approve=True)], expect=403)
+        code, page, _ = self.req('/challenge/admin', cookie=self.session('founder'))
+        self.assertIn('Steward requests (1)', page)
+        self.assertIn('I run vitrification experiments', page)
+        code, _, _ = self.desk('founder', dict(do='command', op='decide_steward_request', request=str(rid), approve='true', note='Welcome'))
+        self.assertEqual(code, 303)
+        with server.db() as c:
+            self.assertEqual(accounts.areas(c, aid), ['mp-02'])
+            self.assertEqual(c.execute('SELECT role FROM accounts WHERE id=?', (aid,)).fetchone()[0], 'steward')
+        self.apply('vitri', [dict(op='set_priority', mission='cpa-sim-value', priority='P0')])
+        self.apply('founder', [dict(op='decide_steward_request', request=rid, approve=True)], expect=409)   # already decided
+        # a declined request grants nothing
+        with server.db() as c:
+            other = c.execute("INSERT INTO accounts(handle,github_login,role,created_at) VALUES('rubifan','rubifan','contributor',?)", (engine.now(),)).lastrowid
+            self.cred['rubifan'] = director_auth.issue(c, other, 'test')
+        r2 = self.apply('rubifan', [dict(op='request_steward', problem='mp-04', note='I want to help with Rubisco kinetics.')])
+        self.apply('founder', [dict(op='decide_steward_request', request=r2['changes'][0]['entity'][1], approve=False, note='Not yet')])
+        with server.db() as c:
+            self.assertEqual(accounts.areas(c, other), [])
+        # all of it is in the public direction log
+        types = [e['type'] for e in self.req('/challenge/api/direction?action=steward.')[1]['events']]
+        self.assertEqual(sorted(types), ['steward.approved', 'steward.declined', 'steward.requested', 'steward.requested'])
+        self.assertIn('asked to steward', self.req('/challenge/activity?type=direction')[1])
+
     def test_anyone_can_start_a_problem_area_and_steer_it(self):
         with server.db() as c:
             aid = c.execute("INSERT INTO accounts(handle,github_login,role,created_at) VALUES('sysbio','sysbio','contributor',?)", (engine.now(),)).lastrowid

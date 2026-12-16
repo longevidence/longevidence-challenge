@@ -949,6 +949,12 @@ def admin_page(c, who, scopes, query, csrf, notice=''):
                  '. Add a step, link a question with open tasks, or pause it.</div>')
     if data.get('degraded'):
         alert += f'<div class="pf-alert pf-degraded" role="status">{E(data["degraded"])}</div>'
+    if scopes is None:
+        import accounts
+        waiting = len(accounts.steward_requests(c, 'pending'))
+        if waiting:
+            alert += (f'<div class="pf-alert" role="status"><b>{waiting} steward request{"s" if waiting > 1 else ""} waiting.</b> '
+                      '<a href="/challenge/admin#stewards">Approve or decline them on the desk</a>.</div>')
     decisions = ''.join(f'<a href="?mission={E(m["slug"])}#steer"><span><b>{E(m["title"])}</b><small>{E(d["text"])} · since {_when(d["since"])[:10]}</small></span></a>'
                         for m in data['missions'] for d in m['decisions_needed'])
     unmet = ''.join(f'<li>{E(str(u.get("reason") or u))}</li>' for u in data.get('unmet', [])[:10])

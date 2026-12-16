@@ -2,6 +2,7 @@
 """Research director client for Longevidence. Python standard library only.
 
   director.py login                      sign in with GitHub (device flow); stores the credential, never prints it
+  director.py status                     whether this machine is signed in (exit 0) or not (exit 1)
   director.py portfolio                  missions, shares, open work and decisions in your areas
   director.py findings [--mission X] [--show checked|waiting|ruled_out]   what agents found, newest first
   director.py events [--after N] [--type mission.]
@@ -183,6 +184,7 @@ def main(argv=None):
     lg = sub.add_parser('login')
     lg.add_argument('--label', default=f'{platform.node() or "this machine"} · {os.environ.get("LONGEVIDENCE_AGENT", "research director skill")}')
     sub.add_parser('logout')
+    sub.add_parser('status')
     sub.add_parser('portfolio')
     ev = sub.add_parser('events')
     ev.add_argument('--after', type=int, default=0)
@@ -213,6 +215,10 @@ def main(argv=None):
         forget(base)
         print(f'Signed out of {base}.')
         return
+    if a.cmd == 'status':
+        signed_in = bool(load(base))
+        print(f'Signed in to {base}.' if signed_in else f'Not signed in to {base}.')
+        raise SystemExit(0 if signed_in else 1)
     token = need(base)
     if a.cmd == 'portfolio':
         return out(*call(base, 'GET', '/challenge/admin/api/portfolio', token=token))

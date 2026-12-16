@@ -28,7 +28,8 @@ VERBS = {
     'decision.needed': 'asked for a decision on', 'review.requested': 'asked for an independent review of', 'submission.decided': 'decided on',
     'question.status': 'changed the status of', 'goals.set': 'set the goals of', 'task.generated': 'sent out',
     'task.held': 'held', 'design.approved': 'approved a design for', 'account.role': 'changed the role of',
-    'account.areas': 'changed the problem areas of',
+    'account.areas': 'changed the problem areas of', 'steward.requested': 'asked to steward', 'steward.approved': 'approved a steward for',
+    'steward.declined': 'declined a steward request for',
 }
 
 

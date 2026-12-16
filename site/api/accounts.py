@@ -73,6 +73,10 @@ def migrate(c):
         c.execute(f"UPDATE accounts SET role='admin', seeder=1 WHERE github_id IN ({q}) AND role<>'admin'", sorted(ADMIN_GITHUB_IDS))
     c.execute('''CREATE TABLE IF NOT EXISTS account_areas(account_id INTEGER NOT NULL REFERENCES accounts(id), problem_id TEXT NOT NULL,
                  granted_by TEXT, created_at TEXT NOT NULL, PRIMARY KEY(account_id, problem_id))''')
+    c.execute('''CREATE TABLE IF NOT EXISTS steward_requests(id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL REFERENCES accounts(id),
+                 problem_id TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', decided_by TEXT,
+                 decision_note TEXT, created_at TEXT NOT NULL, decided_at TEXT)''')
+    c.execute("CREATE INDEX IF NOT EXISTS steward_request_status ON steward_requests(status, problem_id)")
     mission_events.migrate(c)
     _fold_admins(c)
 
@@ -185,8 +189,9 @@ def set_areas(c, who, problem_ids, actor, *, account_id=None, channel='web', rea
     return wanted
 
 
-def adopt_problem(c, account_id, problem_id, actor, *, channel='skill', request_id=None, reason=None):
-    """Whoever creates a problem area looks after it: add it to their areas and make them a steward if they weren't one."""
+def add_area(c, account_id, problem_id, actor, *, channel='skill', request_id=None, reason=None):
+    """Add a problem area to someone's stewardship and make them a steward if they weren't one. Used when someone creates
+    an area and when an admin approves a steward request."""
     row = c.execute('SELECT * FROM accounts WHERE id=?', (account_id,)).fetchone()
     if not row or row['role'] == 'admin':
         return
@@ -199,6 +204,18 @@ def adopt_problem(c, account_id, problem_id, actor, *, channel='skill', request_
         mission_events.record(c, 'account.role', actor, account_id=account_id, channel=channel, scope=problem_id, entity=('account', account_id),
                               request_id=request_id, reason=reason, before=dict(role=row['role']), after=dict(role='steward'),
                               public=True, handle=row['handle'], role='steward')
+
+
+adopt_problem = add_area
+
+
+def steward_requests(c, status='pending', account_id=None):
+    rows = c.execute('''SELECT r.*, a.handle, a.anonymous, p.title problem_title FROM steward_requests r JOIN accounts a ON a.id=r.account_id
+                        LEFT JOIN problems p ON p.id=r.problem_id WHERE (? IS NULL OR r.status=?) AND (? IS NULL OR r.account_id=?)
+                        ORDER BY r.id DESC LIMIT 200''', (status, status, account_id, account_id)).fetchall()
+    return [dict(id=r['id'], handle=r['handle'], shown_as='anonymous' if r['anonymous'] else r['handle'], problem=r['problem_id'],
+                 problem_title=r['problem_title'], note=r['note'], status=r['status'], decided_by=r['decided_by'],
+                 decision_note=r['decision_note'], created_at=r['created_at'], decided_at=r['decided_at']) for r in rows]
 
 
 # ---------- keys ----------
