@@ -9033,7 +9033,7 @@
   },
   {
     "file": "site/dist/challenge/lab/lab.js",
-    "sha256": "46b48a5415ba8a4dd2fa58af61e61c8cf54a5724e0c747f0d032521e102ae4be"
+    "sha256": "aeadd05fe1620f41dc49d7ae64e0881ec341937d9397ebe9f6c927c7fe4ecb17"
   },
   {
     "file": "site/dist/challenge/lab/lab.py",
@@ -9061,11 +9061,11 @@
   },
   {
     "file": "site/dist/challenge/lab/quota.css",
-    "sha256": "9620e40ed2eff0eca31fba72beb512d712fcea9570134c6e00bfcd036538360b"
+    "sha256": "9c2d233003670967d8c9a19307e42610c26d06a8fed4fe5ae784e1ee61981aee"
   },
   {
     "file": "site/dist/challenge/lab/quota.js",
-    "sha256": "9f466c81862aad1f0b1aed968a1f95efd03fea891b8628dbd32397d79da8320a"
+    "sha256": "ff0f3b8eeab33399bbbe8aba961c11e38486e0d54355c07ea63ed156f3bbb9c5"
   },
   {
     "file": "site/dist/challenge/lab/room.js",

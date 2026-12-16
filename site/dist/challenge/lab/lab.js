@@ -751,16 +751,7 @@ function showMenu() {
     $('sandboxGroup').hidden = false;
     $('contribButton').onclick = showContributions;
     $('workersButton').onclick = showWorkers;
-    if (!viewOnly)
-      labRequest('workers')
-        .then((data) => {
-          const button = $('workersButton');
-          if (!button) return;
-          button.hidden = false;
-          const on = data.clis.reduce((sum, cli) => sum + cli.slots.filter((s) => s.on).length, 0);
-          button.querySelector('small').textContent = on + ' on';
-        })
-        .catch(() => {});
+    showWorkerCount();
   }
   $('computer').hidden = $('pin').hidden = !window.pocketDesktop;
   if (window.pocketDesktop) {
@@ -826,11 +817,36 @@ function slotState(slot) {
     'Starting…'
   );
 }
-let workersTimer;
+// Workers load with the page and stay fresh, so the menu and the panel open without waiting.
+let workerState = null;
+function showWorkerCount() {
+  const button = $('workersButton');
+  if (!button || !workerState) return;
+  button.hidden = false;
+  const on = workerState.clis.reduce((sum, cli) => sum + cli.slots.filter((s) => s.on).length, 0);
+  button.querySelector('small').textContent = on + ' on';
+}
+async function loadWorkers() {
+  try {
+    workerState = await labRequest('workers');
+    showWorkerCount();
+  } catch {}
+  return workerState;
+}
+if (sandboxControls && !viewOnly) {
+  loadWorkers();
+  setInterval(() => document.hidden || loadWorkers(), 15000);
+}
 function showWorkers() {
   openDialog('Workers');
-  const view = element($('detail'), 'div', null, 'workers');
-  const note = element($('detail'), 'p', '', 'note');
+  mountWorkers($('detail'), () => dialog.open);
+}
+// The same view sits in Menu → Workers and in the Usage panel's Workers tab.
+window.mountWorkers = mountWorkers;
+function mountWorkers(host, visible) {
+  host.replaceChildren();
+  const view = element(host, 'div', null, 'workers');
+  const note = element(host, 'p', '', 'note');
   note.setAttribute('role', 'status');
   let data;
   async function change(cli, slots) {
@@ -844,7 +860,13 @@ function showWorkers() {
     }
   }
   function draw(next) {
-    data = next;
+    drawWorkers(next);
+    // The Usage panel is a form. Plain buttons keep a click from submitting it.
+    view.querySelectorAll('button').forEach((b) => (b.type = 'button'));
+  }
+  function drawWorkers(next) {
+    data = workerState = next;
+    showWorkerCount();
     view.replaceChildren();
     for (const cli of data.clis) {
       const section = element(view, 'section', null, 'workerCli');
@@ -901,10 +923,10 @@ function showWorkers() {
       if (!data) view.textContent = 'Could not reach the workers. Check the connection and reopen.';
     }
   }
-  clearInterval(workersTimer);
-  workersTimer = setInterval(() => {
-    if (!dialog.open || !$('detail').contains(view)) return clearInterval(workersTimer);
-    if (!document.hidden && !view.querySelector('button:disabled')) refresh();
+  if (workerState) draw(workerState);
+  const timer = setInterval(() => {
+    if (!view.isConnected || !visible()) return clearInterval(timer);
+    if (!document.hidden && view.offsetParent && !view.querySelector('button:disabled')) refresh();
   }, 4000);
   refresh();
 }

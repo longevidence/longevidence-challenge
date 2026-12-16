@@ -45,9 +45,11 @@
       <div class="qHead"><h2 id="quotaTitle">Usage</h2><button type="button" aria-label="Close settings">×</button></div>
       <div class="qPanes">
         <button type="button" id="showUsage">Usage</button>
+        <button type="button" id="showWorkers" hidden>Workers</button>
         <button type="button" id="showSettings">Settings</button>
       </div>
       <div class="qUsage"></div>
+      <div class="qWorkers" hidden></div>
       <div class="qBody">
         <p>Applies to all research agents on this computer.</p>
         <fieldset><legend>When to work</legend>
@@ -169,15 +171,21 @@
     }
     if (groups.size) add(usage,'p','Estimates use your full subscription limit for each window. Task totals include the agents listed inside. Tokens include cached reads.','qHelp');
   }
-  function switchPane(settings) {
-    usage.hidden = settings;
-    form.querySelector('.qBody').hidden = form.querySelector('.qFoot').hidden = !settings;
-    form.querySelector('#showUsage').setAttribute('aria-pressed',String(!settings));
-    form.querySelector('#showSettings').setAttribute('aria-pressed',String(settings));
+  // Usage, Workers (from lab.js) and Settings share one panel.
+  const workers = form.querySelector('.qWorkers');
+  form.querySelector('#showWorkers').hidden = !window.mountWorkers;
+  function switchPane(pane) {
+    usage.hidden = pane !== 'usage';
+    workers.hidden = pane !== 'workers';
+    form.querySelector('.qBody').hidden = form.querySelector('.qFoot').hidden = pane !== 'settings';
+    for (const name of ['usage','workers','settings'])
+      form.querySelector('#show' + name[0].toUpperCase() + name.slice(1)).setAttribute('aria-pressed',String(pane === name));
+    if (pane === 'workers') window.mountWorkers(workers, () => panel.open && !workers.hidden);
     panel.scrollTop = 0;
   }
-  form.querySelector('#showUsage').onclick = () => switchPane(false);
-  form.querySelector('#showSettings').onclick = () => switchPane(true);
+  form.querySelector('#showUsage').onclick = () => switchPane('usage');
+  form.querySelector('#showWorkers').onclick = () => switchPane('workers');
+  form.querySelector('#showSettings').onclick = () => switchPane('settings');
   panel.addEventListener('close',()=>clearInterval(refresh));
   let original;
   const values = () => ({mode:form.elements.mode.value,weekly:+sliders[0].value,short:+sliders[1].value,revision:original.revision});
@@ -228,26 +236,38 @@
       form.querySelectorAll('input,button:not([type=submit])').forEach(el => el.disabled = false);
     }
   };
+  let cached;
   button.onclick = async () => {
-    button.disabled = true;
-    try {
-      load(await request());
+    if (cached) {
+      load(cached);
       note.textContent = 'Changes apply while agents run.';
-      switchPane(false);
+      switchPane('usage');
       panel.showModal();
+      panel.scrollTop = 0;
+    }
+    button.disabled = !cached;
+    try {
+      const fresh = cached = await request();
+      if (!panel.open) {
+        load(fresh);
+        note.textContent = 'Changes apply while agents run.';
+        switchPane('usage');
+        panel.showModal();
+      } else if (save.disabled) load(fresh);
+      else showUsage(fresh);
+      clearInterval(refresh);
       refresh = setInterval(async () => {
         if (document.hidden || usage.hidden) return;
         try { showUsage(await request()); }
         catch { const time = usage.querySelector('.qTime'); if (time) time.textContent = 'Disconnected · '+stamp(reports.find(r=>r.cli===selected).at); }
       },30000);
-      panel.scrollTop = 0;
     } catch {
-      window.alert('Could not read usage. Check the connection and try again.');
+      if (!panel.open) window.alert('Could not read usage. Check the connection and try again.');
     } finally { button.disabled = false; }
   };
   async function connect() {
     try {
-      await request();
+      cached = await request();
       document.body.append(panel);
       document.getElementById('menuButton').before(button);
     } catch (error) {
