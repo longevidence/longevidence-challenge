@@ -21,6 +21,7 @@ import json
 import re
 
 import engine
+import goals
 import mission_events
 import work_types as wt
 
@@ -78,6 +79,7 @@ def migrate(c):
     c.execute('CREATE UNIQUE INDEX IF NOT EXISTS wt_generation ON work_tasks(generation_key) WHERE generation_key IS NOT NULL')
     c.execute('CREATE INDEX IF NOT EXISTS wt_mission ON work_tasks(mission_id, status)')
     mission_events.migrate(c)
+    goals.migrate(c)
 
 
 # ---------- reads ----------

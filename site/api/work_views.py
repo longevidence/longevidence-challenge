@@ -533,58 +533,43 @@ def map_value(n, view):
     return f'{n["open"]} open task{"" if n["open"] == 1 else "s"}' if n['type'] != 'record' else (n.get('kind') or '').capitalize()
 
 
-GOAL_DEFAULTS = {'aging-mechanisms': 'causes', 'aging-interventions': 'treat', 'aging-wedges': 'treat',
-                 'mp-02-frontier': 'repair', 'mp-06-frontier': 'repair'}
-GOAL_LAYERS = {'measurement': 'measure', 'mechanism': 'causes', 'intervention': 'treat'}
 GUIDE_LABELS = {'available': 'Resource available', 'agent_accepted': 'Trial findings', 'falsified': 'Prediction falsified',
                 'changes_requested': 'Revision requested', 'preregistered': 'Test planned', 'inconclusive': 'Inconclusive'}
 
 
-def map_goals(nodes, c=None):
-    """Tag each question with its roadmap goal (the goal's own list, then the parent question, the program, the layer)
-    and with the latest result and next step when its anchor record still has the recorded outcome."""
-    from commons_index import GOALS, GUIDES, NEXT
-    primary = {'q:%d' % i: key for key, info in GOALS.items() for i in info['questions']}
-    index = {n['id']: n for n in nodes}
-
-    def program(n):
-        while n and n['type'] != 'program':
-            n = index.get(n['parent'])
-        return n and n['id'][2:]
-
-    def goal(n):
-        if 'goal' not in n:
-            parent = index.get(n['parent'])
-            n['goal'] = (primary.get(n['id']) or (goal(parent) if parent and parent['type'] == 'question' else None)
-                         or GOAL_DEFAULTS.get(program(n)) or GOAL_LAYERS.get(n.get('layer')))
-        return n['goal']
+def map_goals(c, nodes):
+    """Tag question nodes with their goals and with the latest result while its anchor record keeps the recorded outcome."""
+    import goals as gl
+    tags = gl.question_goals(c)
+    qids = [int(n['id'][2:]) for n in nodes if n['type'] == 'question']
+    bodies = {r['id']: json.loads(r['body_json'] or '{}') for r in
+              c.execute(f"SELECT id, body_json FROM nodes WHERE id IN ({','.join('?' * len(qids))})", qids)} if qids else {}
     for n in nodes:
-        if n['type'] == 'question':
-            goal(n)
-    for n in nodes:
-        if n.get('goal') is None:
-            n.pop('goal', None)
         if n['type'] != 'question':
             continue
-        number = int(n['id'][2:])
-        if number in NEXT:
-            n['decides'] = NEXT[number]
-        if number in GUIDES and c is not None:
-            anchor, expected, topic, result, next_step, _ = GUIDES[number]
-            row = c.execute('SELECT status FROM nodes WHERE id=?', (int(anchor.split('-')[1]),)).fetchone()
-            if row and row['status'] == expected:
-                n['result'] = dict(label=GUIDE_LABELS.get(expected, expected), topic=topic, text=result, next=next_step,
-                                   href=f'/challenge/n/{int(anchor.split("-")[1])}', ref=anchor)
-    present = {n.get('goal') for n in nodes}
-    return [dict(key=key, name=info['name'], aim=info['aim'], why=info['why'], decision=info['decision'],
-                 example='q:%d' % info['example'], count=sum(1 for n in nodes if n.get('goal') == key))
-            for key, info in GOALS.items() if key in present]
+        i = int(n['id'][2:])
+        if tags.get(i):
+            n['goals'] = tags[i]
+        body = bodies.get(i, {})
+        if body.get('decides'):
+            n['decides'] = body['decides']
+        guide = body.get('guide')
+        if guide and guide.get('anchor'):
+            anchor = int(guide['anchor'].split('-')[1])
+            row = c.execute('SELECT status FROM nodes WHERE id=?', (anchor,)).fetchone()
+            if row and row['status'] == guide.get('expected'):
+                n['result'] = dict(label=GUIDE_LABELS.get(guide['expected'], guide['expected']), topic=guide.get('topic', ''),
+                                   text=guide.get('result', ''), next=guide.get('next_step', ''), href=f'/challenge/n/{anchor}', ref=guide['anchor'])
+    return [dict(id=g['id'], title=g['title'], aim=g['aim'], why=g['why'], decision=g['decision'],
+                 example='q:%d' % g['example_node'] if g['example_node'] else None,
+                 count=sum(1 for n in nodes if g['id'] in n.get('goals', ())))
+            for g in gl.goals(c)]
 
 
-def map_landscape(data, focus, view, goal='', c=None):
+def map_landscape(c, data, focus, view, goal=''):
     nodes = [dict(n) for n in data['nodes']]
-    goals = map_goals(nodes, c)
-    goal = goal if goal in {g['key'] for g in goals} else ''
+    goals = map_goals(c, nodes)
+    goal = goal if goal in {g['id'] for g in goals} else ''
     kids = {}
     for n in nodes:
         kids.setdefault(n['parent'], []).append(n)
@@ -613,11 +598,13 @@ def map_landscape(data, focus, view, goal='', c=None):
     blob = json.dumps(dict(generated_at=data['generated_at'], period=data['period'], nodes=nodes, goals=goals, goal=goal, focus=focus, view=view),
                       ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
     stamp = data['generated_at'][:16].replace('T', ' ')
-    goal_links = ''.join(f'''<a href="?goal={g["key"]}&amp;view={view}#landscape" data-goal="{g["key"]}" aria-pressed="{str(g["key"] == goal).lower()}">
-          <span class="lz-goal-n">{i}</span><b>{E(g["name"])}</b><span class="lz-goal-aim">{E(g["aim"])}</span>
-          <span class="lz-goal-count">{g["count"]} question{"" if g["count"] == 1 else "s"}</span></a>''' for i, g in enumerate(goals, 1))
+    goal_links = ''.join(f'''<a href="?goal={E(g["id"])}&amp;view={view}#landscape" data-goal="{E(g["id"])}" aria-pressed="{str(g["id"] == goal).lower()}">
+          <b>{E(g["title"])}</b><span class="lz-goal-aim">{E(g["aim"])}</span>
+          <span class="lz-goal-count">{g["count"]} question{"" if g["count"] == 1 else "s"}</span></a>''' for g in goals)
+    if goals:
+        goal_links += f'<a class="lz-goal-clear" href="?view={view}#landscape"{"" if goal else " hidden"}>Show all</a>'
     return f'''<section id="landscape" class="lz" aria-label="Research landscape">
-        <nav class="lz-goals" aria-label="Research goals">{goal_links}</nav>
+        {f'<nav class="lz-goals" aria-label="Goals">{goal_links}</nav>' if goals else ""}
         <div class="lz-views" role="tablist" aria-label="Views">{tabs}</div>
         {legend}
         <div class="lz-bar" hidden>
@@ -658,7 +645,7 @@ def map_page(c, base, focus='', view='landscape', goal=''):
           <p>Follow each branch of aging research from its area down to the questions and the evidence behind them.</p></div>
         <a href="/challenge/queue">Open tasks →</a>
       </header>
-      {map_landscape(data, focus, view, goal, c)}
+      {map_landscape(c, data, focus, view, goal)}
       <nav class="map-nav" aria-label="Research records">
         <a href="#questions">Questions <span>{total}</span></a>
         <a href="#hypotheses">Hypotheses <span>{sum(m["funnel"].values())}</span></a>

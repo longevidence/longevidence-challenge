@@ -176,14 +176,25 @@ class Graph:
     def challenge(self, db, base):
         for p in db.execute('SELECT id,title,goal,problem_id FROM programs'):
             self.add('P-' + p['id'], 'program', p['title'], p['goal'], base+'/p/'+p['problem_id'], 'listed')
+        tags = {}
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='goals'").fetchone():
+            import goals
+            for g in goals.goals(db):
+                self.add('G-' + g['id'], 'goal', g['title'], g['aim'], base + '/map?goal=' + urllib.parse.quote(g['id']) + '#landscape', 'listed',
+                         why=g['why'], decision=g['decision'], position=g['position'],
+                         example=ref('N', g['example_node']) if g['example_node'] else None)
+            tags = goals.question_goals(db)
         for n in db.execute("SELECT * FROM nodes ORDER BY id"):
             key, body = ref('N', n['id']), json.loads(n['body_json'])
             summary = next((body.get(k) for k in ('summary','why','claim','description','statement','decisive_result','missing_data','reason','question')
                             if isinstance(body.get(k), str)), '')
             self.add(key, n['kind'], n['title'], summary, base+'/n/'+str(n['id']), n['status'],
                      program=n['program_id'], **{k: body[k] for k in ('layer','wedge','oracle_tier','license','decides','how_to_use','tests',
-                         'limitations','minimum_design','cheapest_test','falsify_criteria','asset_kind','receipts') if k in body})
+                         'limitations','minimum_design','cheapest_test','falsify_criteria','asset_kind','receipts','guide','reading') if k in body})
             self.link(key, 'in_program', 'P-'+n['program_id'])
+            for g in tags.get(n['id'], []):
+                self.records[key][5].setdefault('goal_tags', []).append(g)
+                self.link(key, 'in_goal', 'G-' + g)
             self.link(key, 'from_submission', ref('W', n['origin_submission']))
             self.link(key, 'revises' if body.get('revises') else 'parent', ref('N', n['parent_node']))
             self.link(key, 'addresses', ref('N', n['question_id']))

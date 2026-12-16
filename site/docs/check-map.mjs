@@ -1,5 +1,5 @@
 // Map checks. Usage: node site/docs/check-map.mjs [origin] [landscape|commons|all]
-//   landscape  the science map at /challenge/map: SVG branches, views, keyboard, search, history, iPad and phone layouts
+//   landscape  the science map at /challenge/map: whole tree, goal filter, views, keyboard, search, history, iPad and phone layouts
 //   commons    the Research Commons canvas at /knowledge?view=map (frame timings depend on the machine; compare at the same size)
 // SHOTS=<dir> saves screenshots of the landscape at desktop, iPad (834px) and phone widths.
 import assert from 'node:assert/strict';
@@ -31,7 +31,7 @@ async function landscape() {
     const id = await parent.getAttribute('data-id');
     await parent.click();
     await page.waitForURL(u => new URL(u).searchParams.get('focus') === id);
-    assert.match(await page.locator('.lz-crumbs').textContent(), /All areas/);
+    assert.match(await page.locator('.lz-crumbs').textContent(), /All branches/);
     await page.locator(`#landscape .lz-node[data-id="${id}"]`).focus();
     await page.keyboard.press('ArrowRight');
     const child = await page.evaluate(() => new URL(location.href).searchParams.get('focus'));
@@ -39,6 +39,24 @@ async function landscape() {
     assert.equal(await page.evaluate(() => document.activeElement.dataset.id), child, 'focus follows the active branch');
     await page.keyboard.press('ArrowLeft');
     assert.equal(await page.evaluate(() => new URL(location.href).searchParams.get('focus')), id, 'ArrowLeft goes back up');
+
+    // The whole tree is drawn at once: every area, program, mission and question has a node.
+    const branches = await page.evaluate(() => JSON.parse(document.getElementById('lz-data').textContent).nodes.filter(n => n.type !== 'record').length);
+    assert.equal(await page.locator('#landscape .lz-node').count(), branches, 'every branch is visible');
+
+    // Goals filter the tree: picking one dims what lies outside it and shows the goal in the panel; picking it again clears it.
+    const goal = page.locator('.lz-goals a[data-goal]').first();
+    if (await goal.count()) {
+      const key = await goal.getAttribute('data-goal');
+      await goal.click();
+      assert.equal(await page.evaluate(() => new URL(location.href).searchParams.get('goal')), key);
+      assert.equal(await goal.getAttribute('aria-pressed'), 'true');
+      assert.ok(await page.locator('#landscape .lz-node.mine').count() > 0, 'goal questions highlighted');
+      assert.match(await page.locator('.lz-detail .lz-kind').first().textContent(), /Goal/);
+      await goal.click();
+      assert.equal(await page.evaluate(() => new URL(location.href).searchParams.get('goal')), null);
+      await page.locator(`#landscape .lz-node[data-id="${id}"]`).click();
+    }
 
     // Views share the same ids; each one says what its marks mean.
     for (const view of ['priorities', 'activity', 'evidence', 'opportunities', 'experiments', 'landscape']) {
@@ -79,13 +97,6 @@ async function landscape() {
     assert.deepEqual(errors, []);
     await page.close();
   }
-  // Reduced motion: branches appear without the drawing animation.
-  const page = await browser.newPage({viewport: {width: 1280, height: 800}, reducedMotion: 'reduce'});
-  await page.goto(new URL('/challenge/map', origin).href);
-  await page.waitForSelector('#landscape .lz-node');
-  await page.locator('#landscape .lz-node[aria-expanded]').first().click();
-  assert.equal(await page.locator('#landscape .lz-branch path').first().evaluate(p => getComputedStyle(p).animationName), 'none');
-  await page.close();
   // Without JavaScript the text version is the map.
   const ctx = await browser.newContext({javaScriptEnabled: false});
   const plain = await ctx.newPage();
@@ -93,7 +104,7 @@ async function landscape() {
   assert.equal(await plain.locator('.lz-text').getAttribute('open'), '');
   assert.ok(await plain.locator('.lz-list a').count() > 0);
   await ctx.close();
-  console.log('Landscape: branches, views, keyboard, search, history, phone sheet, reduced motion and text version passed.');
+  console.log('Landscape: whole tree, goals, views, keyboard, search, history, phone sheet and text version passed.');
 }
 
 async function commons() {

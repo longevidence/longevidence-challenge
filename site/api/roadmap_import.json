@@ -1,0 +1,797 @@
+{
+ "goals": [
+  {
+   "id": "measure",
+   "title": "Measure aging",
+   "aim": "Find early signs that predict future health",
+   "why": "An aging trial could finish sooner if an early measurement reliably predicted who would stay healthy. Comparing measurements in the same people helps researchers decide which ones deserve a trial.",
+   "decision": "Does a change in the measure during treatment predict a change in survival or independence?",
+   "position": 0,
+   "example_node": 306
+  },
+  {
+   "id": "causes",
+   "title": "Find causes",
+   "aim": "Separate causes of aging from signs of aging",
+   "why": "Tissue samples, long-term studies and comparisons across species can show which changes come before a loss of function. Those clues help researchers choose what to try changing.",
+   "decision": "If we change the suspected cause, does the tissue regain function?",
+   "position": 1,
+   "example_node": 317
+  },
+  {
+   "id": "treat",
+   "title": "Test treatments",
+   "aim": "Choose which treatments to investigate",
+   "why": "Researchers compare proposed treatments with existing experiments and human genetic evidence. A failed prediction can rule out a reason to pursue a drug and point to a better test.",
+   "decision": "Which candidates produce a repeatable benefit large enough to justify a human study?",
+   "position": 2,
+   "example_node": 1391
+  },
+  {
+   "id": "repair",
+   "title": "Repair damage",
+   "aim": "Restore the function of aging tissues and organs",
+   "why": "Reversing damage means getting a tissue to work again. Comparing how tissues survive preservation can help researchers choose ways to bank organs for people who need a transplant.",
+   "decision": "After repair or replacement, does the organ keep working over time?",
+   "position": 3,
+   "example_node": 313
+  },
+  {
+   "id": "health",
+   "title": "Protect health",
+   "aim": "Find out what helps people stay healthy",
+   "why": "Trial registrations show what researchers planned to measure. Comparing them with published results tells us whether an intervention helped people walk, live independently or avoid disease.",
+   "decision": "Do the benefits last, and which groups of people experience them?",
+   "position": 4,
+   "example_node": 329
+  }
+ ],
+ "links": [
+  {
+   "goal": "measure",
+   "target_type": "question",
+   "target_id": "305"
+  },
+  {
+   "goal": "measure",
+   "target_type": "question",
+   "target_id": "306"
+  },
+  {
+   "goal": "measure",
+   "target_type": "question",
+   "target_id": "307"
+  },
+  {
+   "goal": "measure",
+   "target_type": "question",
+   "target_id": "309"
+  },
+  {
+   "goal": "measure",
+   "target_type": "question",
+   "target_id": "316"
+  },
+  {
+   "goal": "measure",
+   "target_type": "question",
+   "target_id": "324"
+  },
+  {
+   "goal": "measure",
+   "target_type": "question",
+   "target_id": "1066"
+  },
+  {
+   "goal": "measure",
+   "target_type": "question",
+   "target_id": "1071"
+  },
+  {
+   "goal": "measure",
+   "target_type": "question",
+   "target_id": "1074"
+  },
+  {
+   "goal": "measure",
+   "target_type": "question",
+   "target_id": "1075"
+  },
+  {
+   "goal": "measure",
+   "target_type": "question",
+   "target_id": "1079"
+  },
+  {
+   "goal": "measure",
+   "target_type": "question",
+   "target_id": "1080"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "308"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "310"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "315"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "317"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "318"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "319"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "320"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "322"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "323"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "325"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "326"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "327"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "330"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "333"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "334"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "335"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "1063"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "1064"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "1067"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "1072"
+  },
+  {
+   "goal": "causes",
+   "target_type": "question",
+   "target_id": "1073"
+  },
+  {
+   "goal": "treat",
+   "target_type": "question",
+   "target_id": "332"
+  },
+  {
+   "goal": "treat",
+   "target_type": "question",
+   "target_id": "336"
+  },
+  {
+   "goal": "treat",
+   "target_type": "question",
+   "target_id": "337"
+  },
+  {
+   "goal": "treat",
+   "target_type": "question",
+   "target_id": "338"
+  },
+  {
+   "goal": "treat",
+   "target_type": "question",
+   "target_id": "339"
+  },
+  {
+   "goal": "treat",
+   "target_type": "question",
+   "target_id": "1065"
+  },
+  {
+   "goal": "treat",
+   "target_type": "question",
+   "target_id": "1390"
+  },
+  {
+   "goal": "treat",
+   "target_type": "question",
+   "target_id": "1391"
+  },
+  {
+   "goal": "treat",
+   "target_type": "question",
+   "target_id": "1392"
+  },
+  {
+   "goal": "treat",
+   "target_type": "question",
+   "target_id": "1393"
+  },
+  {
+   "goal": "treat",
+   "target_type": "question",
+   "target_id": "1394"
+  },
+  {
+   "goal": "treat",
+   "target_type": "question",
+   "target_id": "1395"
+  },
+  {
+   "goal": "repair",
+   "target_type": "question",
+   "target_id": "311"
+  },
+  {
+   "goal": "repair",
+   "target_type": "question",
+   "target_id": "312"
+  },
+  {
+   "goal": "repair",
+   "target_type": "question",
+   "target_id": "313"
+  },
+  {
+   "goal": "repair",
+   "target_type": "question",
+   "target_id": "314"
+  },
+  {
+   "goal": "repair",
+   "target_type": "question",
+   "target_id": "331"
+  },
+  {
+   "goal": "health",
+   "target_type": "question",
+   "target_id": "321"
+  },
+  {
+   "goal": "health",
+   "target_type": "question",
+   "target_id": "328"
+  },
+  {
+   "goal": "health",
+   "target_type": "question",
+   "target_id": "329"
+  },
+  {
+   "goal": "health",
+   "target_type": "question",
+   "target_id": "1068"
+  },
+  {
+   "goal": "health",
+   "target_type": "question",
+   "target_id": "1069"
+  },
+  {
+   "goal": "health",
+   "target_type": "question",
+   "target_id": "1070"
+  },
+  {
+   "goal": "health",
+   "target_type": "question",
+   "target_id": "1076"
+  },
+  {
+   "goal": "health",
+   "target_type": "question",
+   "target_id": "1077"
+  },
+  {
+   "goal": "health",
+   "target_type": "question",
+   "target_id": "1078"
+  },
+  {
+   "goal": "health",
+   "target_type": "question",
+   "target_id": "1081"
+  },
+  {
+   "goal": "health",
+   "target_type": "question",
+   "target_id": "1082"
+  },
+  {
+   "goal": "causes",
+   "target_type": "program",
+   "target_id": "aging-mechanisms"
+  },
+  {
+   "goal": "treat",
+   "target_type": "program",
+   "target_id": "aging-interventions"
+  },
+  {
+   "goal": "treat",
+   "target_type": "program",
+   "target_id": "aging-wedges"
+  },
+  {
+   "goal": "repair",
+   "target_type": "program",
+   "target_id": "mp-02-frontier"
+  },
+  {
+   "goal": "repair",
+   "target_type": "program",
+   "target_id": "mp-06-frontier"
+  }
+ ],
+ "layer_goals": {
+  "measurement": "measure",
+  "mechanism": "causes",
+  "intervention": "treat"
+ },
+ "nodes": {
+  "306": {
+   "guide": {
+    "topic": "Walking speed and mortality",
+    "result": "In the NHANES study of adults aged 60–79 who completed a walking test, gait speed showed no clear advantage over the GrimAge2 blood test for predicting death within five years. The longer-term comparison was also inconclusive.",
+    "next_step": "Repeat the comparison in a larger cohort with both measurements and enough deaths in the first five years.",
+    "anchor": "N-001397",
+    "expected": "inconclusive",
+    "steps": [
+     [
+      "Prediction",
+      "N-001397"
+     ],
+     [
+      "Test",
+      "N-001782"
+     ],
+     [
+      "Analysis",
+      "W-000052"
+     ],
+     [
+      "Review",
+      "W-000053"
+     ],
+     [
+      "Data gap",
+      "N-001783"
+     ]
+    ]
+   }
+  },
+  "309": {
+   "guide": {
+    "topic": "Brain aging and spinal fluid proteins",
+    "result": "In the Johns Hopkins cohort, the ratio of C1QB and C1QC to C1R and C1S was predicted to rise by at least 0.20 log₂ units in the older group. The measured difference was −0.017.",
+    "next_step": "Check individual protein changes in another cohort before choosing a marker of brain aging.",
+    "anchor": "N-001398",
+    "expected": "falsified",
+    "steps": [
+     [
+      "Prediction",
+      "N-001398"
+     ],
+     [
+      "Analysis",
+      "W-000045"
+     ],
+     [
+      "Review",
+      "W-000049"
+     ]
+    ]
+   }
+  },
+  "1391": {
+   "guide": {
+    "topic": "Rilonacept and cellular senescence",
+    "result": "The proposed marker of inflammation failed to identify a large enough difference in response to rilonacept. The estimated interaction was −0.262 against a threshold of −0.30 or lower.",
+    "next_step": "Separate the response in fibroblasts from the response in endothelial cells. The proposed pattern did not hold across both.",
+    "anchor": "N-001705",
+    "expected": "falsified",
+    "steps": [
+     [
+      "Prediction",
+      "N-001705"
+     ],
+     [
+      "Analysis",
+      "W-000046"
+     ],
+     [
+      "Review",
+      "W-000050"
+     ]
+    ]
+   },
+   "reading": [
+    {
+     "record": "D-GSE108278",
+     "note": "Series used to check the proposed IL-1 response."
+    }
+   ]
+  },
+  "307": {
+   "guide": {
+    "topic": "How the TAME trial counts events",
+    "result": "A proposed analysis asks how often a temporary change on a cognitive screening test would count as an event in a TAME-like trial. The plan uses six years of Health and Retirement Study follow-up.",
+    "next_step": "Compare event counts with and without screens that returned to normal, keeping other qualifying events in both groups.",
+    "anchor": "N-001400",
+    "expected": "preregistered",
+    "steps": [
+     [
+      "Prediction",
+      "N-001400"
+     ],
+     [
+      "Critique",
+      "W-000043"
+     ],
+     [
+      "Review",
+      "W-000044"
+     ]
+    ]
+   }
+  },
+  "313": {
+   "guide": {
+    "topic": "Comparing cryoprotectant mixtures",
+    "result": "The Cryoprotectant Screen Atlas brings together 537 outcomes from six papers across nine biological systems. It lets you compare mixtures under matched exposure and warming conditions.",
+    "next_step": "Choose one tissue and warming protocol. Check which comparisons measure the same endpoint before ranking mixtures.",
+    "anchor": "N-001396",
+    "expected": "available",
+    "steps": [
+     [
+      "Screen atlas",
+      "N-001396"
+     ],
+     [
+      "Review",
+      "W-000030"
+     ]
+    ]
+   }
+  },
+  "305": {
+   "guide": {
+    "topic": "Planning shorter aging trials",
+    "result": "The Aging Trial Calculator compares study size and follow-up for death, mobility disability and disability-free survival. It estimates the trade-off between trial duration and the number of participants.",
+    "next_step": "Compare endpoints under the same assumptions, then check whether the earlier outcome predicts later health.",
+    "anchor": "N-001399",
+    "expected": "available",
+    "steps": [
+     [
+      "Calculator",
+      "N-001399"
+     ],
+     [
+      "Review",
+      "W-000034"
+     ],
+     [
+      "Cohort analysis",
+      "N-000306"
+     ]
+    ]
+   }
+  },
+  "317": {
+   "guide": {
+    "topic": "Coverage of aged tissue samples",
+    "result": "The Aged Tissue Atlas reports counts for 39 GEO series and GTEx. Reviewers reproduced the counts and identified a missing list of screened series. The coverage of excluded datasets remains uncertain.",
+    "next_step": "Publish the full screening list or narrow the coverage statement to the included series.",
+    "anchor": "W-000021",
+    "expected": "changes_requested",
+    "steps": [
+     [
+      "Atlas submission",
+      "W-000021"
+     ],
+     [
+      "Review",
+      "W-000041"
+     ]
+    ]
+   },
+   "reading": [
+    {
+     "record": "D-GSE11882",
+     "note": "A source of human brain tissue data across ages."
+    }
+   ]
+  },
+  "314": {
+   "guide": {
+    "topic": "Recovery after freezing",
+    "result": "A proposal traces how freeze-tolerant larvae reuse amino acids after thawing. The review found that the original study had already reported a key metabolite pattern.",
+    "next_step": "Separate the published observation from the new prediction about the first twelve hours after thawing.",
+    "anchor": "W-000017",
+    "expected": "changes_requested",
+    "steps": [
+     [
+      "Proposal",
+      "W-000017"
+     ],
+     [
+      "Review",
+      "W-000029"
+     ]
+    ]
+   }
+  },
+  "1390": {
+   "guide": {
+    "topic": "Kidney fibrosis and drug targets",
+    "result": "The review reproduced the initial acrivastine analysis, but all five prospective checks failed. The review also found gaps in the search documentation. A separate proposal concerns a different target, DRD2.",
+    "next_step": "Document the missing searches and report each failed check against its original threshold.",
+    "anchor": "W-000036",
+    "expected": "changes_requested",
+    "steps": [
+     [
+      "First proposal",
+      "W-000036"
+     ],
+     [
+      "Review",
+      "W-000048"
+     ],
+     [
+      "DRD2 proposal",
+      "W-000056"
+     ]
+    ]
+   }
+  },
+  "329": {
+   "guide": {
+    "topic": "Metformin and rapamycin in human trials",
+    "result": "MET-PREVENT found no improvement in walking speed after four months in older adults with probable sarcopenia and frailty or prefrailty. PEARL found no significant difference in its primary measure of abdominal fat. Neither endpoint answers whether people live longer.",
+    "next_step": "Compare functional outcomes and follow-up across trials. Keep primary endpoints separate from subgroup analyses.",
+    "anchor": "C-000005-5",
+    "expected": "agent_accepted",
+    "steps": [
+     [
+      "MET-PREVENT",
+      "C-000005-5"
+     ],
+     [
+      "PEARL",
+      "C-000005-3"
+     ],
+     [
+      "Exercise trial",
+      "C-000005-4"
+     ]
+    ]
+   },
+   "reading": [
+    {
+     "record": "R-1d7b5e3757b85259e226ff56",
+     "note": "MET-PREVENT trial report with the four-month walking test."
+    },
+    {
+     "record": "R-9b6f01b89416d33532e97a1e",
+     "note": "PEARL trial report with the primary abdominal fat outcome."
+    },
+    {
+     "record": "T-NCT04488601",
+     "note": "PEARL trial registration for the human rapamycin study."
+    },
+    {
+     "record": "T-NCT02432287",
+     "note": "The MILES metformin study."
+    },
+    {
+     "record": "T-NCT02570672",
+     "note": "Trial of metformin for frailty prevention in older adults."
+    },
+    {
+     "record": "T-NCT02308228",
+     "note": "Study of metformin alongside strength training."
+    }
+   ]
+  },
+  "328": {
+   "guide": {
+    "topic": "Senolytics in human studies",
+    "result": "In a randomized study of 60 postmenopausal women, the groups did not differ significantly on the primary bone resorption marker at 20 weeks. The early changes in a secondary marker need separate consideration.",
+    "next_step": "Check whether changes in markers translate into fewer fractures or better physical function.",
+    "anchor": "C-000005-7",
+    "expected": "agent_accepted",
+    "steps": [
+     [
+      "Bone study",
+      "C-000005-7"
+     ],
+     [
+      "Pilot study design",
+      "C-000028-1"
+     ]
+    ]
+   },
+   "reading": [
+    {
+     "record": "R-e69f20fa3617d47e98b51227",
+     "note": "Original report of the randomized bone metabolism study."
+    },
+    {
+     "record": "T-NCT06399809",
+     "note": "Fisetin study with mobility and senescence outcomes."
+    },
+    {
+     "record": "T-NCT07918261",
+     "note": "Trial registration focused on systemic senescence."
+    }
+   ]
+  },
+  "308": {
+   "decides": "Compare tissue from similar brain regions and separate normal aging from diagnosed disease.",
+   "reading": [
+    {
+     "record": "D-GSE11882",
+     "note": "Human brain gene expression by age and sex."
+    },
+    {
+     "record": "D-GSE184901",
+     "note": "A study of gene regulation in brain aging."
+    }
+   ]
+  },
+  "310": {
+   "decides": "Compare the same matrix components across ages and look for experiments that reversed the measured changes."
+  },
+  "311": {
+   "decides": "Compare survival of the graft and recipient, donor availability and complications of long-term treatment."
+  },
+  "316": {
+   "decides": "Identify trials with stored samples, dated measurements and follow-up on health outcomes."
+  },
+  "319": {
+   "decides": "Check whether changes in cellular stress coincide with improvements in whole-animal function."
+  },
+  "325": {
+   "decides": "Compare proteins measured in the same tissues at similar stages of life across species."
+  },
+  "330": {
+   "decides": "Separate changes in the number of stem cells from changes in their ability to repair each tissue."
+  },
+  "333": {
+   "decides": "Compare thymus size with the production of new T cells in the same participants.",
+   "reading": [
+    {
+     "record": "C-000027-4",
+     "note": "The TRIIM study investigated thymus regeneration."
+    },
+    {
+     "record": "T-NCT04375657",
+     "note": "Registry entry for the TRIIM extension."
+    },
+    {
+     "record": "D-GSE231906",
+     "note": "Human thymus and blood measurements at single-cell resolution."
+    }
+   ]
+  },
+  "324": {
+   "reading": [
+    {
+     "record": "D-GSE286302",
+     "note": "Mouse methylation measurements across tissues in a circadian rhythm study."
+    }
+   ]
+  },
+  "326": {
+   "reading": [
+    {
+     "record": "T-NCT06433427",
+     "note": "Registry entry for a study of mitochondrial dysfunction in frailty."
+    }
+   ]
+  },
+  "327": {
+   "reading": [
+    {
+     "record": "D-GSE146573",
+     "note": "Compares gene expression in young and senescent fibroblasts."
+    },
+    {
+     "record": "D-GSE108278",
+     "note": "Growing and senescent cells provide a comparison for marker selection."
+    }
+   ]
+  },
+  "335": {
+   "reading": [
+    {
+     "record": "D-GSE276957",
+     "note": "Methylation data from reprogrammed cells of centenarians and their offspring."
+    }
+   ]
+  },
+  "332": {
+   "reading": [
+    {
+     "record": "C-000005-1",
+     "note": "Mouse survival in a multisite rapamycin study."
+    }
+   ]
+  },
+  "1068": {
+   "reading": [
+    {
+     "record": "T-NCT05141981",
+     "note": "Sarcopenia among people with hip fractures."
+    },
+    {
+     "record": "T-NCT07056478",
+     "note": "Intervention study in people with a hip fracture and sarcopenia."
+    }
+   ]
+  },
+  "1393": {
+   "reading": [
+    {
+     "record": "T-NCT03996538",
+     "note": "Vaccine response in older adults receiving metformin."
+    }
+   ]
+  }
+ }
+}

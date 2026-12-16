@@ -103,6 +103,8 @@ def init_db():
             c.execute("INSERT INTO meta VALUES('salt', ?)", (secrets.token_hex(16),))
     with _init_lock, db() as c:
         seeding.seed(c, TASKS_DIR, SEED_INVESTIGATIONS)
+        import goals
+        goals.import_once(c)
 
 def salt():
     with db() as c:

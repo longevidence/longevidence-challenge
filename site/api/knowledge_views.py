@@ -2,11 +2,27 @@
 from html import escape as esc
 import json
 import re
+import time
 from urllib.parse import urlencode, quote
 
 from knowledge import PAGE, API
 import knowledge_api as api
-from commons_index import GOALS
+
+# Goal records (kind 'goal') from the graph, keyed by goal id, in their set order. Refreshed at most once a minute.
+GOALS = {}
+_goals_loaded = 0.0
+
+
+def load_goals(c):
+    global GOALS, _goals_loaded
+    if GOALS and time.monotonic()-_goals_loaded < 60:
+        return
+    rows = [r for r in c.execute("SELECT id,title,summary,metadata FROM kb_record WHERE kind='goal'").fetchall()
+            if r['id'].startswith('G-')]
+    rows.sort(key=lambda r:(r['metadata'].get('position',0),r['title']))
+    GOALS = {r['id'][2:]:dict(name=r['title'],aim=r['summary'],why=r['metadata'].get('why',''),
+                              decision=r['metadata'].get('decision','')) for r in rows}
+    _goals_loaded = time.monotonic()
 
 
 def link(**kwargs):
@@ -324,6 +340,7 @@ def entry(data):
 
 
 def browser(c,args,base):
+    load_goals(c)
     if args.get('id'):
         try:
             data = api.query(c,'record',args)

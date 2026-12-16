@@ -1,4 +1,5 @@
 import json
+import json
 import sqlite3
 import tempfile
 import threading
@@ -193,6 +194,30 @@ class Portfolio(unittest.TestCase):
         self.assertNotIn('alice', page)
         self.assertIn('/challenge/account?mission=cryo-sim', page)
         self.assertIn('Flagship for organ banking', page)
+
+    def test_goals_are_data_and_inherit_down_the_tree(self):
+        import goals
+        now = engine.now()
+        for i, (gid, title) in enumerate((('repair', 'Repair damage'), ('measure', 'Measure aging'))):
+            self.c.execute('INSERT INTO goals(id,title,aim,position,example_node,created_at,updated_at) VALUES(?,?,?,?,?,?,?)',
+                           (gid, title, 'Aim ' + gid, i, self.q, now, now))
+        self.c.execute("INSERT INTO goal_links VALUES('repair','area','cryobiology',?)", (now,))
+        self.c.execute("INSERT INTO goal_links VALUES('measure','question',?,?)", (str(self.q2), now))
+        body = json.dumps(dict(guide=dict(topic='Mixtures', result='Two mixtures beat the rest.', next_step='Test them on tissue.',
+                                          anchor='N-%06d' % self.q, expected='pinned', steps=[])))
+        self.c.execute('UPDATE nodes SET body_json=? WHERE id=?', (body, self.q))
+        tags = goals.question_goals(self.c)
+        self.assertEqual(tags[self.q], ['repair'])       # from the area holding its program
+        self.assertEqual(tags[self.q2], ['measure'])     # its own link wins
+        html = work_views.map_page(self.c, 'https://example.org', goal='repair')
+        data = json.loads(html.split('id="lz-data">')[1].split('</script>')[0])
+        self.assertEqual([g['id'] for g in data['goals']], ['repair', 'measure'])
+        self.assertEqual(data['goal'], 'repair')
+        q = next(n for n in data['nodes'] if n['id'] == 'q:%d' % self.q)
+        self.assertEqual(q['result']['next'], 'Test them on tissue.')
+        self.assertIn('aria-pressed="true"', html.split('data-goal="repair"')[1][:40])
+        self.c.execute("UPDATE goals SET title='Repair and replace' WHERE id='repair'")
+        self.assertIn('Repair and replace', work_views.map_page(self.c, 'https://example.org'))
 
     def test_empty_area_and_no_work_are_visible(self):
         self.c.execute("UPDATE work_tasks SET status='closed'")

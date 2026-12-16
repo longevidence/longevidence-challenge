@@ -53,17 +53,30 @@ class Commons(unittest.TestCase):
         self.assertEqual(self.g.edges['W-000030','used','W-000015'][0]['url'],url)
 
     def test_question_and_dataset_have_documented_link_only(self):
-        self.add('N-000308','question',decides=None)
-        self.add('N-000310','question',decides='Original goal')
+        self.add('N-000308','question',decides='Compare similar brain regions',
+                 reading=[dict(record='D-GSE11882',note='Human brain gene expression by age and sex.')])
         self.add('D-GSE11882','dataset','index_only')
         self.add('D-GSE118825','dataset','index_only')
         self.g.finish()
-        self.assertTrue(self.g.records['N-000308'][5]['decides'])
-        self.assertEqual(self.g.records['N-000310'][5]['decides'],'Original goal')
+        self.assertEqual(self.g.records['N-000308'][5]['decides'],'Compare similar brain regions')
+        self.assertNotIn('reading',self.g.records['N-000308'][5])
         self.assertTrue(self.g.edges['N-000308','related_dataset','D-GSE11882'][0]['note'])
         self.assertEqual(self.g.records['D-GSE11882'][4],'catalogued')
         self.assertEqual(self.g.records['D-GSE118825'][4],'index_only')
         self.assertFalse(any(b=='D-GSE118825' for a,r,b in self.g.edges))
+
+    def test_guide_is_dropped_when_its_anchor_changes(self):
+        guide=dict(topic='Gait',result='No clear winner.',next_step='Repeat in another cohort.',anchor='N-001397',expected='inconclusive',steps=[])
+        self.add('N-000306','question',guide=guide)
+        self.add('N-000307','question',guide=dict(guide))
+        self.add('N-001397','hypothesis','inconclusive')
+        self.g.finish()
+        self.assertEqual(self.g.records['N-000306'][5]['guide']['label'],'Inconclusive')
+        self.g=kb.Graph()
+        self.add('N-000306','question',guide=guide)
+        self.add('N-001397','hypothesis','falsified')
+        self.g.finish()
+        self.assertNotIn('guide',self.g.records['N-000306'][5])
 
     def test_source_names_explain_opaque_identifiers(self):
         examples=[
@@ -131,10 +144,12 @@ class Commons(unittest.TestCase):
         self.assertNotIn('<script>',page)
         self.assertIn('/knowledge?id=N-2',page)
 
-    def test_roadmap_follows_evidence_without_crossing_between_questions(self):
-        for key in ('N-000306','N-000327'):
-            self.add(key,'question')
-        self.add('N-900000','question',program='aging-interventions')
+    def test_goals_follow_evidence_without_crossing_between_questions(self):
+        self.add('G-measure','goal',position=0)
+        self.add('G-causes','goal',position=1)
+        self.add('N-000306','question',goal_tags=['measure'])
+        self.add('N-000327','question',goal_tags=['causes'])
+        self.add('N-900000','question',goal_tags=['retired-goal'])
         self.add('W-1','submission')
         self.add('D-1','dataset')
         self.add('D-2','dataset')
@@ -147,22 +162,10 @@ class Commons(unittest.TestCase):
             return self.g.records[key][5].get('goals',[])
         self.assertEqual(goals('N-000306'),['measure'])
         self.assertEqual(goals('N-000327'),['causes'])
-        self.assertEqual(goals('N-900000'),['treat'])
+        self.assertEqual(goals('N-900000'),[])
         self.assertEqual(goals('W-1'),['measure'])
-        self.assertEqual(sorted(goals('D-1')),['causes','measure'])
+        self.assertEqual(goals('D-1'),['measure','causes'])
         self.assertEqual(goals('D-2'),[])
-
-    def test_roadmap_separates_evidence_from_next_decision(self):
-        import knowledge_views as views
-        rows=[dict(id='N-000306',title='Walking speed',goal='measure',
-                   guide=dict(topic='Gait',label='Inconclusive',result='No clear winner.',next_step='Repeat in another cohort.'))]
-        page=views.roadmap(rows,'measure')
-        self.assertIn('No clear winner.',page)
-        self.assertIn('Repeat in another cohort.',page)
-        self.assertIn('id=N-000306',page)
-        self.assertIn('view=map&amp;goal=measure',page)
-        rows[0]['guide']=None
-        self.assertNotIn('No clear winner.',views.roadmap(rows,'measure'))
 
     def test_compressed_views_preserve_html_and_fragment_data(self):
         import gzip

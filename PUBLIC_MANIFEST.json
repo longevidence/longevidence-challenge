@@ -8541,7 +8541,7 @@
   },
   {
     "file": "site/api/commons_index.py",
-    "sha256": "caaf1ca13a9dafa437dc55ecb5639a9f07ff55bda26b06aa9b51e4c02703d298"
+    "sha256": "01bc323ba1b4044289cca096e027891603335a85a5a5e45f7f0dfdb9bc72b2f0"
   },
   {
     "file": "site/api/director.py",
@@ -8568,12 +8568,16 @@
     "sha256": "6e209be850ad19921db7f211bd6a5994a1ee33353d63c1dd134f983662b59110"
   },
   {
+    "file": "site/api/goals.py",
+    "sha256": "43b73b2495ee0cdd143fbaef77cf9ac2ea7d0e230be3b58754e0f53e81d3ce62"
+  },
+  {
     "file": "site/api/handoffs.py",
     "sha256": "ddde2576429262f5e8f9252377731c7773734c7800b402faade10d06fb4d33a1"
   },
   {
     "file": "site/api/knowledge.py",
-    "sha256": "d0971a1d4b1985cfc2e6739988f033d16c08787fba5fb3087043661643d7fbfc"
+    "sha256": "7736f3a6329fddaaba807d6717241045de1ba4a763c107c29194ebf295f0085a"
   },
   {
     "file": "site/api/knowledge_api.py",
@@ -8589,7 +8593,7 @@
   },
   {
     "file": "site/api/knowledge_views.py",
-    "sha256": "eac1a11fca2726d500edd8fe878b95a14fc068b4f7c02fde28e61ad7d8c0b656"
+    "sha256": "a1d00fbf9808a57015acba1505a7ff61e7aef0274e46e21e39c9baa43121c6da"
   },
   {
     "file": "site/api/landing.py",
@@ -8609,7 +8613,7 @@
   },
   {
     "file": "site/api/missions.py",
-    "sha256": "49b8f102a434215de8a21a6ed6f27069fd6e14cd22209366de3dc951e7399995"
+    "sha256": "5a21c03b6c9161bbac27b3f60ac63eeb5aa087e53496306892d80cc43fd73792"
   },
   {
     "file": "site/api/pocket-lab-status.json",
@@ -8640,6 +8644,10 @@
     "sha256": "71a7cc60a498e136dd6d8beb7cdb090140a2f04705874154b640bbc8a061b175"
   },
   {
+    "file": "site/api/roadmap_import.json",
+    "sha256": "12c36abef09cdd738b93426c2f933112d095af717bf2a25c3aabe82e03e4403a"
+  },
+  {
     "file": "site/api/scientific_memory.py",
     "sha256": "3bb565e3e6929bcb1afcac4a472249fd58b82c674ab4be28a48432d4cb212abe"
   },
@@ -8653,7 +8661,7 @@
   },
   {
     "file": "site/api/server.py",
-    "sha256": "7d089bd64797f26968642e342ec4bba17cb11aee7f546d66c091f89ed397549e"
+    "sha256": "c9e5c3128c3c880696a45986c910fac14d1156acaf07d30f7579e0fb219e0a77"
   },
   {
     "file": "site/api/sources_seed.py",
@@ -8669,7 +8677,7 @@
   },
   {
     "file": "site/api/test_commons.py",
-    "sha256": "71d4538dbf4fb5fb15b476c4dccb7d2a3cf623057d04712afc30750cc30d6902"
+    "sha256": "2b6c8f0a18322eba8f781c4abfe3ca95fb94b3e2257ca261b764d018e23e791d"
   },
   {
     "file": "site/api/test_director.py",
@@ -8725,7 +8733,7 @@
   },
   {
     "file": "site/api/test_portfolio.py",
-    "sha256": "4c26b9a6b3600a274fbdca225185d9a5cacac9a048b6a89b64bccbf5c4d427f7"
+    "sha256": "97de89266b7c68023f6eb3824a4170cc5042ee9e07c55e94c59b65a381ff723b"
   },
   {
     "file": "site/api/test_quota.py",
@@ -8749,7 +8757,7 @@
   },
   {
     "file": "site/api/work_views.py",
-    "sha256": "3b422011b8f8a8a948aa8e0856cb5ee501d43903e73789753fbb0300e6e851ea"
+    "sha256": "5a54bdcdbc3b7b88f85dfbde1f407766c96e06a4d71fb651d1f5addcc3486d0a"
   },
   {
     "file": "site/deploy/add-api-route.py",
@@ -8773,7 +8781,7 @@
   },
   {
     "file": "site/deploy/deploy-api.sh",
-    "sha256": "5ce04d6ca2396d0d1fc981e3c72edff38b66780512e363f48ce18e5c17c41372"
+    "sha256": "d25bc0a8cd628428c52dfb4723a125dd07d5110064fbdda99dabf9bc3ed83660"
   },
   {
     "file": "site/deploy/deploy-static.sh",
@@ -9065,11 +9073,11 @@
   },
   {
     "file": "site/dist/challenge/map.css",
-    "sha256": "4073d04138f27b5a6698b97afcd45f733b163da7d68dd9b400af86dcdac63d57"
+    "sha256": "2898c02c98b9d0bc6b5882015f2838711857aaae99a1d800855971c8394ef6da"
   },
   {
     "file": "site/dist/challenge/map.js",
-    "sha256": "8d894c8ff9526ceac737b952aa5736a65db36af7df04f56534fa4e19123088a6"
+    "sha256": "9da97e39383bab9591db5fbf1ddd4762d7e738e4145de3869abd5f48ac66d8be"
   },
   {
     "file": "site/dist/challenge/measure.js",
@@ -9833,7 +9841,7 @@
   },
   {
     "file": "site/docs/check-map.mjs",
-    "sha256": "af0dd06ba0b14cd9c26470dfd6bd763c228349e4c6f1156ff03d4eca08c7e42d"
+    "sha256": "dcb126bea141d20e019af2d7166bfed2a91deda5c709161e3d3ea2367ea42e08"
   },
   {
     "file": "site/docs/check-page.mjs",

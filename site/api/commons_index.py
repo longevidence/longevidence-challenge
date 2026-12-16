@@ -5,123 +5,32 @@ import html
 import re
 from urllib.parse import urlsplit, parse_qs, unquote
 
-# Each short account is tied to a specific record and status. Retire it when the
-# underlying decision changes. Other questions use the structured research brief.
-GUIDES = {
-    306: ('N-001397', 'inconclusive', 'Walking speed and mortality',
-          'In the NHANES study of adults aged 60–79 who completed a walking test, gait speed showed no clear advantage over the GrimAge2 blood test for predicting death within five years. The longer-term comparison was also inconclusive.',
-          'Repeat the comparison in a larger cohort with both measurements and enough deaths in the first five years.',
-          [('Prediction','N-001397'),('Test','N-001782'),('Analysis','W-000052'),('Review','W-000053'),('Data gap','N-001783')]),
-    309: ('N-001398','falsified','Brain aging and spinal fluid proteins',
-          'In the Johns Hopkins cohort, the ratio of C1QB and C1QC to C1R and C1S was predicted to rise by at least 0.20 log₂ units in the older group. The measured difference was −0.017.',
-          'Check individual protein changes in another cohort before choosing a marker of brain aging.',
-          [('Prediction','N-001398'),('Analysis','W-000045'),('Review','W-000049')]),
-    1391: ('N-001705','falsified','Rilonacept and cellular senescence',
-           'The proposed marker of inflammation failed to identify a large enough difference in response to rilonacept. The estimated interaction was −0.262 against a threshold of −0.30 or lower.',
-           'Separate the response in fibroblasts from the response in endothelial cells. The proposed pattern did not hold across both.',
-           [('Prediction','N-001705'),('Analysis','W-000046'),('Review','W-000050')]),
-    307: ('N-001400','preregistered','How the TAME trial counts events',
-          'A proposed analysis asks how often a temporary change on a cognitive screening test would count as an event in a TAME-like trial. The plan uses six years of Health and Retirement Study follow-up.',
-          'Compare event counts with and without screens that returned to normal, keeping other qualifying events in both groups.',
-          [('Prediction','N-001400'),('Critique','W-000043'),('Review','W-000044')]),
-    313: ('N-001396','available','Comparing cryoprotectant mixtures',
-          'The Cryoprotectant Screen Atlas brings together 537 outcomes from six papers across nine biological systems. It lets you compare mixtures under matched exposure and warming conditions.',
-          'Choose one tissue and warming protocol. Check which comparisons measure the same endpoint before ranking mixtures.',
-          [('Screen atlas','N-001396'),('Review','W-000030')]),
-    305: ('N-001399','available','Planning shorter aging trials',
-          'The Aging Trial Calculator compares study size and follow-up for death, mobility disability and disability-free survival. It estimates the trade-off between trial duration and the number of participants.',
-          'Compare endpoints under the same assumptions, then check whether the earlier outcome predicts later health.',
-          [('Calculator','N-001399'),('Review','W-000034'),('Cohort analysis','N-000306')]),
-    317: ('W-000021','changes_requested','Coverage of aged tissue samples',
-          'The Aged Tissue Atlas reports counts for 39 GEO series and GTEx. Reviewers reproduced the counts and identified a missing list of screened series. The coverage of excluded datasets remains uncertain.',
-          'Publish the full screening list or narrow the coverage statement to the included series.',
-          [('Atlas submission','W-000021'),('Review','W-000041')]),
-    314: ('W-000017','changes_requested','Recovery after freezing',
-          'A proposal traces how freeze-tolerant larvae reuse amino acids after thawing. The review found that the original study had already reported a key metabolite pattern.',
-          'Separate the published observation from the new prediction about the first twelve hours after thawing.',
-          [('Proposal','W-000017'),('Review','W-000029')]),
-    1390: ('W-000036','changes_requested','Kidney fibrosis and drug targets',
-           'The review reproduced the initial acrivastine analysis, but all five prospective checks failed. The review also found gaps in the search documentation. A separate proposal concerns a different target, DRD2.',
-           'Document the missing searches and report each failed check against its original threshold.',
-           [('First proposal','W-000036'),('Review','W-000048'),('DRD2 proposal','W-000056')]),
-    329: ('C-000005-5','agent_accepted','Metformin and rapamycin in human trials',
-          'MET-PREVENT found no improvement in walking speed after four months in older adults with probable sarcopenia and frailty or prefrailty. PEARL found no significant difference in its primary measure of abdominal fat. Neither endpoint answers whether people live longer.',
-          'Compare functional outcomes and follow-up across trials. Keep primary endpoints separate from subgroup analyses.',
-          [('MET-PREVENT','C-000005-5'),('PEARL','C-000005-3'),('Exercise trial','C-000005-4')]),
-    328: ('C-000005-7','agent_accepted','Senolytics in human studies',
-          'In a randomized study of 60 postmenopausal women, the groups did not differ significantly on the primary bone resorption marker at 20 weeks. The early changes in a secondary marker need separate consideration.',
-          'Check whether changes in markers translate into fewer fractures or better physical function.',
-          [('Bone study','C-000005-7'),('Pilot study design','C-000028-1')])
-}
-
-# These records were selected individually. Do not equate topic similarity or
-# registry status with an outcome. Keep a reason on every catalogue link.
-READING = {
-    308: [('D-GSE11882','Human brain gene expression by age and sex.'),
-          ('D-GSE184901','A study of gene regulation in brain aging.')],
-    317: [('D-GSE11882','A source of human brain tissue data across ages.')],
-    324: [('D-GSE286302','Mouse methylation measurements across tissues in a circadian rhythm study.')],
-    326: [('T-NCT06433427','Registry entry for a study of mitochondrial dysfunction in frailty.')],
-    327: [('D-GSE146573','Compares gene expression in young and senescent fibroblasts.'),
-          ('D-GSE108278','Growing and senescent cells provide a comparison for marker selection.')],
-    328: [('R-e69f20fa3617d47e98b51227','Original report of the randomized bone metabolism study.'),
-          ('T-NCT06399809','Fisetin study with mobility and senescence outcomes.'),
-          ('T-NCT07918261','Trial registration focused on systemic senescence.')],
-    329: [('R-1d7b5e3757b85259e226ff56','MET-PREVENT trial report with the four-month walking test.'),
-          ('R-9b6f01b89416d33532e97a1e','PEARL trial report with the primary abdominal fat outcome.'),
-          ('T-NCT04488601','PEARL trial registration for the human rapamycin study.'),
-          ('T-NCT02432287','The MILES metformin study.'),
-          ('T-NCT02570672','Trial of metformin for frailty prevention in older adults.'),
-          ('T-NCT02308228','Study of metformin alongside strength training.')],
-    333: [('C-000027-4','The TRIIM study investigated thymus regeneration.'),
-          ('T-NCT04375657','Registry entry for the TRIIM extension.'),
-          ('D-GSE231906','Human thymus and blood measurements at single-cell resolution.')],
-    335: [('D-GSE276957','Methylation data from reprogrammed cells of centenarians and their offspring.')],
-    332: [('C-000005-1','Mouse survival in a multisite rapamycin study.')],
-    1068:[('T-NCT05141981','Sarcopenia among people with hip fractures.'),
-          ('T-NCT07056478','Intervention study in people with a hip fracture and sarcopenia.')],
-    1391:[('D-GSE108278','Series used to check the proposed IL-1 response.')],
-    1393:[('T-NCT03996538','Vaccine response in older adults receiving metformin.')]
-}
-
-NEXT = {
-    308:'Compare tissue from similar brain regions and separate normal aging from diagnosed disease.',
-    310:'Compare the same matrix components across ages and look for experiments that reversed the measured changes.',
-    311:'Compare survival of the graft and recipient, donor availability and complications of long-term treatment.',
-    316:'Identify trials with stored samples, dated measurements and follow-up on health outcomes.',
-    319:'Check whether changes in cellular stress coincide with improvements in whole-animal function.',
-    325:'Compare proteins measured in the same tissues at similar stages of life across species.',
-    330:'Separate changes in the number of stem cells from changes in their ability to repair each tissue.',
-    333:'Compare thymus size with the production of new T cells in the same participants.'
-}
+GUIDE_LABELS = {'available':'Resource available','agent_accepted':'Trial findings',
+                'falsified':'Prediction falsified','changes_requested':'Revision requested',
+                'preregistered':'Test planned','inconclusive':'Inconclusive'}
 
 
 def pathways(g):
+    """Question notes stored on the record: a short account of the latest result, tied to an anchor record and the
+    status it had when written (dropped once that status changes), and hand-picked reading with a reason for each."""
     records = g.records
-    for number,goal in NEXT.items():
-        key=f'N-{number:06}'
-        if key in records and not records[key][5].get('decides'):
-            records[key][5]['decides']=goal
-    for number, (anchor, expected, topic, result, next_step, steps) in GUIDES.items():
-        key = f'N-{number:06}'
-        if key not in records or anchor not in records or records[anchor][4] != expected:
-            continue
-        steps = [(label, target) for label,target in steps if target in records]
-        label = {'available':'Resource available','agent_accepted':'Trial findings',
-                 'falsified':'Prediction falsified','changes_requested':'Revision requested',
-                 'preregistered':'Test planned','inconclusive':'Inconclusive'}[expected]
-        guide = dict(topic=topic,result=result,next_step=next_step,steps=steps,label=label,anchor=anchor)
-        records[key][5]['guide'] = guide
-        if records[anchor][0] == 'hypothesis':
-            records[anchor][5]['guide'] = guide
-        for name, target in steps:
-            if records[target][0]=='claim':
-                g.link(key,'related_claim',target,dict(note=name))
-    for number, items in READING.items():
-        key = f'N-{number:06}'
-        for target,note in items:
-            if key in records and target in records:
-                g.link(key,'related_'+records[target][0],target,dict(note=note))
+    for key,(kind,_,_,_,_,meta) in list(records.items()):
+        guide = meta.pop('guide',None) if kind=='question' else None
+        if guide:
+            anchor = guide.get('anchor')
+            if anchor in records and records[anchor][4]==guide.get('expected') and guide['expected'] in GUIDE_LABELS:
+                steps = [(label,target) for label,target in guide.get('steps',[]) if target in records]
+                meta['guide'] = dict(topic=guide.get('topic',''),result=guide.get('result',''),next_step=guide.get('next_step',''),
+                                     steps=steps,label=GUIDE_LABELS[guide['expected']],anchor=anchor)
+                if records[anchor][0]=='hypothesis':
+                    records[anchor][5]['guide'] = meta['guide']
+                for name,target in steps:
+                    if records[target][0]=='claim':
+                        g.link(key,'related_claim',target,dict(note=name))
+        for item in (meta.pop('reading',None) or []) if kind=='question' else []:
+            target = item.get('record')
+            if target in records:
+                g.link(key,'related_'+records[target][0],target,dict(note=item.get('note','')))
 
 
 def decisions(g):
@@ -324,55 +233,25 @@ def project(g,titles=()):
                     g.records[key]=(*row[:4],'catalogued',row[5])
 
 
-# Each question has one primary goal. Shared evidence may serve several goals.
-# The reading order here is editorial. Only recorded dependencies become edges.
-GOALS = {
-    'measure': dict(name='Measure aging', aim='Find early signs that predict future health',
-        why='An aging trial could finish sooner if an early measurement reliably predicted who would stay healthy. Comparing measurements in the same people helps researchers decide which ones deserve a trial.',
-        decision='Does a change in the measure during treatment predict a change in survival or independence?',
-        example=306, questions=(305,306,307,309,316,324,1066,1071,1074,1075,1079,1080)),
-    'causes': dict(name='Find causes', aim='Separate causes of aging from signs of aging',
-        why='Tissue samples, long-term studies and comparisons across species can show which changes come before a loss of function. Those clues help researchers choose what to try changing.',
-        decision='If we change the suspected cause, does the tissue regain function?',
-        example=317, questions=(308,310,315,317,318,319,320,322,323,325,326,327,330,333,334,335,1063,1064,1067,1072,1073)),
-    'treat': dict(name='Test treatments', aim='Choose which treatments to investigate',
-        why='Researchers compare proposed treatments with existing experiments and human genetic evidence. A failed prediction can rule out a reason to pursue a drug and point to a better test.',
-        decision='Which candidates produce a repeatable benefit large enough to justify a human study?',
-        example=1391, questions=(332,336,337,338,339,1065,1390,1391,1392,1393,1394,1395)),
-    'repair': dict(name='Repair damage', aim='Restore the function of aging tissues and organs',
-        why='Reversing damage means getting a tissue to work again. Comparing how tissues survive preservation can help researchers choose ways to bank organs for people who need a transplant.',
-        decision='After repair or replacement, does the organ keep working over time?',
-        example=313, questions=(311,312,313,314,331)),
-    'health': dict(name='Protect health', aim='Find out what helps people stay healthy',
-        why='Trial registrations show what researchers planned to measure. Comparing them with published results tells us whether an intervention helped people walk, live independently or avoid disease.',
-        decision='Do the benefits last, and which groups of people experience them?',
-        example=329, questions=(321,328,329,1068,1069,1070,1076,1077,1078,1081,1082)),
-}
-
-
 def assign_goals(g):
-    primary = {f'N-{i:06}':goal for goal,info in GOALS.items() for i in info['questions']}
-    defaults = {'aging-mechanisms':'causes','aging-interventions':'treat','aging-wedges':'treat',
-                'mp-02-frontier':'repair','mp-06-frontier':'repair'}
+    """Questions carry their goals from the workflow database (goal_tags). Work addressing a question and the sources
+    that work used inherit them; a shared citation must not convey its other topics back to the citing work."""
+    order = {key[2:]:meta.get('position',0) for key,(kind,_,_,_,_,meta) in g.records.items() if kind=='goal'}
     goals = defaultdict(set)
     for key,(kind,_,_,_,_,meta) in g.records.items():
         if kind=='question':
-            goal=primary.get(key) or defaults.get(meta.get('program')) or {
-                'measurement':'measure','mechanism':'causes','intervention':'treat'}.get(meta.get('layer'))
-            if goal:
-                goals[key].add(goal)
-    # First collect the work addressing each question, then its actual sources.
-    # A shared citation must not convey its other topics back to the citing work.
+            goals[key].update(t for t in meta.pop('goal_tags',[]) if t in order)
     for a,relation,b in g.edges:
         if relation=='addresses' and b in goals and g.records[b][0]=='question' and a in g.records:
             if g.records[a][0]!='question':
                 goals[a].update(goals[b])
     sources=defaultdict(set)
     for a,relation,b in g.edges:
-        if a in goals and b in g.records and g.records[b][0] not in ('question','program') and (
+        if a in goals and b in g.records and g.records[b][0] not in ('question','program','goal') and (
                 relation.startswith('related_') or relation in ('cites','used','requires','describes','catalogues')):
             sources[b].update(goals[a])
     for key,items in sources.items():
         goals[key].update(items)
     for key,items in goals.items():
-        g.records[key][5]['goals']=[goal for goal in GOALS if goal in items]
+        if items:
+            g.records[key][5]['goals']=sorted(items,key=order.get)

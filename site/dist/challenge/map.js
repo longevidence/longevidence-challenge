@@ -44,7 +44,9 @@
     filter();
   }
 
-  // ---------- Landscape ----------
+  // ---------- Landscape: the whole tree at once ----------
+  // Areas, programs, missions and questions each get a lane; nested areas and sub-questions indent inside their lane.
+  // Goals are a filter: picking one highlights its questions and the branches that lead to them.
   const lz = root.querySelector('#landscape');
   const blob = lz && lz.querySelector('#lz-data');
   if (!blob) return;
@@ -57,22 +59,39 @@
   const finder = lz.querySelector('.lz-search input');
   const results = lz.querySelector('.lz-results');
   const TYPES = {area: 'Area', program: 'Program', mission: 'Mission', question: 'Question', record: 'Record'};
-  const PLURAL = {area: 'Areas', program: 'Programs', mission: 'Missions', question: 'Questions', record: 'Records'};
+  const LANE = {area: 0, program: 1, mission: 2, question: 3};
+  const LANES = ['Areas', 'Programs', 'Missions', 'Questions'];
   const EV = [['hypothesis', 'hypotheses'], ['contradiction', 'contradictions'], ['reproduced', 'reproduced'], ['observation', 'observations']];
-  const LIMIT = 40;
-  const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const nodes = new Map(data.nodes.map(n => [n.id, Object.assign(n, {kids: [], back: []})]));
+  const ROW = 28, GAP = 14, TOP = 40;
+  const nodes = new Map(data.nodes.map(n => [n.id, Object.assign(n, {kids: [], back: [], goals: n.goals || []})]));
   const roots = [];
   for (const n of nodes.values()) (nodes.get(n.parent) || {kids: roots}).kids.push(n);
   for (const n of nodes.values()) for (const d of n.deps) nodes.get(d) && nodes.get(d).back.push(n.id);
   if (!roots.length) return;
-  const state = {active: nodes.get(data.focus) || roots[0], view: data.view, more: new Set()};
+  // Biggest branches first: count the questions under each top-level area.
+  const questionsUnder = n => (n.type === 'question' ? 1 : 0) + n.kids.reduce((a, k) => a + questionsUnder(k), 0);
+  const size = new Map(roots.map(n => [n.id, questionsUnder(n)]));
+  roots.sort((a, b) => size.get(b.id) - size.get(a.id));
+  const goals = new Map((data.goals || []).map(g => [g.id, g]));
+  const branchKids = n => n.kids.filter(k => k.type !== 'record');
+  // Goals reached through each branch, for highlighting the path to a goal's questions.
+  const reach = new Map();
+  (function collect(list) {
+    for (const n of list) {
+      const s = new Set(n.goals);
+      collect(n.kids);
+      for (const k of n.kids) for (const g of reach.get(k.id)) s.add(g);
+      reach.set(n.id, s);
+    }
+  })(roots);
+  const state = {active: nodes.get(data.focus) || null, view: data.view, goal: goals.has(data.goal) ? data.goal : ''};
   const els = new Map();
-  let firstPaint = true;
+  let order = [];
 
   const ancestors = n => { const out = []; for (let p = n; p; p = nodes.get(p.parent)) out.unshift(p); return out; };
-  const siblings = n => n.parent ? nodes.get(n.parent).kids : roots;
+  const siblings = n => n.parent ? branchKids(nodes.get(n.parent)) : roots;
   const missionOf = n => { for (let p = n; p; p = nodes.get(p.parent)) if (p.mission) return p.mission; return null; };
+  const hasResults = n => n.ev.some(Boolean) || !!n.result;
 
   function el(tag, attrs = {}, parent, text) {
     const e = document.createElementNS(NS, tag);
@@ -102,32 +121,6 @@
     return n.type === 'record' ? (n.kind || '') : n.open + (n.open === 1 ? ' open task' : ' open tasks');
   }
 
-  // Seeded wobble so every branch keeps the same hand-drawn shape between visits.
-  function rng(seed) {
-    let a = 0;
-    for (const ch of seed) a = Math.imul(a ^ ch.charCodeAt(0), 2654435761);
-    return () => { a = Math.imul(a ^ (a >>> 15), a | 1); a ^= a + Math.imul(a ^ (a >>> 7), a | 61); return ((a ^ (a >>> 14)) >>> 0) / 4294967296; };
-  }
-  function branch(x1, y1, x2, y2, seed) {
-    const r = rng(seed), j = () => (r() - .5) * 3;
-    const mx = (x1 + x2) / 2;
-    return `M${x1},${y1} C${mx + j()},${y1 + j()} ${mx + j()},${y2 + j()} ${x2},${y2}`;
-  }
-
-  function columns(width) {
-    const path = ancestors(state.active), k = path.length - 1;
-    const kids = {items: state.active.kids, from: state.active};
-    if (width < 640) return [{items: siblings(state.active), hi: state.active, from: nodes.get(state.active.parent)}, kids];
-    if (k === 0) return [{items: roots, hi: state.active}, kids];
-    return [{items: siblings(path[k - 1]), hi: path[k - 1], from: nodes.get(path[k - 1].parent)}, {items: path[k - 1].kids, hi: state.active, from: path[k - 1]}, kids];
-  }
-
-  function heading(col) {
-    if (!col.items.length) return col.from && col.from.type === 'record' ? '' : 'Nothing below this yet';
-    const types = [...new Set(col.items.map(n => n.type))];
-    return types.map(t => PLURAL[t]).join(' · ');
-  }
-
   function scale(list) {
     const s = {h: 0, ev: 0, ex: 0};
     for (const n of list) {
@@ -138,12 +131,16 @@
     return s;
   }
 
+  // Right-hand column: the view's measure, or in Landscape the question's goals and latest result.
   function glyph(n, g, x, y, w, s) {
-    const v = state.view, bar = (x0, width, cls) => width > 0 && el('rect', {x: x0, y: y - 4, width: Math.max(2, width), height: 8, rx: 3, class: cls}, g);
-    if (v === 'activity') {
+    const v = state.view, bar = (x0, width, cls) => width > 0 && el('rect', {x: x0, y: y - 3.5, width: Math.max(2, width), height: 7, rx: 1.5, class: cls}, g);
+    if (v === 'landscape') {
+      const label = n.result ? n.result.label : n.type === 'question' ? n.goals.map(id => (goals.get(id) || {}).title).filter(Boolean).join(' · ') : '';
+      if (label) { const t = el('text', {x, y: y + 4, class: n.result ? 'g-result' : 'g-goal'}, g, label); fit(label, t, w); }
+    } else if (v === 'activity') {
       const total = n.h[0] + n.h[1];
       if (!total && n.u) {
-        el('rect', {x, y: y - 5, width: 20, height: 10, rx: 3, class: 'g-unknown'}, g);
+        el('rect', {x, y: y - 5, width: 20, height: 10, rx: 2, class: 'g-unknown'}, g);
         el('text', {x: x + 10, y: y + 3.5, 'text-anchor': 'middle', class: 'g-q'}, g, '?');
       } else if (!total) el('text', {x, y: y + 4, class: 'g-zero'}, g, '0');
       else { const a = w * n.h[0] / s.h; bar(x, a, 'g-auto'); bar(x + a + (n.h[0] ? 2 : 0), w * n.h[1] / s.h, 'g-chosen'); }
@@ -154,27 +151,100 @@
       const a = s.ex ? w * n.ex[0] / s.ex : 0;
       bar(x, a, 'g-design'); bar(x + a + (a ? 2 : 0), s.ex ? w * n.ex[1] / s.ex : 0, 'g-pending');
     } else if (v === 'priorities') {
-      if (n.pr) bar(x, (w - 26) * n.pr, 'g-pri');
-      if (n.pri) el('text', {x: x + w - 20, y: y + 4, class: 'g-label'}, g, n.pri.replace('weight ', '×').split(' ')[0].slice(0, 6));
+      if (n.pr) bar(x, (w - 34) * n.pr, 'g-pri');
+      if (n.pri) el('text', {x: x + w - 30, y: y + 4, class: 'g-label'}, g, n.pri.replace('weight ', '×').split(' ')[0].slice(0, 6));
     } else if (v === 'opportunities' && n.opn) {
-      const r = rng(n.id), pts = [];
-      for (let i = 0; i <= 12; i++) { const a = i / 12 * Math.PI * 2, rr = 7 + (r() - .5) * 1.6; pts.push((x + 8 + Math.cos(a) * rr).toFixed(1) + ',' + (y + Math.sin(a) * rr).toFixed(1)); }
-      el('path', {d: 'M' + pts.join(' L'), class: 'g-opp'}, g);
-      el('text', {x: x + 8, y: y + 3.5, 'text-anchor': 'middle', class: 'g-q'}, g, n.opn);
+      el('text', {x, y: y + 4, class: 'g-label'}, g, n.opn + (n.opn === 1 ? ' opening' : ' openings'));
     }
   }
 
   function fit(text, node, max) {
+    if (max <= 0) { node.textContent = ''; return; }
     if (node.getComputedTextLength() <= max) return;
-    let s = text.slice(0, Math.max(4, Math.floor(max / 6.4)));
+    let s = text.slice(0, Math.max(4, Math.floor(max / 6.2)));
     node.textContent = s + '…';
     while (s.length > 4 && node.getComputedTextLength() > max) { s = s.slice(0, -2); node.textContent = s + '…'; }
   }
 
-  function paintNode(n, x, y, colW, glyphW, opts, s) {
+  // Layout: each node gets a row. In lanes, a node's first child in a later lane shares its row, so a branch reads left to right.
+  // Natural label widths, measured once with the real fonts.
+  const natural = new Map();
+  function measure() {
+    const probe = el('g', {class: 'lz-node', 'aria-hidden': 'true'}, svg);
+    const t = el('text', {class: 'lz-label'}, probe);
+    for (const n of nodes.values()) {
+      if (n.type === 'record') continue;
+      probe.setAttribute('data-type', n.type);
+      t.textContent = n.title;
+      natural.set(n.id, t.getComputedTextLength());
+    }
+    probe.remove();
+  }
+
+  // Lane widths follow their longest labels (capped); questions get the rest.
+  function laneWidths(usable) {
+    const need = [0, 0, 0], caps = [230, 280, 230];
+    const walk = (n, nest) => {
+      const lane = LANE[n.type];
+      if (lane < 3) need[lane] = Math.max(need[lane], natural.get(n.id) + nest * 16 + 44);
+      for (const k of branchKids(n)) walk(k, LANE[k.type] === lane ? nest + 1 : 0);
+    };
+    roots.forEach(n => walk(n, 0));
+    let w = need.map((v, i) => Math.min(caps[i], v || 0));
+    const total = w.reduce((a, b) => a + b, 0), most = usable * .58;
+    if (total > most) w = w.map(v => v * most / total);
+    return w;
+  }
+
+  function layout(width) {
+    const lanes = width >= 820;
+    if (!natural.size) measure();
+    const glyphW = width < 560 ? 0 : state.view === 'landscape' ? Math.min(170, width * .17) : Math.min(120, width * .14);
+    const usable = width - glyphW - 24;
+    const laneX = [8];
+    for (const w of laneWidths(usable)) laneX.push(laneX[laneX.length - 1] + w);
+    const pos = new Map();
+    let row = 0;
+    function place(n, r, depth, nest) {
+      const x = lanes ? laneX[LANE[n.type]] + nest * 16 : 8 + depth * 16;
+      pos.set(n.id, {x, row: r, depth});
+      let last = r;
+      branchKids(n).forEach((k, i) => {
+        const sameRow = lanes && i === 0 && LANE[k.type] > LANE[n.type];
+        const kNest = LANE[k.type] === LANE[n.type] ? nest + 1 : 0;
+        last = place(k, sameRow ? r : last + 1, depth + 1, kNest);
+      });
+      return last;
+    }
+    const starts = [];
+    roots.forEach((n, i) => { const r = i ? row + 1 : 0; starts.push(r); row = place(n, r, 0, 0); });
+    const rowY = new Map();
+    let y = TOP, gap = 0;
+    for (let r = 0; r <= row; r++) {
+      if (starts.includes(r) && r) gap += GAP;
+      rowY.set(r, y + r * ROW + gap + ROW / 2);
+    }
+    for (const p of pos.values()) p.y = rowY.get(p.row);
+    // Label room: up to the next lane when a child sits on the same row, otherwise to the right-hand column.
+    for (const [id, p] of pos) {
+      const n = nodes.get(id), first = branchKids(n)[0];
+      const stop = first && pos.get(first.id).row === p.row ? pos.get(first.id).x - 26 : width - glyphW - 18;
+      p.room = Math.max(40, stop - p.x - 14);
+    }
+    order = [...pos.keys()].map(id => nodes.get(id)).sort((a, b) => pos.get(a.id).row - pos.get(b.id).row || pos.get(a.id).x - pos.get(b.id).x);
+    return {pos, lanes, laneX, glyphX: width - glyphW - 8, glyphW, height: y + (row + 1) * ROW + gap + 16};
+  }
+
+  function inGoal(n) { return !state.goal || reach.get(n.id).has(state.goal); }
+  function onPath(n) {
+    if (!state.active) return false;
+    for (let p = state.active; p; p = nodes.get(p.parent)) if (p === n) return true;
+    return false;
+  }
+
+  function paintNode(n, p, L, s) {
     let g = els.get(n.id);
-    const fresh = !g;
-    if (fresh) {
+    if (!g) {
       g = el('g', {class: 'lz-node', 'data-id': n.id, role: 'treeitem'});
       g.addEventListener('click', () => select(n, {push: true}));
       g.addEventListener('keydown', key);
@@ -182,130 +252,85 @@
     }
     g.replaceChildren();
     g.setAttribute('data-type', n.type);
-    g.classList.toggle('dim', !!opts.dim);
     g.classList.toggle('on', n === state.active);
-    g.classList.toggle('path', !!opts.path);
-    g.setAttribute('tabindex', n === state.active ? '0' : '-1');
+    g.classList.toggle('path', onPath(n) && n !== state.active);
+    g.classList.toggle('out', !inGoal(n));
+    g.classList.toggle('mine', !!state.goal && n.goals.includes(state.goal));
+    g.setAttribute('tabindex', n === (state.active || roots[0]) ? '0' : '-1');
     g.setAttribute('aria-selected', String(n === state.active));
     g.setAttribute('aria-level', String(ancestors(n).length));
-    if (n.kids.length) g.setAttribute('aria-expanded', String(n === state.active || !!opts.path));
-    else g.removeAttribute('aria-expanded');
+    if (branchKids(n).length) g.setAttribute('aria-expanded', 'true'); else g.removeAttribute('aria-expanded');
     const val = value(n);
     g.setAttribute('aria-label', TYPES[n.type] + ': ' + n.title + (val ? '. ' + val : ''));
     el('title', {}, g, n.title + (val ? ' — ' + val : ''));
-    el('rect', {x: -4, y: -opts.row / 2, width: colW - 8, height: opts.row, class: 'hit', rx: 6}, g);
-    const r = {area: 6.5, program: 5.5, mission: 6, question: 4.5, record: 3.5}[n.type];
-    if (n.type === 'mission') el('path', {d: `M0,${-r - 1} L${r + 1},0 L0,${r + 1} L${-r - 1},0 Z`, class: 'dot'}, g);
-    else el('circle', {r, class: 'dot' + (n.type === 'record' && n.cat ? ' c-' + n.cat : '')}, g);
-    const label = el('text', {x: 14, y: 4.5, class: 'lz-label'}, g, n.title);
-    const labelW = colW - 30 - (glyphW ? glyphW + 30 : 0);
-    if (glyphW) glyph(n, g, colW - glyphW - 34, 0, glyphW, s);
-    g.dataset.fit = labelW;
-    g.dataset.text = n.title;
-    const to = `translate(${x}px, ${y}px)`;
-    if (fresh) {
-      g.style.transform = to;
-      g.style.opacity = '0';
-      svg.append(g);
-      requestAnimationFrame(() => { g.style.opacity = ''; });
-    } else g.style.transform = to;
-    fit(n.title, label, labelW);
-    g.dataset.end = Math.min(labelW, label.getComputedTextLength()) + 22;
-    return g;
+    el('rect', {x: -8, y: -ROW / 2 + 1, width: p.room + 26, height: ROW - 2, class: 'hit', rx: 4}, g);
+    const r = {area: 5, program: 4.5, mission: 4.5, question: 3.5}[n.type];
+    const cls = 'dot' + (hasResults(n) ? ' done' : '');
+    if (n.type === 'area') el('rect', {x: -r, y: -r, width: r * 2, height: r * 2, rx: 1.5, class: cls}, g);
+    else if (n.type === 'mission') el('path', {d: `M0,${-r - 1} L${r + 1},0 L0,${r + 1} L${-r - 1},0 Z`, class: cls}, g);
+    else el('circle', {r, class: cls}, g);
+    const label = el('text', {x: 12, y: 4.5, class: 'lz-label'}, g, n.title);
+    g.style.transform = `translate(${p.x}px, ${p.y}px)`;
+    if (!g.isConnected) svg.append(g);
+    fit(n.title, label, p.room);
+    p.end = p.x + 12 + Math.min(p.room, label.getComputedTextLength()) + 6;
+    if (!L.glyphW) return;
+    const extra = el('g', {class: 'lz-glyph'}, g);
+    extra.setAttribute('transform', `translate(${L.glyphX - p.x}, 0)`);
+    glyph(n, extra, 0, 0, L.glyphW - 8, s);
   }
 
   function render() {
     const width = chart.clientWidth;
     if (!width) return;
-    const cols = columns(width);
-    const share = cols.length === 3 ? [.25, .375, .375] : cols.length === 2 ? [.42, .58] : [1];
-    let left = 6;
-    cols.forEach((col, i) => { col.x = left; col.w = (width - 12) * share[i]; left += col.w; });
-    const glyphFor = w => state.view === 'landscape' ? 0 : state.view === 'opportunities' ? 18 : Math.min(56, w * .17);
-    const keep = new Set();
-    const pos = new Map();
-    const top = 46;
-    let bottom = top;
-    const visible = [];
-    cols.forEach(col => {
-      const full = state.more.has((col.from || {id: ''}).id) || col.items.length <= LIMIT;
-      const list = full ? col.items : col.items.slice(0, LIMIT - 1);
-      visible.push(...list);
-      col.shown = list;
-      col.rest = col.items.length - list.length;
-    });
-    const s = scale(visible.filter(n => n.type !== 'record'));
-    svg.querySelectorAll('.lz-branch, .lz-head, .lz-more, .lz-cross, .lz-crosshead').forEach(e => e.remove());
+    const L = layout(width);
+    const shown = [...L.pos.keys()].map(id => nodes.get(id));
+    const s = scale(shown);
+    svg.querySelectorAll('.lz-branch, .lz-head, .lz-deps').forEach(e => e.remove());
     const under = el('g', {class: 'lz-branch'});
     svg.prepend(under);
-    cols.forEach((col, i) => {
-      el('text', {x: col.x + 4, y: 22, class: 'lz-head'}, svg, heading(col));
-      let y = top;
-      for (const n of col.shown) {
-        const isPath = col.hi === n;
-        const dim = col.hi && !isPath;
-        const row = dim ? 24 : 30;
-        y += row / 2;
-        const gw = cols.length > 2 && i === 0 ? 0 : glyphFor(col.w);
-        const g = paintNode(n, col.x + 10, y, col.w, gw, {dim, path: isPath && n !== state.active, row}, s);
-        pos.set(n.id, {x: col.x + 10, y, end: gw ? col.x + col.w - 10 : col.x + 10 + Number(g.dataset.end)});
-        keep.add(n.id);
-        y += row / 2;
+    if (L.lanes) LANES.forEach((t, i) => el('text', {x: L.laneX[i], y: 20, class: 'lz-head'}, svg, t));
+    const colHead = !L.glyphW ? '' : {landscape: 'Goal / result', priorities: 'Priority', activity: 'Agent time', evidence: 'Evidence', opportunities: 'Openings', experiments: 'Experiments'}[state.view];
+    if (colHead) el('text', {x: L.glyphX, y: 20, class: 'lz-head'}, svg, colHead);
+    for (const n of shown) paintNode(n, L.pos.get(n.id), L, s);
+    // Connectors: right angles, drawn from the parent to each child.
+    for (const n of shown) {
+      const a = L.pos.get(n.id), kids = branchKids(n);
+      if (!kids.length) continue;
+      for (const k of kids) {
+        const b = L.pos.get(k.id);
+        const hot = (onPath(k) && state.active) ? ' on' : '';
+        const dim = inGoal(k) ? '' : ' out';
+        let d;
+        if (b.row === a.row) d = `M${a.end},${a.y} H${b.x - 8}`;
+        else if (b.x > a.x + 20 && L.lanes && LANE[k.type] > LANE[n.type]) {
+          const trunk = b.x - 16;
+          d = `M${trunk},${a.y} V${b.y - 4} Q${trunk},${b.y} ${trunk + 4},${b.y} H${b.x - 8}`;
+        } else {
+          const trunk = a.x;
+          d = `M${trunk},${a.y + 6} V${b.y - 4} Q${trunk},${b.y} ${trunk + 4},${b.y} H${b.x - 8}`;
+        }
+        el('path', {d, class: (hot + dim).trim()}, under);
       }
-      if (col.rest > 0) {
-        const more = el('g', {class: 'lz-more', role: 'treeitem', tabindex: '-1'}, svg);
-        more.style.transform = `translate(${col.x + 10}px, ${y + 14}px)`;
-        el('text', {x: 14, y: 4.5}, more, '+ ' + col.rest + ' more');
-        const open = () => { state.more.add((col.from || {id: ''}).id); render(); };
-        more.addEventListener('click', open);
-        more.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
-        y += 30;
-      }
-      bottom = Math.max(bottom, y);
-    });
-    // Branches: from the highlighted node of each column to everything in the next one.
-    cols.forEach((col, i) => {
-      const next = cols[i + 1];
-      if (!next || !next.from || !pos.has(next.from.id)) return;
-      const a = pos.get(next.from.id);
-      for (const n of next.shown) {
-        const b = pos.get(n.id);
-        const on = n === state.active || next.from === state.active || n.kids.includes(state.active);
-        const start = Math.min(a.end, next.x - 24);
-        el('path', {d: branch(start, a.y, b.x - 8, b.y, next.from.id + n.id), class: on ? 'on' : '', pathLength: 1}, under);
-      }
-    });
-    // Cross-field links of the active branch, revealed on focus.
-    const links = [...new Set([...state.active.deps, ...state.active.back, ...state.active.cross])].map(id => nodes.get(id)).filter(Boolean);
-    const me = pos.get(state.active.id);
-    if (links.length && me) {
-      let y = bottom + 34;
-      el('text', {x: me.x + 24, y, class: 'lz-crosshead'}, svg, 'Connected elsewhere');
-      y += 8;
-      const layer = el('g', {class: 'lz-cross'}, svg);
-      for (const n of links.slice(0, 12)) {
-        y += 26;
-        const g = el('g', {class: 'lz-chip', role: 'treeitem', tabindex: '-1', 'aria-label': 'Connected: ' + n.title}, layer);
-        g.style.transform = `translate(${me.x + 24}px, ${y}px)`;
-        const why = state.active.deps.includes(n.id) ? 'needs' : state.active.back.includes(n.id) ? 'needed by' : 'linked';
-        el('path', {d: branch(me.x, me.y + 6, me.x + 20, y, 'x' + n.id), class: 'dash', pathLength: 1}, layer);
-        el('circle', {r: 3.5}, g);
-        const t = el('text', {x: 10, y: 4.5}, g, why + ' · ' + n.title);
-        fit(t.textContent, t, Math.max(200, cols[cols.length - 1].w - 40));
-        g.addEventListener('click', () => select(n, {push: true}));
-        g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(n, {push: true, focus: true}); } });
-      }
-      bottom = y + 10;
     }
-    for (const [id, g] of els) if (!keep.has(id)) { g.remove(); els.delete(id); }
-    svg.setAttribute('height', bottom + 24);
-    svg.setAttribute('viewBox', `0 0 ${width} ${bottom + 24}`);
-    svg.classList.toggle('animate', motion && !firstPaint);
-    firstPaint = false;
+    // Prerequisites of the selected branch: dashed links to what it needs and what needs it.
+    if (state.active) {
+      const me = L.pos.get(state.active.id);
+      const layer = el('g', {class: 'lz-deps'});
+      under.after(layer);
+      for (const id of [...new Set([...state.active.deps, ...state.active.back, ...state.active.cross])]) {
+        const o = L.pos.get(id);
+        if (!me || !o) continue;
+        const bend = Math.min(me.x, o.x) - 18 - Math.min(60, Math.abs(o.y - me.y) / 8);
+        el('path', {d: `M${me.x - 6},${me.y} C${bend},${me.y} ${bend},${o.y} ${o.x - 6},${o.y}`}, layer);
+      }
+    }
+    svg.setAttribute('height', L.height);
+    svg.setAttribute('viewBox', `0 0 ${width} ${L.height}`);
     legendScale(s);
   }
 
-  // ---------- Panel, breadcrumb, legend ----------
+  // ---------- Goals, legend, breadcrumb, panel ----------
   function legendScale(s) {
     lz.querySelectorAll('.lz-legend').forEach(p => { p.hidden = p.dataset.view !== state.view; });
     let note = lz.querySelector('.lz-scale');
@@ -314,23 +339,37 @@
     const key = (cls, text) => { h('span', '', 'sw ' + cls, note); note.append(text + '  '); };
     if (state.view === 'activity') {
       key('g-auto', 'Routed by Longevidence'); key('g-chosen', 'Chosen by donors'); key('g-unknown', 'Unknown');
-      note.append(s.h ? 'Full bar: ' + s.h.toFixed(1) + ' h over ' + data.period.activity_days + ' days.' : 'No measured agent time on these branches in the last ' + data.period.activity_days + ' days.');
+      note.append(s.h ? 'Full bar: ' + s.h.toFixed(1) + ' h over ' + data.period.activity_days + ' days.' : 'No measured agent time in the last ' + data.period.activity_days + ' days.');
     } else if (state.view === 'evidence') {
       EV.forEach(([one, many]) => key('g-' + one, many[0].toUpperCase() + many.slice(1)));
-      note.append(s.ev ? 'Full bar: ' + s.ev + ' records.' : 'No evidence on these branches yet.');
+      note.append(s.ev ? 'Full bar: ' + s.ev + ' records.' : 'No evidence yet.');
     } else if (state.view === 'experiments') {
-      key('g-design', 'Designs'); key('g-pending', 'Awaiting validation'); note.append(s.ex ? 'Full bar: ' + s.ex + '.' : 'Nothing designed or waiting here yet.');
+      key('g-design', 'Designs'); key('g-pending', 'Awaiting validation'); note.append(s.ex ? 'Full bar: ' + s.ex + '.' : 'Nothing designed or waiting yet.');
     } else if (state.view === 'priorities') {
       key('g-pri', 'Priority set by people (P0 full bar, P1 60%, P2 30%, watch 10%; program bar = weight out of 4)');
     }
     note.hidden = !note.childNodes.length;
   }
 
+  function paintGoals() {
+    lz.querySelectorAll('.lz-goals a').forEach(a => a.setAttribute('aria-pressed', String(a.dataset.goal === state.goal)));
+  }
+
   function crumbsFor(n) {
     crumbs.replaceChildren();
-    const all = h('button', 'All areas', '', crumbs);
+    if (!n) {
+      h('span', state.goal ? (goals.get(state.goal) || {}).title : 'All branches', 'here', crumbs);
+      if (state.goal) {
+        crumbs.append(' · ');
+        const b = h('button', 'Show all', '', crumbs);
+        b.type = 'button';
+        b.onclick = () => setGoal(state.goal, true);
+      }
+      return;
+    }
+    const all = h('button', 'All branches', '', crumbs);
     all.type = 'button';
-    all.onclick = () => select(roots[0], {push: true, focus: true});
+    all.onclick = () => select(null, {push: true});
     for (const p of ancestors(n)) {
       crumbs.append(' › ');
       if (p === n) { h('span', p.title, 'here', crumbs).setAttribute('aria-current', 'location'); continue; }
@@ -346,20 +385,69 @@
     h('dd', text, '', dl);
   }
 
+  function resultBlock(r, parent) {
+    const box = h('div', '', 'lz-result', parent);
+    h('span', r.label, 'lz-result-label', box);
+    if (r.topic) h('b', r.topic, '', box);
+    h('p', r.text, '', box);
+    if (r.next) { h('h4', 'Next step', '', box); h('p', r.next, '', box); }
+    if (r.href) { const a = h('a', 'Open ' + r.ref, 'lz-inline', box); a.href = r.href; }
+  }
+
+  function goalDetail(g) {
+    panel.replaceChildren();
+    const head = h('div', '', 'lz-detail-head', panel);
+    h('span', 'Goal', 'lz-kind', head);
+    const title = h('h2', g.title, '', panel);
+    title.tabIndex = -1;
+    if (g.aim) h('p', g.aim, 'lz-summary', panel);
+    if (g.why) h('p', g.why, 'lz-text-body', panel);
+    if (g.decision) { h('h3', 'What we need to know', '', panel); h('p', g.decision, 'lz-text-body', panel); }
+    const example = g.example && nodes.get(g.example);
+    if (example && example.result) {
+      h('h3', 'Latest result', '', panel);
+      resultBlock(example.result, panel);
+      const b = h('button', example.title, 'lz-kid', panel);
+      b.type = 'button';
+      b.onclick = () => select(example, {push: true, focus: true});
+    }
+    const mine = [...nodes.values()].filter(n => n.goals.includes(g.id));
+    h('h3', mine.length + (mine.length === 1 ? ' question' : ' questions'), '', panel);
+    const ul = h('ul', '', 'lz-kids', panel);
+    for (const k of mine) {
+      const b = h('button', k.title, 'lz-kid', h('li', '', '', ul));
+      b.type = 'button';
+      b.dataset.type = k.type;
+      b.onclick = () => select(k, {push: true, focus: true});
+    }
+    panel.scrollTop = 0;
+    return title;
+  }
+
+  function overview() {
+    panel.replaceChildren();
+    const title = h('h2', 'All branches', '', panel);
+    title.tabIndex = -1;
+    const count = t => [...nodes.values()].filter(n => n.type === t).length;
+    const dl = h('dl', '', 'lz-facts', panel);
+    row(dl, 'Areas', String(count('area')));
+    row(dl, 'Programs', String(count('program')));
+    row(dl, 'Missions', String(count('mission')));
+    row(dl, 'Questions', String(count('question')));
+    row(dl, 'Open tasks', String(roots.reduce((a, n) => a + n.open, 0)));
+    h('p', 'Select any branch for its details, or a goal above to see the questions behind it.', 'lz-note', panel);
+    const actions = h('p', '', 'lz-actions', panel);
+    const join = h('a', 'Join and let Longevidence choose', 'lz-join', actions);
+    join.href = '/challenge/account';
+    return title;
+  }
+
   function detail(n) {
+    if (!n) return state.goal ? goalDetail(goals.get(state.goal)) : overview();
     panel.replaceChildren();
     const head = h('div', '', 'lz-detail-head', panel);
     h('span', TYPES[n.type] + (n.kind && n.type === 'record' ? ' · ' + n.kind : ''), 'lz-kind', head);
     if (n.ref) h('span', n.ref, 'mono', head);
-    const sib = siblings(n);
-    if (sib.length > 1) {
-      for (const step of [-1, 1]) {
-        const b = h('button', step < 0 ? '←' : '→', '', head);
-        b.type = 'button';
-        b.setAttribute('aria-label', (step < 0 ? 'Previous' : 'Next') + ' branch');
-        b.onclick = () => select(sib[(sib.indexOf(n) + step + sib.length) % sib.length], {push: true});
-      }
-    }
     const sheet = h('button', 'Details', 'lz-sheet', head);
     sheet.type = 'button';
     sheet.setAttribute('aria-expanded', String(panel.classList.contains('open')));
@@ -367,7 +455,19 @@
     const title = h('h2', n.title, '', panel);
     title.tabIndex = -1;
     if (n.summary) h('p', n.summary, 'lz-summary', panel);
+    if (n.result) resultBlock(n.result, panel);
     const dl = h('dl', '', 'lz-facts', panel);
+    if (n.goals.length) {
+      h('dt', n.goals.length > 1 ? 'Goals' : 'Goal', '', dl);
+      const dd = h('dd', '', '', dl);
+      n.goals.forEach((id, i) => {
+        if (i) dd.append(' · ');
+        const b = h('button', (goals.get(id) || {title: id}).title, 'lz-inline', dd);
+        b.type = 'button';
+        b.onclick = () => setGoal(id, true);
+      });
+    }
+    row(dl, 'Decides', n.decides);
     row(dl, 'Status', n.status && n.status !== 'open' ? n.status.replace(/_/g, ' ') : '');
     row(dl, 'Open tasks', n.type !== 'record' ? String(n.open) : '');
     row(dl, 'Agent time, ' + data.period.activity_days + ' days', n.type !== 'record' ? value(n, 'activity') : '');
@@ -376,27 +476,28 @@
     row(dl, 'Evidence', value(n, 'evidence'));
     row(dl, 'Experiments', value(n, 'experiments'));
     if (n.op.length) {
-      h('h3', 'Opportunities', '', panel);
+      h('h3', 'Openings', '', panel);
       const ul = h('ul', '', 'lz-ops', panel);
       for (const o of n.op) {
         const li = h('li', '', '', ul);
         if (o.href) { const a = h('a', o.ref || 'Record', '', li); a.href = o.href; li.append(' '); }
         li.append(o.text);
       }
-    } else if (n.opn) h('p', n.opn + ' opportunit' + (n.opn === 1 ? 'y' : 'ies') + ' further down this branch.', 'lz-note', panel);
+    } else if (n.opn) h('p', n.opn + (n.opn === 1 ? ' opening' : ' openings') + ' further down this branch.', 'lz-note', panel);
     const actions = h('p', '', 'lz-actions', panel);
     if (n.href) { const a = h('a', n.type === 'mission' ? 'Mission page' : n.type === 'area' || n.type === 'program' ? 'Problem page' : 'Open record', 'lz-open', actions); a.href = n.href; }
     const mission = missionOf(n);
     const join = h('a', mission ? 'Work on this mission' : 'Join and let Longevidence choose', 'lz-join', actions);
     join.href = '/challenge/account' + (mission ? '?mission=' + encodeURIComponent(mission) : '');
-    if (n.kids.length) {
-      h('h3', 'Inside (' + n.kids.length + ')', '', panel);
-      const ul = h('ul', '', 'lz-kids', panel);
-      for (const k of n.kids.slice(0, 60)) {
-        const b = h('button', k.title, 'lz-kid', h('li', '', '', ul));
-        b.type = 'button';
-        b.dataset.type = k.type;
-        b.onclick = () => select(k, {push: true, focus: true});
+    const records = n.kids.filter(k => k.type === 'record');
+    if (records.length) {
+      h('h3', 'Records (' + records.length + ')', '', panel);
+      const ul = h('ul', '', 'lz-recs', panel);
+      for (const k of records) {
+        const li = h('li', '', '', ul);
+        const a = h('a', k.title, '', li);
+        a.href = k.href;
+        if (k.kind) h('span', ' · ' + k.kind, 'lz-val', li);
       }
     }
     const links = [...new Set([...n.deps, ...n.back, ...n.cross])].map(id => nodes.get(id)).filter(Boolean);
@@ -417,26 +518,45 @@
   function url() {
     const q = new URLSearchParams(location.search);
     q.set('view', state.view);
-    q.set('focus', state.active.id);
+    if (state.active) q.set('focus', state.active.id); else q.delete('focus');
+    if (state.goal) q.set('goal', state.goal); else q.delete('goal');
     return location.pathname + '?' + q + '#landscape';
   }
+  function snapshot() { return {focus: state.active ? state.active.id : '', view: state.view, goal: state.goal}; }
 
   function select(n, {push = false, replace = false, focus = false} = {}) {
     state.active = n;
     render();
     crumbsFor(n);
+    paintGoals();
     const title = detail(n);
-    if (push) history.pushState({focus: n.id, view: state.view}, '', url());
-    else if (replace) history.replaceState({focus: n.id, view: state.view}, '', url());
+    if (push) history.pushState(snapshot(), '', url());
+    else if (replace) history.replaceState(snapshot(), '', url());
     if (focus === 'title') title.focus({preventScroll: true});
-    else if (focus) { const g = els.get(n.id); if (g) g.focus({preventScroll: true}); }
+    else if (focus && n) {
+      const g = els.get(n.id);
+      if (g) {
+        g.focus({preventScroll: true});
+        const box = g.getBoundingClientRect();
+        if (box.top < 80 || box.bottom > innerHeight - 40) scrollBy({top: box.top - innerHeight / 3, behavior: 'smooth'});
+      }
+    }
   }
 
+  function setGoal(id, push) {
+    state.goal = state.goal === id ? '' : id;
+    if (state.active && state.goal && !inGoal(state.active)) state.active = null;
+    select(state.goal ? null : state.active, {push, replace: !push});
+  }
+  lz.querySelectorAll('.lz-goals a[data-goal]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); setGoal(a.dataset.goal, true); }));
+  const clear = lz.querySelector('.lz-goals .lz-goal-clear');
+  if (clear) clear.remove();
+
   function key(event) {
-    const n = state.active, sib = siblings(n), i = sib.indexOf(n);
+    const n = state.active || roots[0], i = order.indexOf(n);
     const go = {
-      ArrowDown: () => sib[(i + 1) % sib.length], ArrowUp: () => sib[(i - 1 + sib.length) % sib.length],
-      ArrowRight: () => n.kids[0], ArrowLeft: () => nodes.get(n.parent), Home: () => sib[0], End: () => sib[sib.length - 1],
+      ArrowDown: () => order[Math.min(order.length - 1, i + 1)], ArrowUp: () => order[Math.max(0, i - 1)],
+      ArrowRight: () => branchKids(n)[0], ArrowLeft: () => nodes.get(n.parent), Home: () => order[0], End: () => order[order.length - 1],
     }[event.key];
     if (go) {
       event.preventDefault();
@@ -445,7 +565,7 @@
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       const id = event.currentTarget.dataset.id;
-      if (id !== n.id) select(nodes.get(id), {push: true, focus: true});
+      if (!state.active || id !== state.active.id) select(nodes.get(id), {push: true, focus: true});
       else select(n, {focus: 'title'});
     }
   }
@@ -469,10 +589,10 @@
   });
   window.addEventListener('popstate', () => {
     const q = new URLSearchParams(location.search);
-    const n = nodes.get(q.get('focus')) || roots[0];
     state.view = q.get('view') || 'landscape';
+    state.goal = goals.has(q.get('goal')) ? q.get('goal') : '';
     lz.querySelectorAll('.lz-views a').forEach(a => a.setAttribute('aria-selected', String(a.dataset.view === state.view)));
-    select(n);
+    select(nodes.get(q.get('focus')) || null);
   });
 
   // ---------- Search ----------
@@ -489,7 +609,12 @@
       b.type = 'button';
       h('b', n.title, '', b);
       h('small', ancestors(n).slice(0, -1).map(p => p.title).join(' › ') || TYPES[n.type], '', b);
-      b.onclick = () => { finder.value = ''; find(); select(n, {push: true, focus: true}); };
+      b.onclick = () => {
+        finder.value = ''; find();
+        const target = n.type === 'record' ? nodes.get(n.parent) : n;
+        if (state.goal && !inGoal(target)) state.goal = '';
+        select(target, {push: true, focus: true});
+      };
     }
   }
   finder.addEventListener('input', find);
@@ -504,14 +629,16 @@
     const id = 'q:' + (row.querySelector('.question-link').getAttribute('href').match(/(\d+)$/) || [])[1];
     if (!locate || !nodes.has(id)) continue;
     locate.hidden = false;
-    locate.onclick = () => { select(nodes.get(id), {push: true, focus: true}); lz.scrollIntoView({block: 'start'}); };
+    locate.onclick = () => { state.goal = ''; select(nodes.get(id), {push: true, focus: true}); };
   }
 
   lz.querySelector('.lz-bar').hidden = false;
   lz.querySelector('.lz-body').hidden = false;
   lz.querySelector('.lz-text').open = false;
-  history.replaceState({focus: state.active.id, view: state.view}, '', location.href);
+  history.replaceState(snapshot(), '', location.href);
   select(state.active);
+  if (state.active) requestAnimationFrame(() => select(state.active, {focus: true}));
+  document.fonts.ready.then(() => { natural.clear(); render(); });
   let width = chart.clientWidth;
   new ResizeObserver(() => { if (chart.clientWidth !== width) { width = chart.clientWidth; render(); } }).observe(chart);
 })();
