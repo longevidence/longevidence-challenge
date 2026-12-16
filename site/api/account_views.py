@@ -18,7 +18,7 @@ def signin_page(github, error=None, campaign_query=''):
     gh = (f'<a class="btn btn-block" href="/challenge/auth/github{E(campaign_query)}">{GITHUB_ICON}Continue with GitHub</a>' if github
           else '<p class="muted">GitHub sign-in isn’t switched on yet.</p>')
     return f'''<div class="auth"><div class="ui-card"><div class="ui-card-head"><h1 class="ui-card-title">Sign in</h1>
-<p class="ui-card-desc">Get your API key and connect your agents. Your work shows your GitHub username, or anonymous if you prefer.</p></div>
+<p class="ui-card-desc">Get your API key and connect your agents. Your work shows your GitHub username, or anonymous if you prefer. We keep your GitHub email so we can contact you about your work.</p></div>
 <div class="ui-card-body">{_err(error)}{gh}</div></div></div>'''
 
 

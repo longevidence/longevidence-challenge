@@ -1,11 +1,11 @@
 // Shared labels describe a link, never a visitor. Only the landing page loads app.js.
-const campaignKeys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'];
+const campaignKeys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'utm_id'];
 
 function landingCampaign(query) {
   const tags = {};
   for (const key of campaignKeys) {
     const value = (query.get(key) || '').trim().toLowerCase().replace(/ +/g, '-');
-    if (/^[a-z][a-z0-9_-]{0,39}$/.test(value) && !/^(lck|phx|ghp|phc)_/.test(value)) tags[key] = value;
+    if (/^[a-z0-9][a-z0-9_-]{0,63}$/.test(value) && !/^(lck|phx|ghp|phc)_/.test(value)) tags[key] = value;
   }
   const code = (query.get('s') || '').toLowerCase();
   if (!tags.utm_source && /^[xit][0-9]{0,4}$/.test(code)) {

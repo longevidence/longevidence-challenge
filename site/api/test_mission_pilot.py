@@ -697,7 +697,7 @@ class CryoprotectantPilotTest(unittest.TestCase):
             sc, body = self.api('GET', f'/challenge/api/work/submissions/{sid}')
             self.assertEqual(sc, 200, body)
             self.assertEqual(body['status'], expected_status)
-            hc, html_page = self.api('GET', f'/challenge/w/{sid}')
+            hc, html_page = self.api('GET', f'/science/W-{sid:06d}')
             self.assertEqual(hc, 200)
             self.assertIn(f'W-{sid:06d}', html_page)
 
@@ -995,14 +995,14 @@ class CryoprotectantPilotTest(unittest.TestCase):
         self.assertNotIn('nvapi-1234567890', land_str)
         self.assertNotIn('Handoff Notes', land_str)
 
-        code, m_html = self.api('GET', '/challenge/missions/cryoprotectant-sim-vs-mixture')
+        code, m_html = self.api('GET', '/science/missions/cryoprotectant-sim-vs-mixture')
         self.assertEqual(code, 200)
         self.assertIn('cryoprotectant', m_html.lower())
         self.assertNotIn('nvapi-1234567890', m_html)
 
-        code, map_html = self.api('GET', '/challenge/map')
+        code, map_html = self.api('GET', '/science')
         self.assertEqual(code, 200)
-        self.assertIn('Research map', map_html)
+        self.assertIn('Research tree', map_html)
 
         # 12. Director records post-review decision explaining which decision changed and which uncertainty remains.
         dec_tpl = self.pilot['director_followups']['decision_record_example']

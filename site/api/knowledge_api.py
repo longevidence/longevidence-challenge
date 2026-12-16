@@ -312,14 +312,6 @@ def handle(handler, path, args, base, render, post=False):
                 if zipped:
                     headers['Content-Encoding'] = 'gzip'
                 return handler.send(200,graph_snapshot(c,zipped),extra=headers)
-            if path == kb.PAGE:
-                import knowledge_views
-                body = knowledge_views.browser(c,args,base)
-                if args.get('fragment')=='1':
-                    return send_view(handler,body,True)
-                return send_view(handler,render('Research Commons',f'<div id="commons">{body}</div>',
-                    'Explore the roadmap for preventing disease and reversing aging. Follow questions to their data, tests and results.',
-                    commons=True,head='<link rel="stylesheet" href="/challenge/knowledge.css?v=20261212select"><script defer src="/challenge/knowledge.js?v=20261212views"></script>'),False)
             if path == kb.API:
                 return handler.send(200,dict(stats=stats(c),browse=base+kb.PAGE,mcp=base+'/mcp',
                      routes=[base+kb.API+'/'+x for x in ('search?q=aging','record?id=N-000001','context?id=N-000001','stats','graph','sources')],

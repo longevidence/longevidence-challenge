@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 
 API = '/api/kb'
-PAGE = '/knowledge'
+PAGE = '/science'
 MODEL = os.environ.get('LC_KB_MODEL')
 DSN = os.environ.get('LC_KB')
 _lock = threading.Lock()
@@ -110,7 +110,7 @@ class Graph:
         if not url:
             return
         internal = re.fullmatch(r'https://longevidence[.]org/challenge/([nw])/(\d{1,9})/?',url)
-        mission = re.fullmatch(r'https://longevidence[.]org/challenge/missions/([a-z0-9-]{2,60})/?',url)
+        mission = re.fullmatch(r'https://longevidence[.]org/(?:challenge|science)/missions/([a-z0-9-]{2,60})/?',url)
         if mission:
             self.link(src,relation,'M-'+mission[1],item)
             return 'M-'+mission[1]
@@ -174,13 +174,14 @@ class Graph:
                                                  version=a.get('version'), access=a.get('access'))
 
     def challenge(self, db, base):
+        science = base.removesuffix('/challenge') + '/science'
         for p in db.execute('SELECT id,title,goal,problem_id FROM programs'):
             self.add('P-' + p['id'], 'program', p['title'], p['goal'], base+'/p/'+p['problem_id'], 'listed')
         tags = {}
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='goals'").fetchone():
             import goals
             for g in goals.goals(db):
-                self.add('G-' + g['id'], 'goal', g['title'], g['aim'], base + '/map?goal=' + urllib.parse.quote(g['id']) + '#landscape', 'listed',
+                self.add('G-' + g['id'], 'goal', g['title'], g['aim'], science + '?goal=' + urllib.parse.quote(g['id']), 'listed',
                          why=g['why'], decision=g['decision'], position=g['position'],
                          example=ref('N', g['example_node']) if g['example_node'] else None)
             tags = goals.question_goals(db)
@@ -188,7 +189,7 @@ class Graph:
             key, body = ref('N', n['id']), json.loads(n['body_json'])
             summary = next((body.get(k) for k in ('summary','why','claim','description','statement','decisive_result','missing_data','reason','question')
                             if isinstance(body.get(k), str)), '')
-            self.add(key, n['kind'], n['title'], summary, base+'/n/'+str(n['id']), n['status'],
+            self.add(key, n['kind'], n['title'], summary, science+'/'+key, n['status'],
                      program=n['program_id'], **{k: body[k] for k in ('layer','wedge','oracle_tier','license','decides','how_to_use','tests',
                          'limitations','minimum_design','cheapest_test','falsify_criteria','asset_kind','receipts','guide','reading') if k in body})
             self.link(key, 'in_program', 'P-'+n['program_id'])
@@ -214,7 +215,7 @@ class Graph:
                             if isinstance(r.get(k), str)), '')
             if not summary and isinstance(r.get('reasons'),list):
                 summary = ' '.join(x for x in r['reasons'] if isinstance(x,str))
-            self.add(key, 'submission', r.get('name') or s['title'], summary, base+'/w/'+str(s['id']),
+            self.add(key, 'submission', r.get('name') or s['title'], summary, science+'/'+key,
                      s['status'], program=s['program_id'], task_type=s['type'], created=s['created_at'],
                      contributor=s['handle'], model=s['model'], harness=s['agent'],
                      decision=r.get('verdict') or r.get('outcome') or r.get('conclusion'),
@@ -249,7 +250,7 @@ class Graph:
             return
         for m in db.execute("SELECT id,slug,title,objective,priority,status,program_id,revision FROM missions ORDER BY id"):
             key = 'M-' + m['slug']
-            self.add(key, 'mission', m['title'], m['objective'], base + '/missions/' + m['slug'], m['status'],
+            self.add(key, 'mission', m['title'], m['objective'], base.removesuffix('/challenge') + '/science/missions/' + m['slug'], m['status'],
                      program=m['program_id'], priority=m['priority'], revision=m['revision'])
             self.link(key, 'in_program', 'P-' + m['program_id'])
         slugs = {r['id']: r['slug'] for r in db.execute('SELECT id,slug FROM missions')}

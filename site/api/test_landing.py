@@ -81,17 +81,17 @@ class Landing(test_accounts.Fixture):
         self.assertEqual((props['utm_source'], props['utm_content']), ('telegram', 't2'))
         self.assertNotIn('secret', str(props))
         self.assertEqual(landing.page_path('/challenge/invite/secret', {}), '/challenge/invite')
-        self.assertEqual(landing.page_path('/knowledge', {'q':'secret'}), '/knowledge/search')
-        self.assertEqual(landing.page_path('/knowledge', {'view':'map'}), '/knowledge/map')
-        self.assertEqual(landing.page_path('/knowledge', {'id':'secret'}), '/knowledge/record')
-        self.assertEqual(self.send('commons_view', choice='roadmap')[0], 202)
-        self.assertEqual(self.events.get(timeout=1)['properties']['$pathname'], '/knowledge/roadmap')
+        self.assertEqual(landing.page_path('/science', {'q':'secret'}), '/science/search')
+        self.assertEqual(landing.page_path('/science', {'view':'network'}), '/science/network')
+        self.assertEqual(landing.page_path('/science/secret', {}), '/science/record')
+        self.assertEqual(self.send('commons_view', choice='questions')[0], 202)
+        self.assertEqual(self.events.get(timeout=1)['properties']['$pathname'], '/science/questions')
         self.assertEqual(self.send('commons_view', choice='secret')[0], 400)
 
     def test_visit_spans_documents_and_commons(self):
         for path in ['/challenge/?$session_id=' + self.visit, '/challenge/how/', '/challenge/']:
             self.assertNotIn('Set-Cookie', self.page(path)[1])
-        self.send('commons_view', choice='map')
+        self.send('commons_view', choice='network')
         views = [self.events.get(timeout=1) for _ in range(4)]
         self.assertEqual(len({e['distinct_id'] for e in views}), 1)
         sessions = {e['properties']['$session_id'] for e in views}
@@ -113,11 +113,14 @@ class Landing(test_accounts.Fixture):
         self.assertEqual(self.send('$pageleave', view='invalid')[0], 204)
         self.assertEqual(self.send('$web_vitals', view=token, metrics={'LCP':-1})[0], 204)
         self.assertEqual(self.send('$web_vitals', view=token, metrics={'LCP':123, 'url':'secret'})[0], 202)
-        self.assertEqual(self.send('$pageleave', view=token, duration=4)[0], 202)
+        self.assertEqual(self.send('$pageleave', view=token, duration=4, depth=[100, 600, 400, 1200])[0], 202)
         self.assertEqual(self.send('$pageleave', view=token, duration=4)[0], 204)
         metrics, leave = list(self.events.queue)
         self.assertEqual(metrics['properties']['$web_vitals_LCP_value'], 123)
         self.assertEqual(leave['properties']['$prev_pageview_duration'], 4)
+        self.assertEqual(leave['properties']['$prev_pageview_max_scroll_percentage'], .75)
+        self.assertAlmostEqual(leave['properties']['$prev_pageview_max_content_percentage'], 1000/1200, places=3)
+        self.assertEqual(leave['properties']['$prev_pageview_pathname'], '/challenge/')
         for e in [metrics, leave]:
             self.assertEqual(e['distinct_id'], view['distinct_id'])
             self.assertEqual(e['properties']['$session_id'], view['properties']['$session_id'])
@@ -163,7 +166,7 @@ class Landing(test_accounts.Fixture):
         self.assertEqual(len({e['distinct_id'] for e in events}), len(events))
         for action in events[1:]:
             self.assertNotIn('$session_id', action['properties'])
-        for value in ('secret', 'octo-cat', self.visit, 'example.com', state):
+        for value in ('secret', 'octo-cat', self.visit, 'example.com/secret', state):
             self.assertNotIn(value, json.dumps(events))
         for event in events:
             self.assertFalse(event['properties']['$process_person_profile'])
@@ -211,3 +214,48 @@ class Delivery(unittest.TestCase):
             response = io.BytesIO(json.dumps({'status': status}).encode())
             with patch('urllib.request.urlopen', return_value=response):
                 self.assertEqual(landing.send({'event': '$pageview'}), accepted)
+
+class Acquisition(unittest.TestCase):
+    def test_referrer(self):
+        tags = landing.source_tags({'utm_term':'New Labs','utm_id':'123'}, {'Referer':'https://news.example.org/private?a=secret'})
+        self.assertEqual(tags['$referrer'], 'https://news.example.org/')
+        self.assertEqual(tags['utm_term'], 'new-labs')
+        self.assertEqual(tags['utm_id'], '123')
+        self.assertNotIn('secret', str(tags))
+
+    def test_confirmation(self):
+        h = {'Sec-Fetch-Dest':'document','Sec-Fetch-Mode':'navigate'}
+        with patch.object(landing,'TOKEN','test'), patch.object(landing,'pending',queue.Queue()) as events:
+            token = landing.document(landing.ORIGINS[0], '/science?q=private', h, '8.8.8.8')
+            self.assertTrue(events.empty())
+            for _ in range(2):
+                landing.followup({'event':'$pageview','view':token})
+            self.assertEqual(events.qsize(),1)
+
+    def test_compressed_html(self):
+        import gzip
+        from unittest.mock import Mock
+        handler = Mock(command='GET', path='/science?q=test', headers={}, wfile=io.BytesIO())
+        with patch.object(server,'client_ip',return_value='127.0.0.1'), patch.object(landing,'document',return_value='example'):
+            server.Handler.send(handler, 200, gzip.compress(b'<head></head>'), 'text/html', {'Content-Encoding':'gzip'})
+        self.assertIn(b'data-view="example"', gzip.decompress(handler.wfile.getvalue()))
+
+    def test_visit_retains_acquisition(self):
+        h = {'Sec-Fetch-Dest':'document','Sec-Fetch-Mode':'navigate','Referer':'https://news.example.org/story'}
+        with patch.object(landing,'TOKEN','test'), patch.object(landing,'pending',queue.Queue()) as events, patch.object(landing,'_visits',landing.collections.OrderedDict()):
+            landing.document(landing.ORIGINS[0], '/challenge/?utm_campaign=trial', h, '8.8.8.8')
+            landing.capture('$pageview', {}, '/science/network', '8.8.8.8', {})
+            first, second = [events.get_nowait()['properties'] for _ in range(2)]
+            self.assertEqual(first['$session_id'], second['$session_id'])
+            self.assertEqual(second['lc_entry_referring_domain'], 'news.example.org')
+            self.assertEqual(second['lc_entry_utm_campaign'], 'trial')
+            self.assertNotIn('8.8.8.8', str(second))
+            self.assertNotIn('story', str(second))
+
+    def test_geo_limits(self):
+        with patch.object(landing, '_geo') as db:
+            db.get.return_value = {'country':{'iso_code':'ES','names':{'en':'Spain'}},
+                'subdivisions':[{'names':{'en':'Catalonia'}}], 'city':{'names':{'en':'Barcelona'}},
+                'location':{'latitude':41.4}}
+            self.assertEqual(landing.geography('8.8.8.8'), {'$geoip_country_code':'ES',
+                '$geoip_country_name':'Spain','$geoip_subdivision_1_name':'Catalonia','$geoip_city_name':'Barcelona'})

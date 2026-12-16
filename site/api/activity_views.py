@@ -111,7 +111,7 @@ def _entry(r, titles, sub_task, problems):
     sub = sub_task.get(r['submission_id'])
     sub_title = titles.get(sub['task_id']) if sub else None
     e = dict(ts=r['created_at'], who=_who(r['actor']), cat=CAT_OF[et], note='', problem=problems.get(r['program_id']), noun=None)
-    wref = _link(f'/challenge/w/{r["submission_id"]}', engine.wid(r['submission_id']), 'ref') if r['submission_id'] else ''
+    wref = _link(f'/science/{engine.wid(r["submission_id"])}', engine.wid(r['submission_id']), 'ref') if r['submission_id'] else ''
     if et in ('submission.created', 'task.claimed', 'task.created'):
         ttype = p.get('type') or (task['type'] if task else 'map')
         e.update(icon=ttype, type=wt.TYPES.get(ttype, {}).get('label', ttype))
@@ -140,14 +140,14 @@ def _entry(r, titles, sub_task, problems):
     elif et == 'node.created':
         kind = p.get('kind', '')
         e.update(icon=NODE_ICONS.get(kind, 'status'), type=NODE_LABELS.get(kind, kind), verb='added',
-                 what=_link(f'/challenge/n/{r["node_id"]}', p.get('title', '')[:160]), ref=_link(f'/challenge/n/{r["node_id"]}', engine.nid(r['node_id']), 'ref'),
+                 what=_link(f'/science/{engine.nid(r["node_id"])}', p.get('title', '')[:160]), ref=_link(f'/science/{engine.nid(r["node_id"])}', engine.nid(r['node_id']), 'ref'),
                  noun=NODE_LABELS.get(kind, kind).lower())
     elif et == 'node.status':
         e.update(icon='status', type='Status change', verb='moved', what=f'{E((p.get("previous") or "new").replace("_", " "))} → <b>{E(p.get("status", "").replace("_", " "))}</b>',
-                 ref=_link(f'/challenge/n/{r["node_id"]}', engine.nid(r['node_id']), 'ref'), noun='status change')
+                 ref=_link(f'/science/{engine.nid(r["node_id"])}', engine.nid(r['node_id']), 'ref'), noun='status change')
     elif et == 'question.added':
-        e.update(icon='question', type='Question', verb='asked', what=_link(f'/challenge/n/{r["node_id"]}', p.get('title', '')[:200]),
-                 ref=_link(f'/challenge/n/{r["node_id"]}', engine.nid(r['node_id']), 'ref'), noun='question')
+        e.update(icon='question', type='Question', verb='asked', what=_link(f'/science/{engine.nid(r["node_id"])}', p.get('title', '')[:200]),
+                 ref=_link(f'/science/{engine.nid(r["node_id"])}', engine.nid(r['node_id']), 'ref'), noun='question')
         if p.get('based_on'):
             e['note'] = f'from {E(p["based_on"])}'
     else:  # account.created

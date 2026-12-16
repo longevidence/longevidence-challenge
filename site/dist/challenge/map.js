@@ -1,55 +1,13 @@
-(() => {
-  const root = document.querySelector('.research-map');
-  if (!root) return;
-
-  // ---------- Questions and hypotheses lists (unchanged behaviour) ----------
-  const tabs = root.querySelectorAll('.map-nav a');
-  function showSection(hash) {
-    const results = hash === '#hypotheses' || hash === '#graveyard';
-    tabs.forEach(link => {
-      const current = (link.hash === '#hypotheses') === results;
-      link.setAttribute('aria-current', String(current));
-      root.querySelector(link.hash).hidden = !current;
-    });
-  }
-  showSection(location.hash);
-  window.addEventListener('hashchange', () => showSection(location.hash));
-  tabs.forEach(link => link.addEventListener('click', event => {
-    event.preventDefault();
-    history.replaceState(history.state, '', location.pathname + location.search + link.hash);
-    showSection(link.hash);
-  }));
-
-  const filters = root.querySelector('.map-filters');
-  const rows = [...root.querySelectorAll('[data-node]')];
-  if (rows.length) {
-    const search = filters.querySelector('input');
-    const area = filters.querySelector('select');
-    const items = rows.map(row => ({row, area: row.dataset.area,
-      search: [row.querySelector('.question-link').textContent, row.dataset.topic, row.dataset.node].join(' ').toLowerCase()}));
-    const filter = () => {
-      const terms = search.value.toLowerCase().trim().split(/\s+/);
-      let count = 0;
-      for (const item of items) {
-        item.row.hidden = (area.value && item.area !== area.value) || !terms.every(term => item.search.includes(term));
-        if (!item.row.hidden) count++;
-      }
-      filters.querySelector('[role=status]').textContent = count + (count === 1 ? ' question' : ' questions');
-      root.querySelector('#no-matches').hidden = count > 0;
-    };
-    search.addEventListener('input', filter);
-    area.addEventListener('change', filter);
-    root.querySelector('#no-matches button').onclick = () => { search.value = area.value = ''; filter(); search.focus(); };
-    filters.hidden = false;
-    filter();
-  }
-
+/* The research tree, the default view at /science. knowledge.js mounts it whenever the tree is on screen and
+   disposes it when another view replaces it. The tree owns its URL parameters (focus, goal, lens) and shares
+   history with the app: pop() applies a history entry that is still a tree view and returns false otherwise. */
+window.mountTree = root => {
   // ---------- Landscape: the whole tree at once ----------
   // Areas, programs, missions and questions each get a lane; nested areas and sub-questions indent inside their lane.
   // Goals are a filter: picking one highlights its questions and the branches that lead to them.
   const lz = root.querySelector('#landscape');
   const blob = lz && lz.querySelector('#lz-data');
-  if (!blob) return;
+  if (!blob) return null;
   const data = JSON.parse(blob.textContent);
   const svg = lz.querySelector('.lz-chart svg');
   const NS = svg.namespaceURI;
@@ -67,7 +25,7 @@
   const roots = [];
   for (const n of nodes.values()) (nodes.get(n.parent) || {kids: roots}).kids.push(n);
   for (const n of nodes.values()) for (const d of n.deps) nodes.get(d) && nodes.get(d).back.push(n.id);
-  if (!roots.length) return;
+  if (!roots.length) return null;
   // Biggest branches first: count the questions under each top-level area.
   const questionsUnder = n => (n.type === 'question' ? 1 : 0) + n.kids.reduce((a, k) => a + questionsUnder(k), 0);
   const size = new Map(roots.map(n => [n.id, questionsUnder(n)]));
@@ -516,13 +474,15 @@
   }
 
   function url() {
-    const q = new URLSearchParams(location.search);
-    q.set('view', state.view);
-    if (state.active) q.set('focus', state.active.id); else q.delete('focus');
-    if (state.goal) q.set('goal', state.goal); else q.delete('goal');
-    return location.pathname + '?' + q + '#landscape';
+    const q = new URLSearchParams();
+    if (state.goal) q.set('goal', state.goal);
+    if (state.active) q.set('focus', state.active.id);
+    if (state.view !== 'landscape') q.set('lens', state.view);
+    const s = q.toString();
+    return '/science' + (s ? '?' + s : '');
   }
-  function snapshot() { return {focus: state.active ? state.active.id : '', view: state.view, goal: state.goal}; }
+  // Keep the app's own history fields (commonsId) on every entry the tree writes.
+  function snapshot() { return Object.assign({}, history.state, {tree: true}); }
 
   function select(n, {push = false, replace = false, focus = false} = {}) {
     state.active = n;
@@ -587,13 +547,15 @@
       setView(next.dataset.view, false);
     });
   });
-  window.addEventListener('popstate', () => {
+  function pop() {
     const q = new URLSearchParams(location.search);
-    state.view = q.get('view') || 'landscape';
+    if (location.pathname !== '/science' || q.get('view')) return false;
+    state.view = q.get('lens') || 'landscape';
     state.goal = goals.has(q.get('goal')) ? q.get('goal') : '';
     lz.querySelectorAll('.lz-views a').forEach(a => a.setAttribute('aria-selected', String(a.dataset.view === state.view)));
     select(nodes.get(q.get('focus')) || null);
-  });
+    return true;
+  }
 
   // ---------- Search ----------
   const index = [...nodes.values()].map(n => ({n, text: (n.title + ' ' + (n.ref || '') + ' ' + TYPES[n.type]).toLowerCase()}));
@@ -623,22 +585,16 @@
     if (e.key === 'Escape') { finder.value = ''; find(); }
   });
 
-  // Questions list: "Show on map" focuses the same question in the landscape.
-  for (const row of rows) {
-    const locate = row.querySelector('.locate');
-    const id = 'q:' + (row.querySelector('.question-link').getAttribute('href').match(/(\d+)$/) || [])[1];
-    if (!locate || !nodes.has(id)) continue;
-    locate.hidden = false;
-    locate.onclick = () => { state.goal = ''; select(nodes.get(id), {push: true, focus: true}); };
-  }
-
   lz.querySelector('.lz-bar').hidden = false;
   lz.querySelector('.lz-body').hidden = false;
   lz.querySelector('.lz-text').open = false;
   history.replaceState(snapshot(), '', location.href);
   select(state.active);
   if (state.active) requestAnimationFrame(() => select(state.active, {focus: true}));
-  document.fonts.ready.then(() => { natural.clear(); render(); });
+  let live = true;
+  document.fonts.ready.then(() => { if (live) { natural.clear(); render(); } });
   let width = chart.clientWidth;
-  new ResizeObserver(() => { if (chart.clientWidth !== width) { width = chart.clientWidth; render(); } }).observe(chart);
-})();
+  const resize = new ResizeObserver(() => { if (chart.clientWidth !== width) { width = chart.clientWidth; render(); } });
+  resize.observe(chart);
+  return {pop, dispose() { live = false; resize.disconnect(); }};
+};

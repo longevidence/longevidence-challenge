@@ -54,6 +54,7 @@ import landing
 import releases
 import knowledge_api
 import mission_routes
+import science
 import director_auth
 import director
 import datetime, hashlib, html, json, os, re, secrets, sqlite3, sys, threading, urllib.parse
@@ -254,12 +255,12 @@ def public(row, full=False, connection=None):
 # ---------- HTML ----------
 E = html.escape
 # The same header and footer as the landing page (static pages carry a copy).
-HEADER = '<header class="top"><a class="brand" href="/challenge/" aria-label="Longevidence home"><img src="/challenge/assets/mark.svg" width="28" height="28" alt=""><span>Longevidence</span></a><nav class="public-nav" aria-label="Main"><a href="/challenge/">Home</a><a href="/challenge/how/">How it works</a><a href="/challenge/map">Map</a><a href="/challenge/sources">Sources</a><a href="/challenge/problems">Problems</a><a href="/knowledge">Commons</a></nav><a class="gh-link" href="https://github.com/longevidence/longevidence-challenge" aria-label="Longevidence on GitHub"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a><a class="join-btn" href="/challenge/account">Join the movement</a></header>'
-FOOTER = '<footer class="foot"><a class="brand" href="/challenge/"><img src="/challenge/assets/mark.svg" width="22" height="22" alt=""><span>Longevidence</span></a><nav aria-label="Footer"><a href="/challenge/map">Map</a><a href="/challenge/sources">Sources</a><a href="/knowledge">Knowledge</a><a href="/challenge/problems">Problems</a><a href="/challenge/queue">Queue</a><a href="/challenge/activity">Activity</a><a href="/challenge/research/">Findings</a><a href="/challenge/process/">Process &amp; credit</a><a href="/challenge/review">Review</a><a href="/challenge/credits">People</a><a href="/challenge/join.txt">join.txt</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/about/">About</a><a class="gh-foot" href="https://github.com/longevidence/longevidence-challenge"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></nav></footer>'
+HEADER = '<header class="top"><a class="brand" href="/challenge/" aria-label="Longevidence home"><img src="/challenge/assets/mark.svg" width="28" height="28" alt=""><span>Longevidence</span></a><nav class="public-nav" aria-label="Main"><a href="/challenge/">Home</a><a href="/challenge/how/">How it works</a><a href="/science">Science</a><a href="/challenge/sources">Sources</a><a href="/challenge/problems">Problems</a></nav><a class="gh-link" href="https://github.com/longevidence/longevidence-challenge" aria-label="Longevidence on GitHub"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></a><a class="join-btn" href="/challenge/account">Join the movement</a></header>'
+FOOTER = '<footer class="foot"><a class="brand" href="/challenge/"><img src="/challenge/assets/mark.svg" width="22" height="22" alt=""><span>Longevidence</span></a><nav aria-label="Footer"><a href="/science">Science</a><a href="/challenge/sources">Sources</a><a href="/challenge/problems">Problems</a><a href="/challenge/queue">Queue</a><a href="/challenge/activity">Activity</a><a href="/challenge/research/">Findings</a><a href="/challenge/process/">Process &amp; credit</a><a href="/challenge/review">Review</a><a href="/challenge/credits">People</a><a href="/challenge/join.txt">join.txt</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/about/">About</a><a class="gh-foot" href="https://github.com/longevidence/longevidence-challenge"><svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></nav></footer>'
 
 # Signed-in screens (account, sign-in, researcher portal, questions, invites, admin, card paste) are a web app with their own header.
 APP_HEADER = ('<header class="app-top"><div class="app-top-in"><a class="brand" href="/challenge/" aria-label="Longevidence home"><img src="/challenge/assets/mark.svg" width="24" height="24" alt=""><span>Longevidence</span></a>'
-              '<nav class="app-nav" aria-label="App"><a href="/challenge/account">Account</a><a href="/challenge/map">Map</a><a href="/challenge/sources">Sources</a><a href="/knowledge">Knowledge</a><a href="/challenge/researchers">Questions</a><a href="/challenge/activity">Activity</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/problems">Problems</a></nav>'
+              '<nav class="app-nav" aria-label="App"><a href="/challenge/account">Account</a><a href="/science">Science</a><a href="/challenge/sources">Sources</a><a href="/challenge/researchers">Questions</a><a href="/challenge/activity">Activity</a><a href="/challenge/leaderboard">Leaderboard</a><a href="/challenge/problems">Problems</a></nav>'
               '<a class="btn btn-ghost btn-sm app-site" href="/challenge/">Back to site</a></div></header>')
 
 def page(title, body, desc='Paste one line into your AI agent and contribute to research on the hardest open problems in biology and aging.', head='', og='og.png?v=3', og_alt='Donate your AI tokens to solving aging: a hand-drawn maze of research paths, one traced to a lab experiment', app=False, commons=False):
@@ -390,8 +391,12 @@ class Handler(BaseHTTPRequestHandler):
                 view = landing.document(BASE, self.path, self.headers, client_ip(self))
                 if view:
                     scripts = ('<script defer src="/challenge/assets/web-vitals-5.1.0.js"></script>'
-                               f'<script defer src="/challenge/measure.js?v=2" data-view="{view}"></script>')
-                    data = data.replace(b'</head>', scripts.encode() + b'</head>', 1)
+                               f'<script defer src="/challenge/measure.js?v=4" data-view="{view}"></script>')
+                    import gzip
+                    compressed = (extra or {}).get('Content-Encoding') == 'gzip'
+                    html = gzip.decompress(data) if compressed else data
+                    html = html.replace(b'</head>', scripts.encode() + b'</head>', 1)
+                    data = gzip.compress(html, compresslevel=4) if compressed else html
                     extra = {**(extra or {}), 'Cache-Control': 'private, no-store'}
             except Exception as exc:
                 print('Pageview failed', type(exc).__name__, file=sys.stderr)
@@ -734,7 +739,7 @@ class Handler(BaseHTTPRequestHandler):
                 c.rollback()
                 parent = engine.node(c, int(v['parent'])) if v['parent'].isdigit() else None
                 return self.account_html(getattr(exc, 'code', 400), work_views.question_form(sess, self.open_programs(c), parent, str(exc), v))
-        return self.redirect(f'/challenge/n/{res["id"]}')
+        return self.redirect(f'/science/{engine.nid(res["id"])}')
 
     def account_html(self, code, body, extra=None):
         headers = {'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer'}
@@ -784,7 +789,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.account_html(400, account_views.error_page('The GitHub sign-in expired or came from somewhere else. Start again.'))
             tags = landing.finish(state)
             try:
-                gh_id, login = accounts.github_user(BASE, code)
+                gh_id, login, email = accounts.github_user(BASE, code)
             except engine.Rejected as exc:
                 return self.account_html(exc.code, account_views.error_page(str(exc)))
             except (OSError, ValueError) as exc:
@@ -792,6 +797,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.account_html(502, account_views.error_page('We couldn’t reach GitHub. Try again in a minute.'))
             with db() as c:
                 account, created = accounts.github_account(c, gh_id, login)
+                accounts.save_email(c, account['id'], email)
                 cookie = self.signed_in(c, account, created)
             if created and tags and landing.enabled(BASE, self.headers):
                 landing.capture('registration_completed', {'method': 'github', **tags})
@@ -930,16 +936,21 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if p in landing.STATIC_PAGES:
                 root = Path(STATIC_DIR) / 'challenge' if STATIC_DIR else TASKS_DIR.parent
-                return self.html(200, (root / landing.STATIC_PAGES[p]).read_bytes())
+                body = (root / landing.STATIC_PAGES[p]).read_bytes()
+                if landing.STATIC_PAGES[p] == 'index.html':
+                    with db() as c:
+                        body = body.replace(b'<!--board--></ol>', work_views.landing_board(c).encode() + b'</ol>', 1)
+                return self.html(200, body)
+            moved = science.legacy(p, q)
+            if moved:
+                return self.send(308, '', extra={'Location': moved})
             if mission_routes.handle(self, 'GET', p, q):
                 return
-            if p.rstrip('/') in ('/challenge/knowledge','/commons') or p.startswith('/challenge/api/kb/') or p=='/challenge/api/kb':
-                location = p.removeprefix('/challenge') if p.startswith('/challenge/api/') else '/knowledge'
-                return self.send(308,'',extra={'Location': location+('?' + url.query if url.query else '')})
-            if p.rstrip('/') == '/knowledge' and q.get('view') == ['roadmap']:
-                goal = '?' + urllib.parse.urlencode({'goal': q['goal'][0]}) if q.get('goal') else ''
-                return self.send(301, '', extra={'Location': '/challenge/map' + goal + '#landscape'})
-            if p.rstrip('/') in ('/knowledge','/api/kb','/mcp') or p.startswith('/api/kb/'):
+            if p == '/science' or p.startswith('/science/'):
+                return science.handle(self, p, {k: v[0] for k, v in q.items()}, db, page, BASE)
+            if p.startswith('/challenge/api/kb/') or p=='/challenge/api/kb':
+                return self.send(308,'',extra={'Location': p.removeprefix('/challenge')+('?' + url.query if url.query else '')})
+            if p.rstrip('/') in ('/api/kb','/mcp') or p.startswith('/api/kb/'):
                 return knowledge_api.handle(self,p,{k:v[0] for k,v in q.items()},BASE,page)
             if p == '/challenge/api/health':
                 return self.send(200, {'ok': True})
@@ -1025,9 +1036,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('Origin') not in landing.ORIGINS:
             return self.send(403, {'error': 'Invalid origin'})
         data = self.json_body(2048)
-        if isinstance(data, dict) and data.get('event') == '$pageview':
+        if isinstance(data, dict) and data.get('event') == '$pageview' and not data.get('view'):
             return self.send(204, '')  # Old cached scripts. The HTML request already counted.
-        if isinstance(data, dict) and data.get('event') in ('$pageleave', '$web_vitals'):
+        if isinstance(data, dict) and data.get('event') in ('$pageview', '$pageleave', '$web_vitals'):
             if landing.followup(data):
                 return self.send(202, {'ok': True})
             return self.send(204, '')
@@ -1036,7 +1047,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {'error': 'Invalid landing event'})
         if data['event'] == 'commons_view':
             view = props['view']
-            path = '/knowledge' if view == 'home' else '/knowledge/' + view
+            path = '/science' if view == 'tree' else '/science/' + view
             view = landing.capture('$pageview', {}, path, client_ip(self), self.headers)
             return self.send(202, {'ok': True, 'view': view})
         else:
@@ -1143,6 +1154,21 @@ def cli(argv):
             try: accounts.set_role(c, a.handle, a.role, 'cli')
             except work_types.Invalid as exc: raise SystemExit(str(exc))
         print(f'{a.handle} is now {a.role}.')
+        return
+    if argv[0] == 'emails':
+        parser = argparse.ArgumentParser(description='Fill missing contact emails from public GitHub profiles (--list prints handle and email).')
+        parser.add_argument('--list', action='store_true')
+        a = parser.parse_args(argv[1:])
+        with db() as c:
+            if not a.list:
+                rows = c.execute('SELECT id, github_login FROM accounts WHERE email IS NULL AND github_login IS NOT NULL').fetchall()
+                found = 0
+                for r in rows:
+                    try: found += accounts.save_email(c, r['id'], accounts.public_github_email(r['github_login']))
+                    except (OSError, ValueError) as exc: print(f'{r["github_login"]}: {exc}', file=sys.stderr)
+                print(f'Found {found} of {len(rows)} missing emails.', file=sys.stderr)
+            for r in c.execute('SELECT handle, email FROM accounts WHERE email IS NOT NULL ORDER BY id'):
+                print(f'{r["handle"]}\t{r["email"]}')
         return
     if argv[0] == 'question-status':
         parser = argparse.ArgumentParser(description='Pin or park a question, or reopen it, with a public reason.')

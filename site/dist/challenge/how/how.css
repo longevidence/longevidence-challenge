@@ -127,7 +127,7 @@ code{overflow-wrap:anywhere}
 /* Keep the Commons shortcut when the full public navigation collapses. */
 @media(max-width:980px){
   .top .public-nav{display:flex;margin-left:auto}
-  .top .public-nav a:not([href="/knowledge"]){display:none}
+  .top .public-nav a:not([href="/science"]){display:none}
   .top .public-nav a{padding:7px 4px;font-size:13px;font-weight:600}
   .top .public-nav+.gh-link{margin-left:0}
 }

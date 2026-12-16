@@ -128,7 +128,7 @@ def _spark_bar(i, m, peak):
 def _feed_line(e):
     p, who = e['payload'], E(e['actor'] or 'system')
     t = lambda: f'<a class="inline" href="/challenge/t/{e["task_id"]}">{engine.tid(e["task_id"])}</a>'
-    w = lambda: f'<a class="inline" href="/challenge/w/{e["submission_id"]}">{engine.wid(e["submission_id"])}</a>'
+    w = lambda: f'<a class="inline" href="/science/{engine.wid(e["submission_id"])}">{engine.wid(e["submission_id"])}</a>'
     kind = lambda: E(wt.TYPES.get(p.get('type'), {}).get('label', p.get('type') or 'task').lower())
     msg = {
         'task.claimed': lambda: f'{who} took {t()} ({kind()}){" with " + E(p["model"]) if p.get("model") else ""}',
@@ -136,7 +136,7 @@ def _feed_line(e):
         'submission.accepted': lambda: f'{w()} accepted after review by {who}',
         'submission.reverted': lambda: f'{who} reversed {w()}',
         'review.recorded': lambda: f'{who} reviewed {w()}: {E(str(p.get("verdict", "")).replace("_", " "))}',
-        'question.added': lambda: f'{who} asked <a class="inline" href="/challenge/n/{e["node_id"]}">{engine.nid(e["node_id"])}</a>',
+        'question.added': lambda: f'{who} asked <a class="inline" href="/science/{engine.nid(e["node_id"])}">{engine.nid(e["node_id"])}</a>',
         'account.created': lambda: f'{who} joined{" via " + E(p["via"]) if p.get("via") else ""}',
         'account.role': lambda: f'{E(p.get("handle", ""))} is now {E(p.get("role", ""))}',
     }[e['event_type']]()

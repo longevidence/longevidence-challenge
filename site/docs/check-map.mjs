@@ -1,6 +1,6 @@
 // Map checks. Usage: node site/docs/check-map.mjs [origin] [landscape|commons|all]
-//   landscape  the science map at /challenge/map: whole tree, goal filter, views, keyboard, search, history, iPad and phone layouts
-//   commons    the Research Commons canvas at /knowledge?view=map (frame timings depend on the machine; compare at the same size)
+//   landscape  the research tree at /science: whole tree, goal filter, views, keyboard, search, history, iPad and phone layouts
+//   commons    the Research Commons network at /science?view=network (frame timings depend on the machine; compare at the same size)
 // SHOTS=<dir> saves screenshots of the landscape at desktop, iPad (834px) and phone widths.
 import assert from 'node:assert/strict';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -15,7 +15,7 @@ async function landscape() {
     const page = await browser.newPage({viewport: {width, height}, deviceScaleFactor: 2, isMobile: phone, hasTouch: phone});
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    const res = await page.goto(new URL('/challenge/map', origin).href);
+    const res = await page.goto(new URL('/science', origin).href);
     assert.equal(res.status(), 200);
     await page.waitForSelector('#landscape .lz-chart .lz-node');
     await page.evaluate(() => document.fonts.ready);
@@ -61,7 +61,7 @@ async function landscape() {
     // Views share the same ids; each one says what its marks mean.
     for (const view of ['priorities', 'activity', 'evidence', 'opportunities', 'experiments', 'landscape']) {
       await page.locator(`.lz-views a[data-view="${view}"]`).click();
-      assert.equal(await page.evaluate(() => new URL(location.href).searchParams.get('view')), view);
+      assert.equal(await page.evaluate(() => new URL(location.href).searchParams.get('lens') || 'landscape'), view);
       assert.equal(await page.locator(`.lz-legend[data-view="${view}"]`).isVisible(), true);
       assert.equal(await page.locator(`#landscape .lz-node[data-id="${id}"]`).count(), 1, 'same branch in every view');
     }
@@ -86,21 +86,25 @@ async function landscape() {
       assert.equal(await sheet.evaluate(e => e.classList.contains('open')), true);
       if (shots) await page.screenshot({path: `${shots}/map-phone-sheet.png`});
     }
-    // The questions list still links into the landscape.
-    const locate = page.locator('#questions .locate:not([hidden])').first();
-    if (await locate.count()) {
-      if (phone) await page.locator('.lz-sheet').click();
-      await locate.scrollIntoViewIfNeeded();
-      await locate.click();
-      assert.match(await page.evaluate(() => new URL(location.href).searchParams.get('focus')), /^q:/);
+    // Hypotheses are listed under the tree.
+    assert.equal(await page.locator('#hypotheses').count(), 1);
+
+    // The other views load in place: no full page load between tabs.
+    let loads = 0;
+    page.on('load', () => loads++);
+    for (const [tab, selector] of [['Questions', '.kb-home'], ['Library', '.kb-directory'], ['Tree', '#landscape .lz-node']]) {
+      if (phone && tab !== 'Tree') continue;
+      await page.locator('.kb-nav a', {hasText: tab}).first().click();
+      await page.waitForSelector(selector);
     }
+    assert.equal(loads, 0, 'views switch without reloading');
     assert.deepEqual(errors, []);
     await page.close();
   }
   // Without JavaScript the text version is the map.
   const ctx = await browser.newContext({javaScriptEnabled: false});
   const plain = await ctx.newPage();
-  await plain.goto(new URL('/challenge/map', origin).href);
+  await plain.goto(new URL('/science', origin).href);
   assert.equal(await plain.locator('.lz-text').getAttribute('open'), '');
   assert.ok(await plain.locator('.lz-list a').count() > 0);
   await ctx.close();
@@ -111,7 +115,7 @@ async function commons() {
   const page = await browser.newPage({viewport: {width: 1440, height: 900}, deviceScaleFactor: 2});
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(new URL('/knowledge?view=map', origin).href);
+  await page.goto(new URL('/science?view=network', origin).href);
   await page.waitForSelector('#layers label');
   await page.waitForTimeout(600);
   console.log(await page.locator('.totals').textContent());
@@ -144,7 +148,7 @@ async function commons() {
   await page.getByRole('searchbox').fill('C-000006-4');
   await page.locator('#matches a').first().click();
   await page.locator('#preview.pinned a').click();
-  await page.waitForURL(/id=C-000006-4/);
+  await page.waitForURL(/\/science\/C-000006-4/);
   assert.deepEqual(errors, []);
   await page.close();
   console.log('Commons: full resolution restored, filters and record navigation passed.');

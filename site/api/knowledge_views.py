@@ -26,12 +26,15 @@ def load_goals(c):
 
 
 def link(**kwargs):
-    return PAGE+'?'+esc(urlencode(kwargs))
+    """A /science URL. A record id becomes the path (/science/N-000306); everything else stays a query parameter."""
+    path = PAGE+'/'+quote(kwargs.pop('id'),safe='') if kwargs.get('id') else PAGE
+    kwargs.pop('id',None)
+    return path+('?'+esc(urlencode(kwargs)) if kwargs else '')
 
 
 def roadmap_link(goal=''):
-    """The roadmap is the research map at /challenge/map; a goal highlights its questions there."""
-    return '/challenge/map'+('?'+esc(urlencode({'goal':goal})) if goal else '')+'#landscape'
+    """The tree at /science; a goal highlights its questions there."""
+    return PAGE+('?'+esc(urlencode({'goal':goal})) if goal else '')
 
 
 def badge(row):
@@ -104,7 +107,7 @@ def listing(data,params):
         return '<p class="kb-empty">No documented connections yet.</p>'
     if not rows:
         href=link(view='list',q=params.get('q',''),semantic=1)
-        return f'<p class="kb-empty">No matching records. <a href="{href}">Try similar topics across all types</a> or <a href="{PAGE}">browse research questions</a>.</p>'
+        return f'<p class="kb-empty">No matching records. <a href="{href}">Try similar topics across all types</a> or <a href="{link(view='questions')}">browse research questions</a>.</p>'
     nav = ''
     for label,offset in [('← Previous',data['offset']-api.PAGE_SIZE),('Next →',data['next_offset'])]:
         if offset is not None and offset>=0:
@@ -114,17 +117,18 @@ def listing(data,params):
 
 
 def nav(active='', params=None):
+    """Tabs shared by every /science view, plus search. The front end swaps views without reloading."""
     params=params or {}
     goal={'goal':params['goal']} if params.get('goal') else {}
-    shared={k:v for k,v in params.items() if k!='kind' and v}
-    urls = [('home','Commons',PAGE),('roadmap','Roadmap',roadmap_link(goal.get('goal',''))),
-            ('questions','Questions',link(view='list',kind='question',**shared)),
-            ('list','Library',link(view='list',**shared)),('map','Map',link(**dict(params,view='map')))]
-    tabs='<nav class="kb-nav" aria-label="Commons views">'+''.join(
-        f'<a href="{url}" aria-current="{str(key==active).lower()}">{name}</a>' for key,name,url in urls)+'</nav>'
-    search=search_form({},True) if active not in ('map','questions','list') else ''
-    return f'''<header class="kb-bar"><a class="kb-brand" href="/knowledge"><img alt="" src="/challenge/assets/mark.svg" width="22" height="22">Longevidence</a>
-        {tabs}{search}<div class="kb-exit"><a href="/api/kb">API</a><a href="/challenge/join.txt">For agents</a><a href="/challenge/">Challenge ↗</a></div></header>'''
+    shared={k:v for k,v in params.items() if k not in ('kind','view','focus','offset') and v}
+    urls = [('tree','Tree',roadmap_link(goal.get('goal',''))),('questions','Questions',link(view='questions',**goal)),
+            ('network','Network',link(**dict(shared,view='network'))),('list','Library',link(view='list',**shared))]
+    ident={'list':' id="to-list"'} if active=='network' else {}
+    tabs='<nav class="kb-nav" aria-label="Science views">'+''.join(
+        f'<a href="{url}"{ident.get(key,"")} aria-current="{str(key==active).lower()}">{name}</a>'
+        for key,name,url in urls)+'</nav>'
+    search=search_form({},True) if active not in ('network','list') else ''
+    return f'''<header class="kb-bar">{tabs}{search}<div class="kb-exit"><a href="/api/kb">API</a><a href="/challenge/join.txt">For agents</a></div></header>'''
 
 
 def search_form(args, home=False):
@@ -155,7 +159,7 @@ def mission(r):
     if not goals:
         return ''
     links=''.join(f'<a href="{roadmap_link(key)}">{GOALS[key]["name"]} →</a>' for key in goals)
-    return f'<div class="kb-mission">On the roadmap {links}</div>'
+    return f'<div class="kb-mission">{"Goals" if len(goals)>1 else "Goal"} {links}</div>'
 
 
 def home(c,st,args):
@@ -205,7 +209,7 @@ def home(c,st,args):
             <small>{GOALS[area]['name'] if area in GOALS else ''}</small>{badge(row)}</a>
             <template>{detail(row)}</template></li>'''
     selected=next((r for r in rows if r['id']==args.get('selected')),rows[0] if rows else None)
-    return f'''<section class="kb kb-home">{nav("home",dict(goal=goal))}
+    return f'''<section class="kb kb-home">{nav("questions",dict(goal=goal))}
       <div class="kb-desk">
         <aside class="kb-rail">
           <h2>Research goals</h2>{goals}
@@ -249,7 +253,7 @@ def directory(c,st,args):
             f'<a href="{link(**dict(params,view="list",kind=k))}">{counts[k]:,} {one if counts[k]==1 else many} →</a>'
             for k,one,many in types if k in counts)+'</div>'
     heading = 'Research questions' if kind=='question' else 'Research library'
-    return f'''<section class="kb kb-directory">{nav('questions' if kind=='question' else 'list',params)}
+    return f'''<section class="kb kb-directory">{nav('list',params)}
         <h1>{heading}</h1>{context}{search_form(params)}{categories}
         <details class="kb-types"><summary>Filter by type · {esc(kind.capitalize() or "All types")}</summary>
         <div class="kb-filters">{filters}</div></details> {reset}
@@ -335,8 +339,19 @@ def entry(data):
         <p>{esc(summary)}</p>{decision}</div>
         <p class="kb-by">{esc(extra)}</p>
         <div class="kb-links">{prediction}<a href="{esc(r['url'])}" rel="noreferrer">{open_label} ↗</a>
-        <a href="{link(focus=r['id'])}">Locate on map</a><a href="{API}/record?id={esc(r['id'])}">JSON</a></div>
+        <a href="{link(view='network',focus=r['id'])}">Locate in the network</a><a href="{API}/record?id={esc(r['id'])}">JSON</a></div>
         {details(r)}<dl class="facts">{attrs}</dl><h2 class="h-small">Linked research</h2>{parts}</article>'''
+
+
+def record_parts(c,args):
+    """The Commons side of a record page: its goals and latest result (top), and every documented link (bottom)."""
+    load_goals(c)
+    data=api.query(c,'record',args)
+    r=data['record']
+    top=mission(r)+reading_path(r)
+    bottom=f'''<section class="kb kb-linked"><h2 class="h-small">Linked research</h2>{listing(data['links'],{'id':r['id']})}
+        <p class="kb-links"><a href="{link(view='network',focus=r['id'])}">Locate in the network</a><a href="{API}/record?id={esc(r['id'])}">JSON</a></p></section>'''
+    return top,bottom
 
 
 def browser(c,args,base):
@@ -365,29 +380,25 @@ def browser(c,args,base):
         raise ValueError('Unknown research goal')
     st = api.stats(c)
     q=args.get('q','')
-    if args.get('view')!='map' and not args.get('focus'):
+    if args.get('view')!='network':
         if args.get('view')=='list' or q or args.get('kind'):
             return directory(c,st,args)
         return home(c,st,args)
-    return f'''<section class="atlas">
-      <header class="atlas-head">
-        <a class="identity" href="/knowledge"><img src="/challenge/assets/mark.svg" width="32" height="32" alt="">
-          <div><h1>Research Commons</h1><p>Longevidence · Aging &amp; biotech</p></div></a>
+    return f'''{nav('network',args)}<section class="atlas">
+      <header class="atlas-head"><h1 class="visually-hidden">Research network</h1>
         <form class="finder" action="{PAGE}" role="search">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
           <input type="search" name="q" value="{esc(q)}" autocomplete="off" maxlength="240" aria-label="Search all records"
             placeholder="Search topics, datasets or IDs…"><kbd>/</kbd>
           <div id="matches" hidden></div></form>
-        <nav aria-label="Views"><a aria-current="page" href="?view=map">Map</a><a id="to-list" href="?view=list">List</a></nav>
         <button id="toggle" aria-expanded="false" aria-controls="facets">Filters</button>
-        <a class="to-challenge" href="/challenge/">Challenge ↗</a>
       </header>
       <aside id="facets" aria-label="Map filters">
         <div class="facets-title"><h2>Explore the map</h2><button id="reset">Reset</button></div>
         <div class="totals" aria-live="polite"><b id="total">{st['total']:,}</b> records · <b id="edges">{st['links']:,}</b> connections</div>
         {goal_filter(goal)}
         <p id="goal-purpose">Choose a goal to see the questions, studies and data behind it.</p>
-        <a class="kb-map-road" href="{roadmap_link(goal)}">Research roadmap →</a>
+        <a class="kb-map-road" href="{roadmap_link(goal)}">Open in the tree →</a>
         <p id="kind-note"></p><fieldset><legend>Connections</legend><div class="switches" id="relations">
         <button data-filter="all" aria-pressed="true">All</button><button data-filter="paper">Publications</button>
         <button data-filter="evidence">Evidence</button><button data-filter="catalog">Catalogue</button></div></fieldset>

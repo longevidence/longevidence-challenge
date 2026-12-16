@@ -67,7 +67,7 @@ def dashboard(c, admin, msg=None, token_notice=None):
 
     # 1. Designs awaiting expert sign-off
     designs = c.execute(f"SELECT * FROM nodes WHERE kind='design' AND status='awaiting_expert' AND program_id IN ({q}) ORDER BY id", pids).fetchall()
-    design_items = ''.join(f'''<li><p class="label">{engine.nid(d['id'])} · {E(d['program_id'])}</p><h3><a class="inline" href="/challenge/n/{d['id']}">{E(d['title'])}</a></h3>
+    design_items = ''.join(f'''<li><p class="label">{engine.nid(d['id'])} · {E(d['program_id'])}</p><h3><a class="inline" href="/science/{engine.nid(d['id'])}">{E(d['title'])}</a></h3>
 {_form(admin, 'approve_design', f'<input type="hidden" name="node" value="{d["id"]}"><input name="note" placeholder="Expert sign-off note (who reviewed, what was checked)" required minlength="10">', 'Approve design')}</li>''' for d in designs)
 
     # 2. Submissions needing or allowing a human decision
@@ -79,7 +79,7 @@ def dashboard(c, admin, msg=None, token_notice=None):
                   '<option value="changes_requested">Request changes</option><option value="reject">Reject (reverts effects)</option></select>'
                   '<input name="note" placeholder="Reason (public)" required minlength="10">')
         sub_items.append(f'''<li><p class="label">{engine.wid(s['id'])} · {E(s['program_id'])} · {E(s['created_at'][:16])}</p>
-<h3><a class="inline" href="/challenge/w/{s['id']}">{E(wt.TYPES[s['type']]['label'])}</a> {status_tag(s['status'])}</h3><p>By {E(s['handle'] or 'anonymous')} · {E(s['model'] or '')}</p>
+<h3><a class="inline" href="/science/{engine.wid(s['id'])}">{E(wt.TYPES[s['type']]['label'])}</a> {status_tag(s['status'])}</h3><p>By {E(s['handle'] or 'anonymous')} · {E(s['model'] or '')}</p>
 {_form(admin, 'decide', fields, 'Record decision')}</li>''')
 
     # 3. Tasks
@@ -302,7 +302,7 @@ def _event_line(e):
     if e.get('entity_type') == 'account' and e.get('entity_id'):
         target = f' <a class="inline" href="/challenge/admin/people/{E(e["entity_id"])}">account {E(e["entity_id"])}</a>'
     elif e.get('entity_type') == 'mission':
-        target = f' <a class="inline" href="/challenge/missions/{E(str(e["entity_id"]))}">mission {E(str(e["entity_id"]))}</a>'
+        target = f' <a class="inline" href="/science/missions/{E(str(e["entity_id"]))}">mission {E(str(e["entity_id"]))}</a>'
     change = ''
     if e.get('before') is not None or e.get('after') is not None:
         change = f'<p class="mono">{E(json.dumps(e.get("before"), ensure_ascii=False)[:400])} → {E(json.dumps(e.get("after"), ensure_ascii=False)[:400])}</p>'

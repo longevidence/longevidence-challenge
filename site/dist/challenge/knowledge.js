@@ -1,5 +1,5 @@
-/* Each URL has a server-rendered first visit. Once mounted, the Commons only
-   fetches the next view. The URL also owns map, search and roadmap filters. */
+/* /science: each URL has a server-rendered first visit. Once mounted, the app only fetches the next view
+   (?fragment=1) and swaps it in. The URL owns the view, the record path and every filter. */
 (() => {
   const root=document.querySelector('#commons');
   if(!root)return;
@@ -8,7 +8,7 @@
   status.className='kb-loading';
   status.setAttribute('role','status');
   root.after(status);
-  let transition=0,controller,graph,lastCamera,disposeDesk;
+  let transition=0,controller,graph,lastCamera,disposeDesk,tree;
   const keyOf=url=>{
     const params=new URLSearchParams(url.search);
     if(!params.has('view') && !params.has('q') && !params.has('id') && !params.has('focus') && !params.has('kind')){
@@ -16,12 +16,13 @@
     }
     for(const [k,v] of [...params])if(!v)params.delete(k);
     params.sort();
-    return params.toString();
+    return url.pathname+'?'+params;
   };
   const path=url=>url.pathname+url.search;
   function internal(a){
     return a && !a.target && !a.hasAttribute('download') && a.origin===location.origin &&
-      a.pathname==='/knowledge' && !a.hash && !new URL(a.href).searchParams.has('fragment');
+      (a.pathname==='/science' || (a.pathname.startsWith('/science/') && !a.pathname.startsWith('/science/missions/'))) &&
+      !a.hash && !new URL(a.href).searchParams.has('fragment');
   }
   function save(key,promise){
     const row={promise,until:Date.now()+45000};
@@ -57,12 +58,14 @@
     if(internal(a) && !navigator.connection?.saveData)view(new URL(a.href)).catch(()=>{});
   }
   function mount(){
+    const branches=root.querySelector('.research-map');
+    if(branches && window.mountTree)tree=window.mountTree(branches);
     const desk=root.querySelector('.kb-home');
     if(desk)disposeDesk=mountDesk(desk);
     const atlas=root.querySelector('.atlas');
     if(atlas)controller=mountMap(atlas,navigate,snapshot,lastCamera);
     const heading=root.querySelector('h1');
-    document.title=(atlas?'Research map':desk?'Research Commons':heading?.textContent.slice(0,100) || 'Research Commons')+' · Longevidence';
+    document.title=(branches?'Research tree':atlas?'Research network':desk?'Research questions':heading?.textContent.slice(0,100) || 'Science')+' · Longevidence';
   }
   history.scrollRestoration='manual';
   let current=history.state?.commonsId || 1,serial=current;
@@ -74,15 +77,16 @@
   }
   // The server counts HTML documents. Only count subsequent views once mounted,
   // including those served from the in-memory cache. Never send a search or record ID.
-  function countView(params){
+  function countView(url){
+    const params=url.searchParams;
     if (!['https://longevidence.org','https://www.longevidence.org'].includes(location.origin)
         || navigator.doNotTrack==='1' || navigator.globalPrivacyControl) return;
     const view=params.get('view');
-    const choice=params.get('id') ? 'record'
-      : view==='map' || params.get('focus') ? 'map'
+    const choice=url.pathname!=='/science' ? 'record'
+      : view==='network' ? 'network'
       : params.get('q') ? 'search'
-      : params.get('kind')==='question' ? 'questions'
-      : view==='list' || params.get('kind') ? 'library' : 'home';
+      : view==='list' || params.get('kind') ? 'library'
+      : view==='questions' ? 'questions' : 'tree';
     window.commonsNavigation?.(choice);
   }
   async function navigate(href,back=false){
@@ -103,8 +107,8 @@
         current=history.state?.commonsId;
         root.replaceChildren();
         const home=document.createElement('a');
-        home.textContent='Return to the Commons';
-        home.href='/knowledge';
+        home.textContent='Back to the tree';
+        home.href='/science';
         root.append(home);
       }
       const retry=document.createElement('button');
@@ -120,6 +124,7 @@
     status.replaceChildren();
     if(disposeDesk){disposeDesk();disposeDesk=null}
     if(controller){lastCamera=controller();controller=null}
+    if(tree){tree.dispose();tree=null}
     const changed = back || path(url)!==path(location);
     if(!back && changed){
       history.pushState({commonsId:++serial},'',url);
@@ -128,7 +133,7 @@
     const position=back && positions.get(current);
     root.innerHTML=html;
     mount();
-    if(changed)countView(url.searchParams);
+    if(changed)countView(url);
     if(position?.grid && root.querySelector(".kb-grid"))root.querySelector(".kb-grid").scrollTop=position.grid;
     if(position)root.querySelectorAll('details').forEach((el,i)=>el.open=!!position.open[i]);
     const focus=position && [...root.querySelectorAll('a')].find(a=>a.href===position.focus);
@@ -137,7 +142,7 @@
     (focus||heading)?.focus({preventScroll:true});
     scrollTo({top:position?.y || 0,behavior:'instant'});
   }
-  window.addEventListener('popstate',()=>navigate(location.href,true));
+  window.addEventListener('popstate',()=>{if(!tree?.pop())navigate(location.href,true)});
   document.addEventListener('click',e=>{
     if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
     const a=e.target.closest('a');
@@ -168,7 +173,7 @@
   // Warm two tabs at a time without loading the graph on the homepage.
   const idle=window.requestIdleCallback || (fn=>setTimeout(fn,100));
   if(!navigator.connection?.saveData)idle(async()=>{
-    const tabs=['/knowledge','?view=list&kind=question','?view=list','?view=map'];
+    const tabs=['/science','/science?view=questions','/science?view=list','/science?view=network'];
     const queue=tabs.map(path=>new URL(path,location.href)).filter(url=>!cache.has(keyOf(url)));
     while(queue.length && !document.hidden){
       await Promise.allSettled(queue.splice(0,2).map(view));
@@ -187,7 +192,7 @@ function mountMap(atlas,navigate,snapshot,camera) {
   const input = $('.finder input'), results = $('#matches'), message = $('#message');
   const num = n => n.toLocaleString('en-US');
   const cut = (s,n) => s.length>n ? s.slice(0,n-1).trimEnd()+'…' : s;
-  const entry = n => '/knowledge?id='+encodeURIComponent(n.id);
+  const entry = n => '/science/'+encodeURIComponent(n.id);
   const el = (tag,text) => {const e=document.createElement(tag); e.textContent=text; return e};
   const PI = Math.PI, clamp = (x,lo,hi) => Math.min(hi,Math.max(lo,x));
   const groups = [
@@ -241,9 +246,9 @@ function mountMap(atlas,navigate,snapshot,camera) {
     const args=filters();args.set('view','list');return '?'+args;
   }
   function remember(){
-    $('#to-list').href=listURL();
-    $('.kb-map-road').href='/challenge/map'+(goal.value?'?goal='+goal.value:'')+'#landscape';
-    const args=filters();args.set('view','map');
+    document.getElementById('to-list')?.setAttribute('href',listURL());
+    $('.kb-map-road').href='/science'+(goal.value?'?goal='+goal.value:'');
+    const args=filters();args.set('view','network');
     history.replaceState(history.state,'','?'+args);
   }
   $('.finder').onsubmit=e=>{e.preventDefault();navigate(listURL())};
@@ -260,7 +265,6 @@ function mountMap(atlas,navigate,snapshot,camera) {
     pending?.abort();
     results.hidden=true;
     purpose.textContent=goal.selectedOptions[0]?.dataset.aim || allGoals;
-    $('.identity p').textContent=goal.value?goal.selectedOptions[0].textContent:'Longevidence · Aging & biotech';
     for (const n of nodes) {
       n.detailPoint=n.overviewPoint=null;
       n.eligible=n.group.active && (!goal.value||n.goals?.includes(goal.value)) && (!kind||kind===n.kind) && matchesSpecies(n);
@@ -287,8 +291,8 @@ function mountMap(atlas,navigate,snapshot,camera) {
     $('#edges').textContent=num(edges.length);
     message.hidden=!!visible.length;
     message.textContent='No matches. Reset filters to see all records.';
-    $('#to-list').href=listURL();
-    $('.kb-map-road').href='/challenge/map'+(goal.value?'?goal='+goal.value:'')+'#landscape';
+    document.getElementById('to-list')?.setAttribute('href',listURL());
+    $('.kb-map-road').href='/science'+(goal.value?'?goal='+goal.value:'');
     $('#kind-note').textContent=kind?'Showing '+kind+' records. Reset to include all types.':'';
     layout();
     if(resetView) fit();
@@ -871,7 +875,7 @@ function mountDesk(desk){
     return [row,terms.join(' ').toLowerCase()];
   }));
   function updateURL(){
-    const args=new URLSearchParams();
+    const args=new URLSearchParams({view:'questions'});
     for(const [k,v] of Object.entries({goal:goal.value,filter:field.value,outcome:outcome.value,selected:selected?.dataset.id})){
       if(v)args.set(k,v);
     }
@@ -896,7 +900,7 @@ function mountDesk(desk){
       return !row.hidden;
     });
     for(const b of all('.kb-rail button'))b.setAttribute('aria-pressed',String(b.dataset.goal===goal.value));
-    $('.kb-route').href='/challenge/map'+(goal.value?'?goal='+goal.value:'')+'#landscape';
+    $('.kb-route').href='/science'+(goal.value?'?goal='+goal.value:'');
     for(const a of all('.kb-bar .kb-nav a')){
       if(a.textContent==='Commons')continue;
       const url=new URL(a.href);

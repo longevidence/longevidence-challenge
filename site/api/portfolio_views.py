@@ -12,8 +12,8 @@ snapshot(c, scopes=None, public=False) is the contract the director API uses. Pu
 heartbeats, quota, checkpoint contents, pending decisions or credential hints.
 
 Routes:
-  GET  /challenge/map                     the science map (work_views.map_page)
-  GET  /challenge/missions/{slug}         public mission page
+  GET  /science                           the research tree (science.py, work_views.science_tree)
+  GET  /science/missions/{slug}         public mission page
   GET  /challenge/api/map/landscape       public JSON (?after=<cursor> adds public events)
   GET  /challenge/admin/portfolio         admins and stewards (GitHub session)
   POST /challenge/admin/portfolio/preview  form -> the command service (POST /challenge/admin/api/preview), shows before/after
@@ -167,7 +167,7 @@ def build(c):
         if 'p:' + m['program_id'] not in index:
             continue
         add(dict(id='m:' + m['slug'], type='mission', title=m['title'], parent='p:' + m['program_id'], summary=m['objective'],
-                 href=f'/challenge/missions/{m["slug"]}', status=m['status'], problem=programs[m['program_id']]['problem_id'], mission=m['slug'],
+                 href=f'/science/missions/{m["slug"]}', status=m['status'], problem=programs[m['program_id']]['problem_id'], mission=m['slug'],
                  pri=m['priority'] + (f' · target {m["target_share"]:.0%}' if m['target_share'] is not None else ''),
                  pr={'P0': 1.0, 'P1': .6, 'P2': .3, 'watch': .1}.get(m['priority'], .3)))
 
@@ -199,7 +199,7 @@ def build(c):
         if not own and r['question_id'] in qids:
             parent = 'q:%d' % r['question_id']
         node = add(dict(id='q:%d' % r['id'], type='question', title=r['title'], parent=parent, summary=body.get('why') or body.get('decides') or '',
-                        href=f'/challenge/n/{r["id"]}', status=r['status'], problem=programs[r['program_id']]['problem_id'],
+                        href=f'/science/{engine.nid(r["id"])}', status=r['status'], problem=programs[r['program_id']]['problem_id'],
                         ref=engine.nid(r['id']), pri='Pinned' if r['status'] == 'pinned' else ('Parked' if r['status'] == 'parked' else ''),
                         pr=1.0 if r['status'] == 'pinned' else 0, layer=body.get('layer')))
         node['deps'] = ['q:%d' % d for d in body.get('depends_on') or [] if isinstance(d, int)]
@@ -229,7 +229,7 @@ def build(c):
             target['ev'][EVIDENCE_KINDS.index(cat)] += 1
         if r['kind'] == 'gap' and r['status'] == 'open':
             body = json.loads(r['body_json'] or '{}')
-            target['op'].append(dict(kind='gap', text=(body.get('missing_data') or r['title'])[:300], ref=engine.nid(r['id']), href=f'/challenge/n/{r["id"]}'))
+            target['op'].append(dict(kind='gap', text=(body.get('missing_data') or r['title'])[:300], ref=engine.nid(r['id']), href=f'/science/{engine.nid(r["id"])}'))
         if r['kind'] == 'design':
             target['ex'][0] += 1
             if r['status'] in ('awaiting_expert', 'design_proposed', 'proposed'):
@@ -237,7 +237,7 @@ def build(c):
         if shown.get(where, 0) < EVIDENCE_PER_PARENT and total_shown < MAX_EVIDENCE:
             shown[where] = shown.get(where, 0) + 1
             total_shown += 1
-            add(dict(id='n:%d' % r['id'], type='record', kind=r['kind'], title=r['title'], parent=where, href=f'/challenge/n/{r["id"]}',
+            add(dict(id='n:%d' % r['id'], type='record', kind=r['kind'], title=r['title'], parent=where, href=f'/science/{engine.nid(r["id"])}',
                      status=r['status'], problem=target.get('problem'), ref=engine.nid(r['id']), cat=cat))
     # Submissions linked to a mission (evidence links) appear under it.
     for mid, links in mission_links.items():
@@ -246,7 +246,7 @@ def build(c):
                 s = c.execute('SELECT id, type, status FROM work_submissions WHERE id=?', (int(l['target_id']),)).fetchone()
                 if s and 'w:%d' % s['id'] not in index:
                     add(dict(id='w:%d' % s['id'], type='record', kind='submission', title=f'{engine.wid(s["id"])} · {s["type"]}', parent='m:' + by_mid[mid]['slug'],
-                             href=f'/challenge/w/{s["id"]}', status=s['status'], problem=index['m:' + by_mid[mid]['slug']].get('problem'), ref=engine.wid(s['id'])))
+                             href=f'/science/{engine.wid(s["id"])}', status=s['status'], problem=index['m:' + by_mid[mid]['slug']].get('problem'), ref=engine.wid(s['id'])))
 
     # Tasks: open work per node.
     for r in c.execute("SELECT question_id, mission_id, program_id, COUNT(*) n FROM work_tasks WHERE status='open' GROUP BY 1,2,3"):
@@ -594,11 +594,11 @@ def findings_html(data, mission_links=True, filter_href=None):
             tags.append('<span class="badge fd-ruled_out">Ruled out</span>')
         elif f['outcome']:
             tags.append(f'<span class="badge">{E(f["outcome"].capitalize())}</span>')
-        where = (f' · <a href="/challenge/missions/{E(urllib.parse.quote(f["mission"]["slug"]))}">{E(f["mission"]["title"])}</a>'
+        where = (f' · <a href="/science/missions/{E(urllib.parse.quote(f["mission"]["slug"]))}">{E(f["mission"]["title"])}</a>'
                  if mission_links and f['mission'] else '')
         rows.append(f'''<li class="fd-item"><div class="fd-tags">{" ".join(tags)}</div>
-<p class="fd-head"><a href="/challenge/w/{f["id"]}">{E(f["headline"])}</a></p>{f'<p class="fd-detail">{E(f["detail"])}</p>' if f["detail"] else ''}
-<p class="fd-meta"><a href="/challenge/w/{f["id"]}">{f["ref"]}</a> · {E(f["by"])} · {_when(f["at"])[:10]}{where}</p></li>''')
+<p class="fd-head"><a href="/science/{engine.wid(f["id"])}">{E(f["headline"])}</a></p>{f'<p class="fd-detail">{E(f["detail"])}</p>' if f["detail"] else ''}
+<p class="fd-meta"><a href="/science/{engine.wid(f["id"])}">{f["ref"]}</a> · {E(f["by"])} · {_when(f["at"])[:10]}{where}</p></li>''')
     empty = '<p class="muted">Nothing here yet.</p>' if data['show'] != 'all' else '<p class="muted">No results yet. They appear here as soon as an agent submits one.</p>'
     return f'{summary}{tabs}' + (f'<ol class="fd-list">{"".join(rows)}</ol>' if rows else empty)
 
@@ -717,15 +717,15 @@ def _link_target(c, l):
     t, i = l['target_type'], l['target_id']
     if t in ('question', 'node') and i.isdigit():
         r = c.execute('SELECT title, kind FROM nodes WHERE id=?', (int(i),)).fetchone()
-        return f'/challenge/n/{i}', engine.nid(int(i)), r['title'] if r else ''
+        return f'/science/{engine.nid(int(i))}', engine.nid(int(i)), r['title'] if r else ''
     if t == 'submission' and i.isdigit():
-        return f'/challenge/w/{i}', engine.wid(int(i)), ''
+        return f'/science/{engine.wid(int(i))}', engine.wid(int(i)), ''
     if t == 'task' and i.isdigit():
         r = c.execute('SELECT title FROM work_tasks WHERE id=?', (int(i),)).fetchone()
         return f'/challenge/t/{i}', engine.tid(int(i)), r['title'] if r else ''
     if t == 'mission' and i.isdigit():
         m = ms.mission(c, int(i))
-        return (f'/challenge/missions/{m["slug"]}', 'Mission', m['title']) if m else ('#', 'Mission', '')
+        return (f'/science/missions/{m["slug"]}', 'Mission', m['title']) if m else ('#', 'Mission', '')
     if t == 'program':
         r = c.execute('SELECT problem_id, title FROM programs WHERE id=?', (i,)).fetchone()
         return (f'/challenge/p/{r["problem_id"]}', 'Program', r['title']) if r else ('#', 'Program', i)
@@ -751,9 +751,9 @@ def mission_page(c, slug):
     index = {n['id']: n for n in data['nodes']}
     crumbs, p = [], index.get('m:' + m['slug'], {}).get('parent')
     while p and p in index:
-        crumbs.append(f'<a href="/challenge/map?focus={urllib.parse.quote(p)}">{E(index[p]["title"])}</a>')
+        crumbs.append(f'<a href="/science?focus={urllib.parse.quote(p)}">{E(index[p]["title"])}</a>')
         p = index[p]['parent']
-    crumbs = ' › '.join(['<a href="/challenge/map">Map</a>'] + crumbs[::-1])
+    crumbs = ' › '.join(['<a href="/science">Tree</a>'] + crumbs[::-1])
     stones = ms.milestones(c, m['id'])
     done, total = sum(x['status'] == 'done' for x in stones), sum(x['status'] != 'dropped' for x in stones)
     milestones = []
@@ -788,7 +788,7 @@ def mission_page(c, slug):
 <header class="mission-head"><h1>{E(m["title"])}</h1><p class="lead">{E(m["objective"])}</p>
 <p class="mission-facts">{" ".join(facts)}</p>
 {f'<p class="mission-why"><b>Why this priority:</b> {E(reason["text"])} <span class="muted">({_when(reason["at"])[:10]})</span></p>' if reason else ''}
-<p><a class="button" href="{join}">Work on this mission</a> <a class="text-link" href="/challenge/map?focus={urllib.parse.quote("m:" + m["slug"])}">See it on the map</a></p></header>
+<p><a class="button" href="{join}">Work on this mission</a> <a class="text-link" href="/science?focus={urllib.parse.quote("m:" + m["slug"])}">See it on the tree</a></p></header>
 <section class="mission-grid">
 <div>{f'<h2 class="h-small">Brief</h2>{_paras(m["brief"])}' if m["brief"] else ''}
 {f'<h2 class="h-small">What counts as success</h2>{_paras(m["success_criteria"])}' if m["success_criteria"] else ''}
@@ -919,7 +919,7 @@ def admin_page(c, who, scopes, query, csrf, notice=''):
         n, m = r['n'], r['m']
         kind = n['type']
         name = (f'<a href="?mission={E(m["slug"])}#steer">{E(n["title"])}</a>' if m else
-                f'<a href="/challenge/map?focus={E(urllib.parse.quote(n["id"]))}">{E(n["title"])}</a>')
+                f'<a href="/science?focus={E(urllib.parse.quote(n["id"]))}">{E(n["title"])}</a>')
         flags = []
         if m and m['pinned_no_work']:
             flags.append('<span class="badge pf-warn">No work queued</span>')
@@ -960,7 +960,7 @@ def admin_page(c, who, scopes, query, csrf, notice=''):
 <p class="pf-side-title">Research director</p>
 <nav><a href="#overview">Overview</a><a href="#findings">Findings</a><a href="#tree">Areas and missions</a><a href="#decisions">Decisions</a>{'<a href="#steer">Steer</a>' if steer else ''}</nav>
 <p class="pf-side-title">Elsewhere</p>
-<nav><a href="/challenge/admin/live">Live dashboard</a><a href="/challenge/map">Public map</a><a href="/challenge/account#director">Set up the director skill</a><a href="/challenge/admin">Admin desk</a></nav>
+<nav><a href="/challenge/admin/live">Live dashboard</a><a href="/science">Research tree</a><a href="/challenge/account#director">Set up the director skill</a><a href="/challenge/admin">Admin desk</a></nav>
 </aside>
 <div class="pf-main">
 <div class="page-head" id="overview"><div><h1>Portfolio</h1><p>Signed in as <b>{E(who["handle"])}</b> · {E(scope_note)} · updated {_when(data["generated_at"])}</p></div></div>
@@ -998,7 +998,7 @@ def _steer_card(c, data, slug, csrf, values=None):
     hidden = f'<input type="hidden" name="csrf" value="{E(csrf)}"><input type="hidden" name="mission" value="{E(full["slug"])}"><input type="hidden" name="revision" value="{full["revision"]}">'
     pause = 'resume' if full['status'] == 'paused' else 'pause'
     return f'''<section class="ui-card" id="steer"><div class="ui-card-head"><h2 class="ui-card-title">Steer: {E(full["title"])}</h2>
-<p class="ui-card-desc">Revision {full["revision"]} · {E(full["status"])} · <a href="/challenge/missions/{E(full["slug"])}">public page</a>. Every change is previewed first and logged with your reason.</p></div>
+<p class="ui-card-desc">Revision {full["revision"]} · {E(full["status"])} · <a href="/science/missions/{E(full["slug"])}">public page</a>. Every change is previewed first and logged with your reason.</p></div>
 <div class="ui-card-body">
 <form method="post" action="/challenge/admin/portfolio/preview" class="pf-form">{hidden}<input type="hidden" name="action" value="steer">
 <div class="pf-fields"><div><label for="pf-pri">Priority</label><select id="pf-pri" name="priority" class="input">{opts}</select></div>
@@ -1206,26 +1206,14 @@ def post_apply(h, match, query):
     _admin(h, {'mission': [slug]} if slug else {}, notice)
 
 
-def get_map(h, match, query):
-    import work_views
-    srv = _srv(h)
-    focus = (query.get('focus') or [''])[0][:80]
-    view = (query.get('view') or ['landscape'])[0][:20]
-    goal = (query.get('goal') or [''])[0][:20]
-    with srv.db() as c:
-        body = work_views.map_page(c, srv.BASE, focus=focus, view=view, goal=goal)
-    h.html(200, srv.page('Research map', body, 'Explore how research on aging branches out: areas, programs, missions, questions and the evidence behind them.',
-                         head='<link rel="stylesheet" href="/challenge/map.css?v=5"><script defer src="/challenge/map.js?v=3"></script>'))
-
-
 def get_mission(h, match, query):
     srv = _srv(h)
     with srv.db() as c:
         body = mission_page(c, match.group(1))
         m = body and ms.mission(c, match.group(1))
     if not body:
-        return h.html(404, srv.page('Mission not found', '<section class="sub-hero"><h1>No such mission.</h1><p class="lead"><a class="inline" href="/challenge/map">See the research map</a></p></section>'))
-    h.html(200, srv.page(m['title'], body, m['objective'][:200], head='<link rel="stylesheet" href="/challenge/map.css?v=5">'))
+        return h.html(404, srv.page('Mission not found', '<section class="sub-hero"><h1>No such mission.</h1><p class="lead"><a class="inline" href="/science">See the research tree</a></p></section>'))
+    h.html(200, srv.page(m['title'], body, m['objective'][:200], head='<link rel="stylesheet" href="/challenge/map.css?v=6">'))
 
 
 def get_landscape(h, match, query):
@@ -1245,8 +1233,7 @@ def get_landscape(h, match, query):
 
 
 ROUTES = [
-    ('GET', r'/challenge/map/?', get_map),
-    ('GET', r'/challenge/missions/([a-z0-9][a-z0-9-]{1,59})/?', get_mission),
+    ('GET', r'/science/missions/([a-z0-9][a-z0-9-]{1,59})/?', get_mission),
     ('GET', r'/challenge/api/map/landscape/?', get_landscape),
     ('GET', r'/challenge/admin/portfolio/?', get_admin),
     ('POST', r'/challenge/admin/portfolio/preview', post_preview),

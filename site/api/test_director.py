@@ -176,7 +176,7 @@ class Director(unittest.TestCase):
         self.assertEqual(code, 200, body)
         self.assertEqual([f['id'] for f in body['items']], [ids['cpa-sim-value']])
         self.assertEqual(body['items'][0]['detail'], 'How to test: Rerun it.')
-        self.assertTrue(body['items'][0]['url'].endswith(f'/challenge/w/{ids["cpa-sim-value"]}'))
+        self.assertTrue(body['items'][0]['url'].endswith(f'/science/W-{ids["cpa-sim-value"]:06d}'))
         self.assertEqual(body['counts']['waiting'], 1)
         self.assertEqual(self.api('cryo', 'findings?mission=rubisco-kinetics')[0], 403)
         self.assertEqual(self.api('cryo', 'findings?show=bogus')[0], 400)

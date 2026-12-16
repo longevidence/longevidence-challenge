@@ -77,7 +77,11 @@
 
 /* Shared workspace */
 body:has(#commons){--bar:50px;background:#fff;--rule:#e1e4e1;--quiet:#606863;--green:#155c3d;--wash:#edf6f0;font:14px/1.48 var(--sans)}
-body:has(#commons) :is(.top,.foot){display:none}
+/* /science sits in the site frame: site header and footer, then the app's tabs. */
+.science>.research-map,.science>.receipt,.science>.kb-entry{max-width:1180px;margin:0 auto;padding:0 24px 40px}
+.science>.research-map{max-width:1440px}
+.science .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.science .atlas{height:calc(100dvh - var(--bar) - 73px)}
 .sub-page.wrap:has(#commons){width:100%;padding:0}
 #commons [hidden]{display:none!important}
 #commons h1:focus{outline:none}
@@ -268,3 +272,17 @@ body:has(#commons) :is(.top,.foot){display:none}
 .kb-purpose{margin-top:16px;border-top:1px solid var(--rule)}
 #inspect .kb-purpose p{font-size:13px;color:var(--quiet)}
 .kb-purpose a{display:inline-block;margin-top:5px;font-size:13px;color:var(--green)}
+.science .kb-bar{top:73px}
+@media(min-width:1101px){.science .lz-detail{top:136px;max-height:calc(100vh - 152px)}}
+.science>.kb-bar a{text-decoration:none}
+.science>.kb-bar input[type=search],.science>.kb-bar .kb-search button{border:1px solid #cfd6d0;border-radius:6px;font:13px var(--sans);height:32px;padding:0 10px;min-width:0}
+.science>.kb-bar input[type=search]{background:#f7f9f7;color:var(--ink);flex:1}
+.science>.kb-bar .kb-search button{background:#fff;color:#2d3931}
+.science .receipt .kb-mission{margin:6px 0 14px}
+.science .receipt .kb-case,.science .receipt .kb-reading{margin:14px 0 22px}
+.science .kb-linked{margin-top:36px}
+.science .receipt .kb-brief{margin:14px 0 22px}
+.science .receipt .kb-brief h2{font:600 17px/1.35 var(--sans);letter-spacing:-.01em;margin:0 0 6px}
+.science .receipt .kb-brief h3{font:600 13px var(--sans);margin:12px 0 4px}
+.science .receipt .kb-brief p{font-size:14px}
+@media(max-width:760px){.science>.kb-bar{top:61px}.science>.kb-bar .kb-search{grid-column:1/-1;max-width:none}}

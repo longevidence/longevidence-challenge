@@ -8,6 +8,7 @@ import datetime, subprocess
 
 config = Path('/etc/caddy/Caddyfile')
 text = config.read_text()
+OLD_PATHS = ('\t\tpath /knowledge /knowledge/ /commons /commons/ /api/kb /api/kb/* /mcp /mcp/ /join.txt\n',)
 catch_all = '''\t@longevidenceOther host longevidence.org www.longevidence.org
 \thandle @longevidenceOther {
 \t\theader Cache-Control "no-store"
@@ -24,6 +25,9 @@ def update_site(text, address):
         fallback = block.rindex('\n\thandle {\n') + 1
         block = block[:fallback] + catch_all + block[fallback:]
     routes = Path(__file__).with_name('commons-routes.txt').read_text()
+    # Earlier path lists for the same matcher are upgraded in place.
+    for old in OLD_PATHS:
+        block = block.replace(old, routes.split('\n')[2] + '\n')
     if address.startswith('http://'):
         routes = routes.split('\thandle @researchCommons')[0] + (
             '\thandle @researchCommons {\n\t\tredir https://longevidence.org{uri} 308\n\t}\n')

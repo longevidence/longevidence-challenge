@@ -23,8 +23,10 @@ echo "Backup on server: /opt/longevidence-challenge/challenge.backup-$STAMP"
 for path in /challenge/ /challenge/style.css /challenge/app.js /challenge/join.txt /challenge/releases/current.json /challenge/tasks/lc-001.json /challenge/assets/archivo-expanded.woff2; do
   printf '%s %s\n' "$(curl -s -o /dev/null -w '%{http_code}' "https://longevidence.org$path")" "$path"
 done
-local_sha=$(shasum -a 256 dist/challenge/index.html | cut -d' ' -f1)
-live_sha=$(curl -s https://longevidence.org/challenge/ | shasum -a 256 | cut -d' ' -f1)
+# The server fills the landing leaderboard (<!--board-->), so compare with that list emptied.
+board='import re,sys; sys.stdout.write(re.sub(r"<ol class=\"board-top\">.*?</ol>", "<ol class=\"board-top\"></ol>", sys.stdin.read(), count=1, flags=re.S))'
+local_sha=$(python3 -c "$board" < dist/challenge/index.html | shasum -a 256 | cut -d' ' -f1)
+live_sha=$(curl -s https://longevidence.org/challenge/ | python3 -c "$board" | shasum -a 256 | cut -d' ' -f1)
 [ "$local_sha" = "$live_sha" ] && echo "Live index.html matches local ($local_sha)" || { echo "MISMATCH: live $live_sha local $local_sha"; exit 1; }
 
 # GitHub carries exactly what is live.

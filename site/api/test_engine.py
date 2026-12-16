@@ -18,6 +18,7 @@ import accounts
 import engine
 import fake_agent
 import server
+import work_views
 
 HERE = Path(__file__).resolve().parent
 WORKER = HERE.parent / 'dist/challenge/worker.py'
@@ -105,13 +106,20 @@ class Engine(unittest.TestCase):
     def test_commons_compatibility_and_offline(self):
         from unittest.mock import patch
         import knowledge
-        for path, target in [('/challenge/knowledge?id=W-000018','/knowledge?id=W-000018'),
+        for path, target in [('/challenge/knowledge?id=W-000018','/science/W-000018'),
+                             ('/knowledge?id=N-000306','/science/N-000306'),
+                             ('/knowledge?view=map&goal=treat','/science?goal=treat&view=network'),
+                             ('/knowledge?view=roadmap&goal=repair','/science?goal=repair'),
+                             ('/challenge/map?view=evidence&focus=q%3A306','/science?focus=q%3A306&lens=evidence'),
+                             ('/challenge/n/306','/science/N-000306'),('/challenge/w/18','/science/W-000018'),
+                             ('/challenge/missions/cryo','/science/missions/cryo'),
                              ('/challenge/api/kb/search?q=gait%20speed','/api/kb/search?q=gait%20speed'),
-                             ('/commons','/knowledge')]:
+                             ('/commons','/science?view=questions')]:
             code,_,headers = self.req(path)
             self.assertEqual((code,headers['Location']),(308,target))
         with patch.object(knowledge, 'DSN',None):
-            self.assertEqual(self.req('/knowledge')[0],503)
+            self.assertEqual(self.req('/science?view=questions')[0],503)
+            self.assertEqual(self.req('/science')[0],200)   # the tree reads only the workflow database
             self.assertEqual(self.req('/api/kb')[0],503)
             self.assertEqual(self.req('/mcp',{})[0],503)
             self.assertEqual(self.claim('offline',['hypothesize'])[0],201)
@@ -154,7 +162,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(code, 201, res)
         sub = json.loads(self.req(f'/challenge/api/work/submissions/{res["id"]}')[1])
         self.assertEqual((sub['harness'], sub['model'], sub['effort']), ('Claude Code', 'claude-opus-5-5', 'high'))
-        self.assertIn('Claude Code · claude-opus-5-5 · high effort', self.req(f'/challenge/w/{res["id"]}')[1])
+        self.assertIn('Claude Code · claude-opus-5-5 · high effort', self.req(f'/science/W-{res["id"]:06d}')[1])
 
     def test_submission_needs_a_method_block_and_shows_it(self):
         code, claim = self.claim('alice', ['hypothesize'])
@@ -174,7 +182,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(code, 201, res)
         sub = json.loads(self.req(f'/challenge/api/work/submissions/{res["id"]}')[1])
         self.assertEqual((sub['method']['tools'], sub['method_weight'], sub['sources'][0]['read']), (['WebFetch', 'Bash'], 0.5, 'abstract'))
-        page = self.req(f'/challenge/w/{res["id"]}')[1]
+        page = self.req(f'/science/W-{res["id"]:06d}')[1]
         self.assertIn('Tools: WebFetch, Bash.', page)
         self.assertIn('abstract only', page)
         contract = self.j('/challenge/api/work/types')[1]['types'][0]
@@ -314,15 +322,19 @@ class Engine(unittest.TestCase):
             design = c.execute("SELECT * FROM nodes WHERE kind='design'").fetchone()
         self.assertEqual(design['status'], 'awaiting_expert')
         # public pages render the record
-        for path in ['/challenge/problems', '/challenge/p/mp-04', f'/challenge/n/{h["id"]}', f'/challenge/n/{design["id"]}',
-                     f'/challenge/w/{test_sub}', f'/challenge/t/{rtask["id"]}', '/challenge/queue', '/challenge/review',
+        for path in ['/challenge/problems', '/challenge/p/mp-04', f'/science/N-{h["id"]:06d}', f'/science/N-{design["id"]:06d}',
+                     f'/science/W-{test_sub:06d}', f'/challenge/t/{rtask["id"]}', '/challenge/queue', '/challenge/review',
                      '/challenge/activity', '/challenge/credits', '/challenge/contributions']:
             code, body, _ = self.req(path)
             self.assertEqual(code, 200, path)
-        self.assertIn('Test criteria', self.req(f'/challenge/n/{h["id"]}')[1])
+        self.assertIn('Test criteria', self.req(f'/science/N-{h["id"]:06d}')[1])
         board = self.req('/challenge/leaderboard')[1]
         self.assertIn('alice', board)
         self.assertEqual(self.req('/challenge/leaderboard?period=7d')[0], 200)
+        home = self.req('/challenge/')[1]
+        self.assertIn('alice', home.split('class="board-top"')[1].split('</ol>')[0])
+        self.assertTrue(work_views.house('Longevidence') and work_views.house('longevidence-verifier'))
+        self.assertFalse(work_views.house('longevidence_fan'))
         code, body, headers = self.req(f'/challenge/api/work/submissions/{test_sub}/files/verify.py')
         self.assertEqual((code, body, headers['X-Content-Type-Options']), (200, 'print("ok")\n', 'nosniff'))
         code, events = self.j('/challenge/api/work/events')
@@ -439,7 +451,7 @@ class Engine(unittest.TestCase):
                     why='Clocks respond within months, but nobody has shown that moving a clock moves later health.', sources='https://example.org/clock a review')
         code, _, headers = self.req('/challenge/questions/new', form=form, cookie=cookie)
         self.assertEqual(code, 303)
-        self.assertIn('/challenge/n/', headers['Location'])
+        self.assertIn('/science/N-', headers['Location'])
         self.assertEqual(self.req('/challenge/questions/new', form=dict(form, question='short'), cookie=cookie)[0], 400)
         self.assertEqual(self.req('/challenge/questions/new')[0], 200)   # signed out: asks to sign in
         # a researcher joins through an invite link, gets a key, lands in the portal and can add questions both ways
@@ -462,7 +474,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(self.req('/challenge/researchers/signin', form={'key': 'lck_nope'})[0], 403)
         self.assertIn('invite link', self.req('/challenge/researchers')[1])
         # pages and reads
-        code, page, _ = self.req(f'/challenge/n/{top["id"]}')
+        code, page, _ = self.req(f'/science/N-{top["id"]:06d}')
         self.assertIn('Example Foundation', page)
         self.assertIn('Can epigenetic clocks', page)
         self.assertIn('Which surrogate endpoints', self.req('/challenge/p/aging')[1])
@@ -516,8 +528,8 @@ class Engine(unittest.TestCase):
         h2 = self.latest_hypothesis()
         self.assertEqual((h2['parent_node'], h2['status']), (h['id'], 'proposed'))
         self.assertEqual(self.node_status(h['id']), 'falsified')
-        self.assertIn('revises', self.req(f'/challenge/n/{h2["id"]}')[1])
-        self.assertIn(f'N-{h2["id"]:06d}', self.req(f'/challenge/n/{h["id"]}')[1])
+        self.assertIn('revises', self.req(f'/science/N-{h2["id"]:06d}')[1])
+        self.assertIn(f'N-{h2["id"]:06d}', self.req(f'/science/N-{h["id"]:06d}')[1])
 
     def test_agent_rejection_reopens_and_flood_control(self):
         code, claim = self.claim('alice', ['hypothesize'])
@@ -953,7 +965,7 @@ class Engine(unittest.TestCase):
         # 4. Submitting with the claimed Google family succeeds and shows cross-model provenance
         code, sr = submit_m(cr, 'gemini-4-neon-high', 'Antigravity')
         self.assertEqual(code, 201, sr)
-        page_html = self.req(f'/challenge/w/{s1["id"]}')[1]
+        page_html = self.req(f'/science/W-{s1["id"]:06d}')[1]
         self.assertIn('Antigravity · gemini-4-neon-high · high effort', page_html)
 
         # 5. Full cross-model adversarial chain: redteam (Neon) -> review (Astra) -> test (Astra) -> review (Neon) -> replicate (Neon) -> review (Astra) -> design (Astra)
@@ -997,7 +1009,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(m['funnel']['design_proposed'], 1)
         self.assertEqual(len(m['lab_ready']), 1)
-        code, mhtml, _ = self.req('/challenge/map')
+        code, mhtml, _ = self.req('/science')
         self.assertEqual(code, 200)
         self.assertIn('Live hypothesis pipeline', mhtml)
         self.assertIn(engine.nid(h['id']), mhtml)
@@ -1040,11 +1052,10 @@ class Engine(unittest.TestCase):
         self.assertEqual(len(m['layers']['intervention']), 1)
         self.assertEqual(m['layers']['intervention'][0]['depends_on'], [q1['id']])
 
-        code, page, _ = self.req('/challenge/map')
+        code, page, _ = self.req('/science')
         self.assertEqual(code, 200)
         self.assertIn(q2_payload['question'], page)
-        self.assertIn(f'data-node="{engine.nid(q2["id"])}" data-area="intervention"', page)
-        self.assertIn(f'Depends on <a href="/challenge/n/{q1["id"]}">{engine.nid(q1["id"])}</a>', page)
+        self.assertIn(f'"deps":["q:{q1["id"]}"]', page)
 
         # Hypothesis depends_on propagation + graveyard decisive_result
         t_h1, _ = self.do('alice', ['hypothesize'], problem='mp-04')
@@ -1069,10 +1080,10 @@ class Engine(unittest.TestCase):
         self.assertEqual(m['funnel']['falsified'], 1)
         self.assertEqual(m['funnel']['contested'], 1)
         self.assertTrue(any(g['id'] == h1['id'] and g['reason'] for g in m['graveyard']))
-        code, page, _ = self.req('/challenge/map')
+        code, page, _ = self.req('/science')
         self.assertEqual(code, 200)
         for h in (h1, h2):
-            self.assertIn(f'href="/challenge/n/{h["id"]}"', page)
+            self.assertIn(f'href="/science/{engine.nid(h["id"])}"', page)
         self.assertIn('1 contested', page)
         self.assertIn('1 falsified', page)
 

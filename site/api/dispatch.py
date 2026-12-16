@@ -621,7 +621,7 @@ def mission_view(c, m, base):
                  if e['type'] not in ('task.generated', 'mission.linked', 'milestone.added')][:5]
     return dict(id=m['id'], slug=m['slug'], title=m['title'], objective=m['objective'], brief=m['brief'], revision=m['revision'],
                 priority=m['priority'], status=m['status'], success_criteria=m['success_criteria'], disproof_criteria=m['disproof_criteria'],
-                next_decision=m['next_decision'], decisions=decisions, links=missions.links(c, m['id']), url=f'{base}/challenge/missions/{m["slug"]}')
+                next_decision=m['next_decision'], decisions=decisions, links=missions.links(c, m['id']), url=f'{base}/science/missions/{m["slug"]}')
 
 
 def claim_route(h, match, query):
@@ -727,7 +727,7 @@ def choices(c, w, base):
                if o.get('mission_id') == m['id'] or any(t['id'] == o['task_id'] for t in mine)]
         out.append(dict(kind='mission', id=m['id'], slug=m['slug'], title=m['title'], purpose=m['objective'], priority=m['priority'], status=m['status'],
                         needs=dict(hardware=needs, caps=sorted(caps)), open_tasks=len(mine), resumable=res, compatible=bool(ok), impediments=imp,
-                        url=f'{base}/challenge/missions/{m["slug"]}'))
+                        url=f'{base}/science/missions/{m["slug"]}'))
     return out
 
 

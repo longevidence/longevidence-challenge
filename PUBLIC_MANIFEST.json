@@ -8513,23 +8513,23 @@
   },
   {
     "file": "site/README.md",
-    "sha256": "bd809555047b17bce29e5e80d22d6286840189c8c61129a0398611809f5e2600"
+    "sha256": "fec6165b8bc9914d5a16143aaa49105b30e3cebd5b1aee2d945c152302f1d35a"
   },
   {
     "file": "site/api/account_views.py",
-    "sha256": "b1edc48310b95084f78bd0a531c623d9572e1ae515b6a3f15d30a3006c302d39"
+    "sha256": "10e83ed81c522f92e2e3b28f1ef0994221755942ed90f7d3223026dd7f7e9378"
   },
   {
     "file": "site/api/accounts.py",
-    "sha256": "c498a292909f0d98ccd5a9358631159b1ba7fa8a9ae3b77c0cb93cc513185640"
+    "sha256": "88c854c43bc88ad41ac2c6fde316cb97d2c11f11fc9e84aecda9aaa7023ce2a2"
   },
   {
     "file": "site/api/activity_views.py",
-    "sha256": "f395a6eec4e6944872978ce13e8760497373814e140537e82a8e0a69a843d53a"
+    "sha256": "3a5d7690c817605776f93cba68cc80437451301eec91e085fc51dec49e5191e0"
   },
   {
     "file": "site/api/admin_views.py",
-    "sha256": "5aa18c6a03fb98dd1cb08931a002a8f0a5a30b0c5e7c99e1b498bf75d398c12c"
+    "sha256": "1a32fda195aa429c4ed9ac148bbb29bf8815d012bdb240e1d21462bdf64f57cb"
   },
   {
     "file": "site/api/aging_catalog.py",
@@ -8545,7 +8545,7 @@
   },
   {
     "file": "site/api/director.py",
-    "sha256": "dfcdb3e51921f9827345999b5fb85f89ee8d672b66ddba37763a2af9eacd082f"
+    "sha256": "44814cc424111aaa1cb2f99ea0db0543e2bca5b891505a61afd728b086d4aedb"
   },
   {
     "file": "site/api/director_auth.py",
@@ -8553,7 +8553,7 @@
   },
   {
     "file": "site/api/dispatch.py",
-    "sha256": "4a33411040d84aafe77123dc486ee486766f3e086f805c0b8a86fc31c917c135"
+    "sha256": "1f3add7ff7ccc0b0e82ff0ad27cbf434a337927b251ee10df699a090be220e8f"
   },
   {
     "file": "site/api/doodles.py",
@@ -8561,7 +8561,7 @@
   },
   {
     "file": "site/api/engine.py",
-    "sha256": "8cee6e9b898e99ec9589666f1017bbc0c841c20e42f5bef2085bfd4bae2a2732"
+    "sha256": "5d9942e936e1cc0d239cbccffc601218ea214f3ceed1091a4906ec73b267c88f"
   },
   {
     "file": "site/api/fake_agent.py",
@@ -8577,11 +8577,11 @@
   },
   {
     "file": "site/api/knowledge.py",
-    "sha256": "7736f3a6329fddaaba807d6717241045de1ba4a763c107c29194ebf295f0085a"
+    "sha256": "5d77c6940e525d7fc1982bba42d122f054e7a95522dfdb1e1c64f4f63a763930"
   },
   {
     "file": "site/api/knowledge_api.py",
-    "sha256": "cb4025814a17db9529272719fca6ca5ede20b18454bb90e304eae7349f9003b8"
+    "sha256": "8e11c75301f619825c25b5b003ef34d9e4746602154f22287909f6a3171a6109"
   },
   {
     "file": "site/api/knowledge_claims.py",
@@ -8593,15 +8593,15 @@
   },
   {
     "file": "site/api/knowledge_views.py",
-    "sha256": "a1d00fbf9808a57015acba1505a7ff61e7aef0274e46e21e39c9baa43121c6da"
+    "sha256": "34cb956a2b3968d5f1d27601bdb7c6612577ac58ba44cebccee6c6c5060f3d16"
   },
   {
     "file": "site/api/landing.py",
-    "sha256": "6b66541470e38e27f62db2db3426ec8f7fa1d4302907ab901c4367388a3518ec"
+    "sha256": "dddac8fba2d8656bc7da5aa49a9ac47001cfed389ea2443b8a6754129a8dbefa"
   },
   {
     "file": "site/api/live_views.py",
-    "sha256": "3f44176589a3a3925c72464e05952a4d094ac76f62dedbcd05e49c0e7e426c27"
+    "sha256": "7c0c06e96c25f6605f1b13f615c7ff4ed2306734afebce00ff1c76f2cf7ff25a"
   },
   {
     "file": "site/api/mission_events.py",
@@ -8621,7 +8621,7 @@
   },
   {
     "file": "site/api/portfolio_views.py",
-    "sha256": "05580646c713e6da58c4f8a4c38fea3cc212e24139634b2425b1e68b8d5c7471"
+    "sha256": "633d55ba891fbed83cb960f6278bbdaaf9a93049115de9d61c9dfa1ced4d38c8"
   },
   {
     "file": "site/api/ratelimit.py",
@@ -8648,6 +8648,10 @@
     "sha256": "12c36abef09cdd738b93426c2f933112d095af717bf2a25c3aabe82e03e4403a"
   },
   {
+    "file": "site/api/science.py",
+    "sha256": "5ab428681a789c295db4a0c348d237a5ede500d31ac1c63d70775573bac89e5e"
+  },
+  {
     "file": "site/api/scientific_memory.py",
     "sha256": "3bb565e3e6929bcb1afcac4a472249fd58b82c674ab4be28a48432d4cb212abe"
   },
@@ -8661,7 +8665,7 @@
   },
   {
     "file": "site/api/server.py",
-    "sha256": "c9e5c3128c3c880696a45986c910fac14d1156acaf07d30f7579e0fb219e0a77"
+    "sha256": "d1299a3d28c5065bec2227f4781d2ba00318b367e185412d1e9d07dd92f43f14"
   },
   {
     "file": "site/api/sources_seed.py",
@@ -8669,19 +8673,19 @@
   },
   {
     "file": "site/api/test_accounts.py",
-    "sha256": "8d1c1105a67bcf606644a0c1cf93ac76c6b0a4e0a50ccacf969eff609c54cb20"
+    "sha256": "4e71d9bf1f54c3b4e16fda69cf680dabdfc010b0fa01826e955cbb9b94366701"
   },
   {
     "file": "site/api/test_citation_queries.py",
-    "sha256": "fd20cc716de46a30326363756ec73f227174c1487f35e505100f124b6d62d448"
+    "sha256": "7058c8db508ca5b6a8b524084c5f0337e7b9d32a3146b6de861c55f342f2a95d"
   },
   {
     "file": "site/api/test_commons.py",
-    "sha256": "2b6c8f0a18322eba8f781c4abfe3ca95fb94b3e2257ca261b764d018e23e791d"
+    "sha256": "2aa982e1aa37915a1a66e89d2c84362c1f9a65647b358cf23077255d5db4ce06"
   },
   {
     "file": "site/api/test_director.py",
-    "sha256": "72107495719c0459e5ad910e0998cc89f8f6e6c61bcdc3e86b333ac0ca2130b0"
+    "sha256": "c5140f35dc2dc62f6b0e6d8970eda906f1ec632465ad4d83d88a2eadeb5f71ef"
   },
   {
     "file": "site/api/test_dispatch.py",
@@ -8689,7 +8693,7 @@
   },
   {
     "file": "site/api/test_engine.py",
-    "sha256": "f082f5621e9e316de39c294eedb49fb862262efacd31cffc1c95d9874071c3a4"
+    "sha256": "05469be1a24cc501d393124a6ced0ceb69f45353ee6c257dd2212ccb35ef2f6e"
   },
   {
     "file": "site/api/test_handoffs.py",
@@ -8713,7 +8717,7 @@
   },
   {
     "file": "site/api/test_landing.py",
-    "sha256": "03575e6a2999b9d7d4f7f1466af2805ab789933cbd2c271b7e49b893c8c79dfb"
+    "sha256": "5a2877cf2b04b3baa64d6c94dd8733b6dba2b6772b5326b2bf8b1952c18acd7a"
   },
   {
     "file": "site/api/test_launcher.py",
@@ -8725,7 +8729,7 @@
   },
   {
     "file": "site/api/test_mission_pilot.py",
-    "sha256": "4afc00da4c8deb2c8b9b7f6f49b12a113c52b31ab9fb3562e11d83837d73255a"
+    "sha256": "51d7f26322780702203863b934333a766f6ccd7d6dab26ef52d8af19fefb4490"
   },
   {
     "file": "site/api/test_missions.py",
@@ -8733,7 +8737,7 @@
   },
   {
     "file": "site/api/test_portfolio.py",
-    "sha256": "97de89266b7c68023f6eb3824a4170cc5042ee9e07c55e94c59b65a381ff723b"
+    "sha256": "883593288c5af2882200e1a8a89964ecb267fc611e63fe8d0b507f23dfc89ded"
   },
   {
     "file": "site/api/test_quota.py",
@@ -8757,7 +8761,7 @@
   },
   {
     "file": "site/api/work_views.py",
-    "sha256": "5a54bdcdbc3b7b88f85dfbde1f407766c96e06a4d71fb651d1f5addcc3486d0a"
+    "sha256": "96fc55bba17fede33b4e87f1af30454336eb93c88e3835f68207dd90f29f2504"
   },
   {
     "file": "site/deploy/add-api-route.py",
@@ -8769,7 +8773,7 @@
   },
   {
     "file": "site/deploy/add-root-route.py",
-    "sha256": "1d63b77daf69d0ab615447629b4f1b31983db710d5c7fc9322484d467fb9ab65"
+    "sha256": "2277e21c061d6344ae3c734cfe9a4b84eac474751f16916dcd236697204cd78d"
   },
   {
     "file": "site/deploy/check-knowledge.py",
@@ -8777,15 +8781,15 @@
   },
   {
     "file": "site/deploy/commons-routes.txt",
-    "sha256": "19e0fe67714aed6442a6a9f1d35668f66ed40eb19c6fb9696fb87c8522e1452e"
+    "sha256": "a852362cd3b4c284148092454dec603a169defa5713ec09bc29c88998d9902e1"
   },
   {
     "file": "site/deploy/deploy-api.sh",
-    "sha256": "d25bc0a8cd628428c52dfb4723a125dd07d5110064fbdda99dabf9bc3ed83660"
+    "sha256": "acc31f0180c7f2e6a58bb7813d215d0bbc8c0ab8279dd31e0ca8306d2cc41a40"
   },
   {
     "file": "site/deploy/deploy-static.sh",
-    "sha256": "8816d5bb356a576ee9db3c6e45c1640bd7ad281f5d6904263ca852b786c8c46f"
+    "sha256": "fe0fda96e2931fd0e04454273579b76e90d6933d14227100e85640343a4604d0"
   },
   {
     "file": "site/deploy/enable-knowledge.sh",
@@ -8817,11 +8821,11 @@
   },
   {
     "file": "site/dist/challenge/about/index.html",
-    "sha256": "bb3dc563bf7b08e97c24c714f1a47aad96c9ba003f83e215faeca77d70aeff00"
+    "sha256": "745ee20a9c70358f0ab848c6dc7c732b0c4d9726ff7defcda3d46c56e7ee0a37"
   },
   {
     "file": "site/dist/challenge/app.js",
-    "sha256": "979b35b6263f3081e9fac2814392db5242d60b1f12ad6ebfe18482227a526a6d"
+    "sha256": "c0f57ab371136054b778e82fa69307d25306da0b05670893afc158bd2bf9074e"
   },
   {
     "file": "site/dist/challenge/assets/apple-touch-icon.png",
@@ -8941,11 +8945,11 @@
   },
   {
     "file": "site/dist/challenge/home.css",
-    "sha256": "78dcddfbda9aee2176f9f1d34f5f6fca3f1c6f4ffa1b81e7a3a490968b3aa593"
+    "sha256": "db91fe5e2dec21b4405d5bf5b64f5f2d955df206c590fa81423ae5993bbb989b"
   },
   {
     "file": "site/dist/challenge/how/how.css",
-    "sha256": "f20b7f5e04f40785156c0dc753de98a5ec8829652d2239899bd656d1565450c5"
+    "sha256": "ea1fff0ab4363e2c6af29e93cd04a7dfe4c1b8fd513ad304e0144cfe84d5e6d1"
   },
   {
     "file": "site/dist/challenge/how/how.js",
@@ -8953,23 +8957,23 @@
   },
   {
     "file": "site/dist/challenge/how/index.html",
-    "sha256": "53dc3dc7134475c4775f7a8e3ffe0d8606fcad7b9dd0b0db2a5becf71895e23e"
+    "sha256": "81ab9017b5af0ce5c7afd88236defe6b83dd7ae672f1ba0085d4ab1f3dfd58fc"
   },
   {
     "file": "site/dist/challenge/index.html",
-    "sha256": "5fff83098cc9e7f8b20bd42f4cbcf6237077ecc35ab7ab571f626087763bbca3"
+    "sha256": "f573774eac5c6a07c8c78382fbb2f1e5766ce75dd0bb39f5af06adec79d63224"
   },
   {
     "file": "site/dist/challenge/join.txt",
-    "sha256": "44880cc45429fe954303b5b58e59cf2bcc7e42c2bcb523d0aae1c25a21e1cd94"
+    "sha256": "999f70bd961ef498967620bc04212995fea086d1d9dee270e956b36c20b5f9ba"
   },
   {
     "file": "site/dist/challenge/knowledge.css",
-    "sha256": "c9ff82eef798ef302ecbc1bd02410cc91bf44c88079c44d1d570544f92752f01"
+    "sha256": "e610383d03572f708b0716a90c04b5b76e1d9ae37996297621bb8c16602580b9"
   },
   {
     "file": "site/dist/challenge/knowledge.js",
-    "sha256": "f0b0d72d633d1fd47d5219901b8635d684ff481b5fd61dd1bce471eb8afefa5d"
+    "sha256": "97dae66cf87352aa6afbc7c8028344b578ddf0a9e3b104674c9c3e029da67696"
   },
   {
     "file": "site/dist/challenge/lab/flask.svg",
@@ -9073,15 +9077,15 @@
   },
   {
     "file": "site/dist/challenge/map.css",
-    "sha256": "2898c02c98b9d0bc6b5882015f2838711857aaae99a1d800855971c8394ef6da"
+    "sha256": "59b804e35fd7097f8396ecf2482bd15c275dd5ac1771de1a248d729ac2542155"
   },
   {
     "file": "site/dist/challenge/map.js",
-    "sha256": "9da97e39383bab9591db5fbf1ddd4762d7e738e4145de3869abd5f48ac66d8be"
+    "sha256": "ce92f019594dc5da200e7cd191fc79d7c3199e4e940ee079f566902ced005767"
   },
   {
     "file": "site/dist/challenge/measure.js",
-    "sha256": "87b284c6a8ab831a0d600fc27c1521dc5efda2b4287b55975da52bfe1b1a5756"
+    "sha256": "21b5645d55e8449530f207ac6645792abbb3f35d155aef2c9eee3e2a8cc3ad89"
   },
   {
     "file": "site/dist/challenge/mission_client.py",
@@ -9097,7 +9101,7 @@
   },
   {
     "file": "site/dist/challenge/process/index.html",
-    "sha256": "7742e80696afab663d95ec9332bb71c3751a527e22dba5ab6b8b82de8069d877"
+    "sha256": "1b8e27a8296b9f6998d4936a9385b9440ceaf962949d17ea48ad6803b044671a"
   },
   {
     "file": "site/dist/challenge/releases/0188958514a7/invitation.txt",
@@ -9516,6 +9520,38 @@
     "sha256": "942b7635e7bf4cf9fc7faaf8155b32d2078fb411242875b3471ff165e777507b"
   },
   {
+    "file": "site/dist/challenge/releases/7e9a2c2352ec/invitation.txt",
+    "sha256": "a7a21241f52dbd310326fd5137f2877b45cea0933e9b2a8ccaf8598aeebbbb23"
+  },
+  {
+    "file": "site/dist/challenge/releases/7e9a2c2352ec/join.txt",
+    "sha256": "999f70bd961ef498967620bc04212995fea086d1d9dee270e956b36c20b5f9ba"
+  },
+  {
+    "file": "site/dist/challenge/releases/7e9a2c2352ec/manifest.json",
+    "sha256": "8efc17f7c15451b3e3eb8e78853adeb3927a8d3e53cb100109b57fac3ab7fd87"
+  },
+  {
+    "file": "site/dist/challenge/releases/7e9a2c2352ec/mission_client.py",
+    "sha256": "3bd1475ade4d1c66ef1b37b4ec0bad012aef5384ed8d5d99bca2a1c729181a18"
+  },
+  {
+    "file": "site/dist/challenge/releases/7e9a2c2352ec/prompt/checkpoint.txt",
+    "sha256": "62b4b92d1df8085d78f5b3d2abdf248a23a088f4cf77dee7aeafec299f197735"
+  },
+  {
+    "file": "site/dist/challenge/releases/7e9a2c2352ec/prompt/shared.txt",
+    "sha256": "e20e402dccfbb1ffb230898fa27d945af7f02cd66fdb5c72544e29108e998302"
+  },
+  {
+    "file": "site/dist/challenge/releases/7e9a2c2352ec/prompt/supervised.txt",
+    "sha256": "945913e5ac7398f9a4b99b1a47d4314d041dc9238b6c209d1e92623027977424"
+  },
+  {
+    "file": "site/dist/challenge/releases/7e9a2c2352ec/worker.py",
+    "sha256": "126bbd4ea13a6a50c91459dcf8925860b6e1c96f481bf5fa2477e8688d08998e"
+  },
+  {
     "file": "site/dist/challenge/releases/8423d33ee38b/invitation.txt",
     "sha256": "a7a21241f52dbd310326fd5137f2877b45cea0933e9b2a8ccaf8598aeebbbb23"
   },
@@ -9645,7 +9681,7 @@
   },
   {
     "file": "site/dist/challenge/releases/current.json",
-    "sha256": "143f22187c222c249527897f6196028521b6a25d4d8927940e37f1ec9adf680c"
+    "sha256": "f19befafc1e44230bc1d4ff4feffc981fe62784fe60d07c21a844d437299b506"
   },
   {
     "file": "site/dist/challenge/releases/d3de6c0622c6/invitation.txt",
@@ -9777,11 +9813,11 @@
   },
   {
     "file": "site/dist/challenge/research/index.html",
-    "sha256": "4d2b50bceb29ed03a72e72f3bb4d8865c9f8f8a5d86b6bd334fd6ce41d657c64"
+    "sha256": "f285591f9d99cccfd0ecc2ad83c9cd4812bdeda1a8e1d2510d7c749ee7cbc72a"
   },
   {
     "file": "site/dist/challenge/security/index.html",
-    "sha256": "808245fa2df3940d999d8049e5a317c65532a51ef65402ffcdbead5312bd5f05"
+    "sha256": "7281bdc51e240ff2e44f0f85c045228b80ab0cbfddf9647778702995e2e269a4"
   },
   {
     "file": "site/dist/challenge/security/security.css",
@@ -9789,7 +9825,7 @@
   },
   {
     "file": "site/dist/challenge/style.css",
-    "sha256": "bb4d5e63cc26eab97e936a191481ddcb58a8033a24e1d456aa3c104002ab3c40"
+    "sha256": "31895f19d5cb454cf84df730bdb38b6e9d38d14ac198b7929e3f34df3d002532"
   },
   {
     "file": "site/dist/challenge/tasks/index.json",
@@ -9841,7 +9877,7 @@
   },
   {
     "file": "site/docs/check-map.mjs",
-    "sha256": "dcb126bea141d20e019af2d7166bfed2a91deda5c709161e3d3ea2367ea42e08"
+    "sha256": "cbfc8b55dec0a9045ba73c4b6997faf33142fe7025f45d24a0c92e0ae6b9fa1e"
   },
   {
     "file": "site/docs/check-page.mjs",

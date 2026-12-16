@@ -142,7 +142,7 @@ class Commons(unittest.TestCase):
         self.assertIn('Prediction falsified',page)
         self.assertIn('Submission review',page)
         self.assertNotIn('<script>',page)
-        self.assertIn('/knowledge?id=N-2',page)
+        self.assertIn('/science/N-2',page)
 
     def test_goals_follow_evidence_without_crossing_between_questions(self):
         self.add('G-measure','goal',position=0)

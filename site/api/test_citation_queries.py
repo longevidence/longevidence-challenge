@@ -77,7 +77,7 @@ class CitationQueries(unittest.TestCase):
             dict(id='R-1', title='A paper', kind='paper', status='referenced', summary='Journal')]
         html = knowledge_views.browser(db, {'id':resource_id(LOOKUP)}, '')
         self.assertIn('A paper', html)
-        self.assertIn('/knowledge?id=R-1', html)
+        self.assertIn('/science/R-1', html)
         db.execute.return_value.fetchall.return_value = []
         with self.assertRaises(LookupError):
             knowledge_views.browser(db, {'id':resource_id(LOOKUP)}, '')

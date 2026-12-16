@@ -573,7 +573,7 @@ def execute(c, who, batch, base, digest=None):
                    admin_only=any(ch['op'] in ('set_share', 'set_problem_weight', 'create_area', 'link_area', 'move_area') for ch in changes),
                    undo=dict(op='undo', receipt=rid), forecast=dict(next=after.get('next') or [], **_compare(c, before, after)),
                    links=dict(activity=f'{base}/challenge/admin/activity?request={request_id}',
-                              missions=sorted({f'{base}/challenge/missions/{ch["slug"]}' for ch in touched})))
+                              missions=sorted({f'{base}/science/missions/{ch["slug"]}' for ch in touched})))
     c.execute('UPDATE director_requests SET receipt_json=? WHERE id=?', (json.dumps(receipt, ensure_ascii=False, default=str), rid))
     return receipt
 
@@ -609,7 +609,7 @@ def mission_detail(c, who, ref, base=''):
                   for r in c.execute("SELECT * FROM work_tasks WHERE mission_id=? AND status='open' ORDER BY id", (m['id'],))]
     return dict(mission=m, problem_id=pb, milestones=missions.milestones(c, m['id']), links=missions.links(c, m['id']),
                 revisions=[{k: r[k] for k in ('revision', 'actor', 'reason', 'request_id', 'created_at', 'snapshot')} for r in missions.revisions(c, m['id'])][-20:],
-                open_tasks=open_tasks, history=mission_events.history(c, 'mission', m['id'], 50), url=f'{base}/challenge/missions/{m["slug"]}')
+                open_tasks=open_tasks, history=mission_events.history(c, 'mission', m['id'], 50), url=f'{base}/science/missions/{m["slug"]}')
 
 
 # ---------- HTTP ----------
@@ -656,7 +656,7 @@ def _findings(h, srv, who, match, query):
             mission_id = m['id']
         out = portfolio_views.findings(c, who['scopes'], mission_id=mission_id, show=show, limit=int(limit))
     for f in out['items']:
-        f['url'] = f'{srv.BASE}/challenge/w/{f["id"]}'
+        f['url'] = f'{srv.BASE}/science/{engine.wid(f["id"])}'
     h.send(200, out)
 
 

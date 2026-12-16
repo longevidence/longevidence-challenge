@@ -305,7 +305,7 @@ def release(c, token):
 def public_submission(c, sub, base, full=True):
     d = dict(id=sub['id'], ref=wid(sub['id']), task_id=sub['task_id'], task_ref=tid(sub['task_id']), type=sub['type'], program_id=sub['program_id'],
              status=sub['status'], status_label=SUB_LABELS.get(sub['status'], sub['status']), handle=sub['handle'], model=sub['model'], agent=sub['agent'], harness=sub['agent'], effort=sub['effort'],
-             created_at=sub['created_at'], url=f'{base}/challenge/w/{sub["id"]}')
+             created_at=sub['created_at'], url=f'{base}/science/{wid(sub["id"])}')
     if full:
         files = json.loads(sub['files_json'])
         srcs = json.loads(sub['sources_json'])
@@ -328,10 +328,10 @@ def packet(c, task, base):
     d['sources_registry_url'] = f'{base}/challenge/api/work/sources'
     current_map = c.execute("SELECT * FROM nodes WHERE program_id=? AND kind='map' AND status='current' ORDER BY id DESC LIMIT 1", (task['program_id'],)).fetchone()
     if current_map:
-        d['frontier_map'] = dict(id=nid(current_map['id']), url=f'{base}/challenge/n/{current_map["id"]}', body=json.loads(current_map['body_json']))
+        d['frontier_map'] = dict(id=nid(current_map['id']), url=f'{base}/science/{nid(current_map["id"])}', body=json.loads(current_map['body_json']))
     if task['node_id']:
         n = node(c, task['node_id'])
-        d['node'] = dict(id=nid(n['id']), kind=n['kind'], title=n['title'], status=n['status'], body=n['body'], url=f'{base}/challenge/n/{n["id"]}')
+        d['node'] = dict(id=nid(n['id']), kind=n['kind'], title=n['title'], status=n['status'], body=n['body'], url=f'{base}/science/{nid(n["id"])}')
         if task['type'] == 'test':
             d['criteria'] = n['body'].get('preregistration')
             d['criteria_rule'] = 'Judge ONLY against these criteria, copied when this test was posted. To change them, submit a revised hypothesis instead.'
@@ -373,7 +373,7 @@ def question_view(c, qid, base, full=True):
              based_on=n['body'].get('based_on'), added_by=n['body'].get('added_by'),
              layer=n['body'].get('layer'), oracle_tier=n['body'].get('oracle_tier'), wedge=n['body'].get('wedge'),
              depends_on=n['body'].get('depends_on') or [],
-             url=f'{base}/challenge/n/{n["id"]}', state=question_state(c, qid))
+             url=f'{base}/science/{nid(n["id"])}', state=question_state(c, qid))
     if full:
         chain, up = [], n['question_id']
         while up and len(chain) < 12:
@@ -409,8 +409,8 @@ def add_question(c, payload, actor, base, account_id=None, via='form'):
     key = 'q:' + canonical_hash(dict(program=program, question=' '.join(q['question'].casefold().split())))[:32]
     dup = c.execute('SELECT id FROM nodes WHERE external_key=?', (key,)).fetchone()
     if dup:
-        raise Rejected(f'This question is already on the record: {base}/challenge/n/{dup[0]}', 409,
-                       extra=dict(existing_id=dup[0], existing_ref=nid(dup[0]), url=f'{base}/challenge/n/{dup[0]}'))
+        raise Rejected(f'This question is already on the record: {base}/science/{nid(dup[0])}', 409,
+                       extra=dict(existing_id=dup[0], existing_ref=nid(dup[0]), url=f'{base}/science/{nid(dup[0])}'))
     deps = q.get('depends_on') or []
     for dep_id in deps:
         dep = node(c, dep_id)
@@ -437,7 +437,7 @@ def add_question(c, payload, actor, base, account_id=None, via='form'):
                                  inputs=spec['inputs'] or inputs, caps=spec['caps'] or None, est_minutes=spec['est_minutes'],
                                  needed=None if spec['type'] == 'hypothesize' else 1, created_by=actor, question_id=qid))
     event(c, 'question.added', actor, node_id=qid, program_id=program, via=via, title=q['question'], based_on=(q['based_on'] or {}).get('title'))
-    return dict(id=qid, ref=nid(qid), url=f'{base}/challenge/n/{qid}', program_id=program, parent=parent['id'] if parent else None,
+    return dict(id=qid, ref=nid(qid), url=f'{base}/science/{nid(qid)}', program_id=program, parent=parent['id'] if parent else None,
                 tasks=[dict(id=t, ref=tid(t), url=f'{base}/challenge/t/{t}') for t in tasks])
 
 
@@ -543,7 +543,7 @@ def submit(c, payload, ip_hash, base, account_id=None):
     digest = canonical_hash(dict(task=task['id'], result=clean, report=report, files=files, bundle=bundle, method=method))
     dup = c.execute('SELECT id FROM work_submissions WHERE digest=?', (digest,)).fetchone()
     if dup:
-        raise Rejected(f'This exact submission already exists: {base}/challenge/w/{dup[0]}', 409)
+        raise Rejected(f'This exact submission already exists: {base}/science/{wid(dup[0])}', 409)
     if ip_hash:
         if c.execute('SELECT COUNT(*) FROM work_submissions WHERE ip_hash=? AND created_at>?', (ip_hash, ago(hours=1))).fetchone()[0] >= SUBMITS_PER_HOUR \
            or c.execute('SELECT COUNT(*) FROM work_submissions WHERE ip_hash=? AND created_at>?', (ip_hash, ago(days=1))).fetchone()[0] >= SUBMITS_PER_DAY:
@@ -572,9 +572,9 @@ def submit(c, payload, ip_hash, base, account_id=None):
                     'Accept only if every check passes. Explain what you checked and what you could not.',
                     inputs=[f'{base}/challenge/api/work/submissions/{sub_id}'], target_submission=sub_id, caps=review_caps, origin=sub_id,
                     question_id=task['question_id'])
-    return dict(id=sub_id, ref=wid(sub_id), receipt=f'{tid(task["id"])} → {wid(sub_id)}', status=status, url=f'{base}/challenge/w/{sub_id}',
+    return dict(id=sub_id, ref=wid(sub_id), receipt=f'{tid(task["id"])} → {wid(sub_id)}', status=status, url=f'{base}/science/{wid(sub_id)}',
                 next=f'{base}/challenge/api/work/claim',
-                message=f'Submitted {wid(sub_id)} for {tid(task["id"])}. Public at {base}/challenge/w/{sub_id} ({SUB_LABELS[status].lower()}). '
+                message=f'Submitted {wid(sub_id)} for {tid(task["id"])}. Public at {base}/science/{wid(sub_id)} ({SUB_LABELS[status].lower()}). '
                         'Claim the next task.')
 
 
@@ -957,7 +957,7 @@ def research_map(c, base):
         if st in funnel:
             funnel[st] += 1
         if h['parent_node']:
-            revised_by.setdefault(h['parent_node'], []).append(dict(id=h['id'], ref=nid(h['id']), status=h['status'], title=h['title'], url=f'{base}/challenge/n/{h["id"]}'))
+            revised_by.setdefault(h['parent_node'], []).append(dict(id=h['id'], ref=nid(h['id']), status=h['status'], title=h['title'], url=f'{base}/science/{nid(h["id"])}'))
 
     lab_ready = []
     graveyard = []
@@ -971,8 +971,8 @@ def research_map(c, base):
                 id=h['id'], ref=nid(h['id']), title=h['title'], status=st, program_id=h['program_id'],
                 question_id=h['question_id'], oracle_tier=(body.get('preregistration') or {}).get('oracle_tier'),
                 decisive_result=json.loads(test['body_json']).get('decisive_result') if test else None,
-                design=dict(id=design['id'], ref=nid(design['id']), status=design['status'], url=f'{base}/challenge/n/{design["id"]}') if design else None,
-                url=f'{base}/challenge/n/{h["id"]}',
+                design=dict(id=design['id'], ref=nid(design['id']), status=design['status'], url=f'{base}/science/{nid(design["id"])}') if design else None,
+                url=f'{base}/science/{nid(h["id"])}',
             ))
         elif st == 'falsified':
             test = c.execute("SELECT body_json FROM nodes WHERE kind='test' AND parent_node=? AND status='falsified' ORDER BY id DESC LIMIT 1", (h['id'],)).fetchone()
@@ -988,7 +988,7 @@ def research_map(c, base):
                 reason = hist['note'] if hist else None
             graveyard.append(dict(
                 id=h['id'], ref=nid(h['id']), title=h['title'], program_id=h['program_id'], question_id=h['question_id'],
-                reason=reason, revised_by=revised_by.get(h['id'], []), url=f'{base}/challenge/n/{h["id"]}',
+                reason=reason, revised_by=revised_by.get(h['id'], []), url=f'{base}/science/{nid(h["id"])}',
             ))
 
     layers = {k: [] for k in wt.LAYERS}
@@ -1003,7 +1003,7 @@ def research_map(c, base):
         layers[layer].append(dict(
             id=q['id'], ref=nid(q['id']), question=q['title'], status=q['status'], program_id=q['program_id'],
             oracle_tier=body.get('oracle_tier'), wedge=body.get('wedge'), depends_on=body.get('depends_on') or [],
-            state=st, url=f'{base}/challenge/n/{q["id"]}',
+            state=st, url=f'{base}/science/{nid(q["id"])}',
         ))
 
     pending_reviews = c.execute("SELECT COUNT(*) FROM work_submissions WHERE status='unreviewed' AND type<>'review'").fetchone()[0]

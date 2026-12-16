@@ -133,7 +133,7 @@ class Portfolio(unittest.TestCase):
         self.assertIn('Rapamycin and acarbose converge', page)
         self.assertIn('How to test: Compare ITP liver transcriptomes', page)
         self.assertIn('1 of 1', page)
-        self.assertIn(f'/challenge/w/{self.falsified}', page)
+        self.assertIn(f'/science/W-{self.falsified:06d}', page)
         admin = pv.admin_page(self.c, dict(handle='danduma'), None, {}, 'csrf')
         self.assertIn('id="findings"', admin)
         self.assertIn('A finding in another area.', admin)
@@ -209,7 +209,7 @@ class Portfolio(unittest.TestCase):
         tags = goals.question_goals(self.c)
         self.assertEqual(tags[self.q], ['repair'])       # from the area holding its program
         self.assertEqual(tags[self.q2], ['measure'])     # its own link wins
-        html = work_views.map_page(self.c, 'https://example.org', goal='repair')
+        html = work_views.science_tree(self.c, goal='repair')
         data = json.loads(html.split('id="lz-data">')[1].split('</script>')[0])
         self.assertEqual([g['id'] for g in data['goals']], ['repair', 'measure'])
         self.assertEqual(data['goal'], 'repair')
@@ -217,7 +217,7 @@ class Portfolio(unittest.TestCase):
         self.assertEqual(q['result']['next'], 'Test them on tissue.')
         self.assertIn('aria-pressed="true"', html.split('data-goal="repair"')[1][:40])
         self.c.execute("UPDATE goals SET title='Repair and replace' WHERE id='repair'")
-        self.assertIn('Repair and replace', work_views.map_page(self.c, 'https://example.org'))
+        self.assertIn('Repair and replace', work_views.science_tree(self.c))
 
     def test_empty_area_and_no_work_are_visible(self):
         self.c.execute("UPDATE work_tasks SET status='closed'")
@@ -230,7 +230,7 @@ class Portfolio(unittest.TestCase):
         self.assertTrue(m['pinned_no_work'])
         q = next(n for n in data['nodes'] if n['id'] == 'q:%d' % self.q)
         self.assertEqual(q['op'][0]['kind'], 'pinned')
-        html = work_views.map_page(self.c, 'https://example.org', focus='a:empty-area', view='opportunities')
+        html = work_views.science_tree(self.c, focus='a:empty-area', lens='opportunities')
         self.assertIn('Nothing here yet', html)
         self.assertIn('No work is queued for this mission.', html)
         self.assertIn('id="lz-data"', html)
@@ -276,7 +276,7 @@ class Portfolio(unittest.TestCase):
         g = kb.Graph()
         g.challenge(self.c, 'https://example.org/challenge')
         self.assertEqual(g.records['M-cryo-sim'][0], 'mission')
-        self.assertEqual(g.records['M-cryo-sim'][3], 'https://example.org/challenge/missions/cryo-sim')
+        self.assertEqual(g.records['M-cryo-sim'][3], 'https://example.org/science/missions/cryo-sim')
         self.assertIn(('M-cryo-sim', 'mission_evidence', kb.ref('N', self.q)), g.edges)
         self.assertNotIn('Approve the held-out split', str(g.records))
 
@@ -326,15 +326,15 @@ class Routes(unittest.TestCase):
                 return e.code, e.read().decode()
 
     def test_public_routes(self):
-        code, page = self.get('/challenge/map?focus=m:cryo-sim&view=priorities')
+        code, page = self.get('/science?focus=m:cryo-sim&lens=priorities')
         self.assertEqual(code, 200)
         self.assertIn('Computational cryoprotectant discovery', page)
         self.assertIn('aria-current="location"', page)
         self.assertIn('Live hypothesis pipeline', page)
-        code, page = self.get('/challenge/missions/cryo-sim')
+        code, page = self.get('/science/missions/cryo-sim')
         self.assertEqual(code, 200)
         self.assertIn('Work on this mission', page)
-        self.assertEqual(self.get('/challenge/missions/nope')[0], 404)
+        self.assertEqual(self.get('/science/missions/nope')[0], 404)
         code, body = self.get('/challenge/api/map/landscape?after=0')
         data = json.loads(body)
         self.assertEqual(code, 200)
@@ -383,7 +383,7 @@ class Routes(unittest.TestCase):
         self.assertIn('Applied', page)
         with self.server.db() as c:
             self.assertEqual(ms.mission(c, 'cryo-sim')['priority'], 'P2')
-        page = self.get('/challenge/missions/cryo-sim')[1]
+        page = self.get('/science/missions/cryo-sim')[1]
         self.assertIn('Exploratory until the audit lands', page)
 
 

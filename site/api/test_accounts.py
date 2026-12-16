@@ -38,9 +38,15 @@ class FakeGitHub(BaseHTTPRequestHandler):
         ok = form['client_secret'][0] == 'shh' and code in self.users
         self.reply({'access_token': 'tok-' + code} if ok else {'error': 'bad_verification_code'})
 
+    emails = {'good-code': [{'email': 'old@example.com', 'primary': False, 'verified': True},
+                            {'email': 'octo@example.com', 'primary': True, 'verified': True}]}
+    profiles = {'octo-cat': {'login': 'octo-cat', 'email': 'public@example.com'}, 'quiet': {'login': 'quiet', 'email': None}}
+
     def do_GET(self):
+        if self.path.startswith('/users/'):
+            return self.reply(self.profiles[self.path.removeprefix('/users/')])
         code = self.headers['Authorization'].removeprefix('Bearer tok-')
-        self.reply(self.users[code])
+        self.reply(self.emails.get(code, []) if self.path == '/user/emails' else self.users[code])
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -150,6 +156,25 @@ class Accounts(Fixture):
         with server.db() as c:
             self.assertEqual(c.execute('SELECT COUNT(*) FROM accounts').fetchone()[0], 1)
 
+    def test_signin_asks_for_email_and_stores_the_primary_verified_one(self):
+        status, _, h = self.req('/challenge/auth/github')
+        self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlsplit(h['Location']).query)['scope'], ['user:email'])
+        self.github_signin()
+        self.github_signin('admin-code')   # no emails returned: stays empty
+        with server.db() as c:
+            got = dict(c.execute('SELECT github_login, email FROM accounts').fetchall())
+        self.assertEqual(got, {'octo-cat': 'octo@example.com', 'danduma': None})
+
+    def test_emails_cli_fills_gaps_from_public_profiles(self):
+        with server.db() as c:
+            for login in ('octo-cat', 'quiet'):
+                accounts.github_account(c, hash(login) % 10**6, login)
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            server.cli(['emails'])
+        self.assertEqual(out.getvalue(), 'octo-cat\tpublic@example.com\n')
+
     def test_account_offers_one_continuous_invitation_with_the_key(self):
         import html
         import release_routes
@@ -221,7 +246,7 @@ class Accounts(Fixture):
         with server.db() as c:
             handles = [c.execute('SELECT handle FROM work_submissions WHERE id=?', (i,)).fetchone()[0] for i in (res['id'], anon['id'])]
         self.assertEqual(handles, ['octo-cat', None])
-        self.assertNotIn('octo-cat', self.req(f'/challenge/w/{anon["id"]}')[1].split('<main', 1)[1])
+        self.assertNotIn('octo-cat', self.req(f'/science/W-{anon["id"]:06d}')[1].split('<main', 1)[1])
         self.req('/challenge/account/anonymous', form={'csrf': csrf, 'anonymous': '0'}, cookie=cookie)
         self.assertIn('Submit as anonymous', self.key_from(cookie)[1])
         self.assertNotIn('inbox', self.req('/challenge/auth/email', form={'email': 'a@b.co'})[1], 'email sign-in is gone')

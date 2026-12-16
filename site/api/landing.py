@@ -16,10 +16,10 @@ import uuid
 ORIGINS = ('https://longevidence.org', 'https://www.longevidence.org')
 TOKEN = os.environ.get('LC_POSTHOG_PROJECT_TOKEN')
 ENDPOINT = 'https://us.i.posthog.com/i/v0/e/'
-TAGS = ('utm_source', 'utm_medium', 'utm_campaign', 'utm_content')
-LABEL = re.compile(r'[a-z][a-z0-9_-]{0,39}')
+TAGS = ('utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'utm_id')
+LABEL = re.compile(r'[a-z0-9][a-z0-9_-]{0,63}')
 EVENTS = {
-    'commons_view': ('home', 'roadmap', 'map', 'questions', 'library', 'search', 'record'),
+    'commons_view': ('tree', 'questions', 'network', 'library', 'search', 'record'),
     'join_clicked': ('header', 'hero', 'steps'),
     'github_signup_clicked': (None,),
     'prompt_copied': ('run', 'any', 'keep'),  # 'keep' only from pages loaded before the single agent line
@@ -37,7 +37,7 @@ def campaign(data):
     tags = {}
     for key in TAGS:
         value = data.get(key)
-        if isinstance(value, str) and LABEL.fullmatch(value) and not value.startswith(('lck_', 'phx_', 'ghp_', 'phc_')):
+        if isinstance(value, str) and LABEL.fullmatch(value) and not value.lower().startswith(('lck_', 'phx_', 'ghp_', 'phc_')):
             tags[key] = value
     return tags
 
@@ -78,19 +78,20 @@ def page_path(path, args):
     if path in STATIC_PAGES:
         return path.removesuffix('index.html')
     path = path.rstrip('/')
-    if path == '/knowledge':
-        if args.get('id'):
-            return '/knowledge/record'
-        if args.get('view') == 'roadmap':
-            return '/knowledge/roadmap'
-        if args.get('view') == 'map' or args.get('focus'):
-            return '/knowledge/map'
+    if path == '/science' or path.startswith('/science/'):
+        if path.startswith('/science/missions/'):
+            return '/science/missions'
+        if path != '/science':
+            return '/science/record'
+        view = args.get('view')
+        if view == 'network':
+            return '/science/network'
         if args.get('q'):
-            return '/knowledge/search'
-        if args.get('kind') == 'question':
-            return '/knowledge/questions'
-        if args.get('view') == 'list' or args.get('kind'):
-            return '/knowledge/library'
+            return '/science/search'
+        if view == 'list' or args.get('kind'):
+            return '/science/library'
+        if view == 'questions':
+            return '/science/questions'
         return path
     if path.startswith('/challenge/invite/'):
         return '/challenge/invite'
@@ -106,16 +107,41 @@ def source_tags(args, headers):
         tags['utm_source'] = {'x': 'x', 'i': 'instagram', 't': 'telegram'}[code[0]]
         if len(code) > 1:
             tags.setdefault('utm_content', code)
-    if 'utm_source' not in tags:
-        host = urllib.parse.urlsplit(headers.get('Referer', '')).hostname or ''
-        source = 'other' if host else 'direct'
-        for name, domains in [('x', ('t.co', 'twitter.com', 'x.com')), ('instagram', ('instagram.com',)),
-                              ('telegram', ('telegram.org', 't.me')), ('direct', ('longevidence.org',))]:
-            if any(host == d or host.endswith('.' + d) for d in domains):
-                source = name
-                break
-        tags['utm_source'] = source
+    try:
+        ref = urllib.parse.urlsplit(headers.get('Referer', ''))
+        host = ref.hostname or ''
+        if (ref.scheme in ('http', 'https') and len(host) <= 253
+                and re.fullmatch(r'(?:[a-z0-9-]+[.])+[a-z]{2,63}', host)
+                and host != 'longevidence.org' and not host.endswith('.longevidence.org')):
+            tags.update({'$referrer': f'{ref.scheme}://{host}/', '$referring_domain': host})
+    except ValueError:
+        pass
     return tags
+
+
+try:
+    import maxminddb
+    _geo = maxminddb.open_database('/var/lib/lc-city.mmdb' if os.path.isfile('/var/lib/lc-city.mmdb') else '/var/lib/lc-country.mmdb')
+except (ImportError, OSError, ValueError):
+    _geo = None
+
+
+def geography(ip):
+    try:
+        if _geo:
+            row = _geo.get(ip) or {}
+            country = row.get('country', {})
+            region = (row.get('subdivisions') or [{}])[0]
+            fields = {
+                '$geoip_country_code': country.get('iso_code'),
+                '$geoip_country_name': country.get('names', {}).get('en'),
+                '$geoip_subdivision_1_name': region.get('names', {}).get('en'),
+                '$geoip_city_name': row.get('city', {}).get('names', {}).get('en'),
+            }
+            return {key: value for key, value in fields.items() if value}
+    except (ValueError, KeyError, TypeError):
+        pass
+    return {}
 
 
 def document(base, target, headers, ip):
@@ -135,7 +161,9 @@ def document(base, target, headers, ip):
     args = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
     path = page_path(url.path, args)
     if path:
-        return capture('$pageview', source_tags(args, headers), path, ip, headers)
+        confirm = path in ('/knowledge/record', '/knowledge/map', '/knowledge/library', '/knowledge/search',
+                           '/science/record', '/science/network', '/science/library', '/science/search')
+        return capture('$pageview', source_tags(args, headers), path, ip, headers, confirm)
 
 
 def properties(data):
@@ -162,7 +190,7 @@ _key = os.urandom(32)
 _visit_lock = threading.Lock()
 
 
-def visit(ip, headers, now):
+def visit(ip, headers, now, tags=None):
     ua = headers.get('User-Agent', '')
     key = hmac.digest(_key, f'{ip}\0{ua}'.encode(), 'sha256')
     with _visit_lock:
@@ -171,8 +199,9 @@ def visit(ip, headers, now):
             _visits.popitem(last=False)
         previous = _visits.pop(key, None)
         if previous and previous[1] == now.date():
-            visitor, session = previous[2:]
+            visitor, session, first = previous[2:]
         else:
+            first = dict(tags or {})
             visitor = str(uuid.uuid4())
             # UUIDv7 for Python versions before 3.14.
             raw = bytearray(uuid.uuid4().bytes)
@@ -181,8 +210,8 @@ def visit(ip, headers, now):
             session = str(uuid.UUID(bytes=bytes(raw)))
         if len(_visits) >= 8192:
             _visits.popitem(last=False)
-        _visits[key] = (tick + 1800, now.date(), visitor, session)
-        return visitor, session
+        _visits[key] = (tick + 1800, now.date(), visitor, session, first)
+        return visitor, session, first
 
 
 # Tokens are per document, expire with the idle window and never go to PostHog.
@@ -200,28 +229,51 @@ def followup(data):
         seconds = data.get('duration')
         if type(seconds) in (int, float) and 0 <= seconds <= 1800:
             props['$prev_pageview_duration'] = seconds
+        depth = data.get('depth')
+        if (isinstance(depth, list) and len(depth) == 4 and
+                all(type(n) is int and 0 <= n <= 100_000_000 for n in depth)):
+            last, peak, viewport, height = depth
+            if 0 < viewport <= height and last <= peak <= height - viewport:
+                for name, offset in (('last', last), ('max', peak)):
+                    for kind, pixels, total in (('scroll', offset, height - viewport),
+                                                ('content', offset + viewport, height)):
+                        key = f'$prev_pageview_{name}_{kind}'
+                        props[key] = pixels
+                        props[key + '_percentage'] = pixels / total if total > 1 else 1
     elif event == '$web_vitals' and isinstance(data.get('metrics'), dict):
         for name in ('LCP', 'CLS', 'INP', 'FCP', 'TTFB'):
             value = data['metrics'].get(name)
             if type(value) in (int, float) and 0 <= value <= 1800000:
                 props[f'$web_vitals_{name}_value'] = value
-    if not props:
+    if not props and event != "$pageview":
         return False
     with _view_lock:
         row = _views.get(token)
         if not row or row[0] <= time.monotonic() or event in row[3]:
             return False
         _, visitor, original, sent = row
+        if event == '$pageleave':
+            props['$prev_pageview_pathname'] = original['$pathname']
+        if '$pageview' not in sent:
+            if not enqueue('$pageview', visitor, original):
+                return False
+            sent.add('$pageview')
+            if event == '$pageview':
+                return True
         sent.add(event)
-        if len(sent) == 2:
+        if len(sent) == 3:
             del _views[token]
     return enqueue(event, visitor, {**original, **props})
 
 
-def capture(event, props, path='/challenge/', ip=None, headers=None):
+def capture(event, props, path='/challenge/', ip=None, headers=None, confirm=False):
     now = datetime.datetime.now(datetime.timezone.utc)
     if event == '$pageview':
-        visitor, session = visit(ip, headers, now)
+        visitor, session, first = visit(ip, headers, now, {**props, 'lc_landing_page': path})
+        props = {**geography(ip), **first, **props, 'lc_browser_confirmed': confirm}
+        for key, value in first.items():
+            if key != 'lc_landing_page':
+                props['lc_entry_' + key.lstrip('$')] = value
         props = {**props, '$session_id': session, 'lc_collection': 'navigation_v2'}
     else:
         visitor = str(uuid.uuid4())
@@ -230,13 +282,13 @@ def capture(event, props, path='/challenge/', ip=None, headers=None):
         '$current_url': ORIGINS[0] + path, '$host': 'longevidence.org',
         '$pathname': path, **props,
     }
-    if enqueue(event, visitor, props, now) and event == '$pageview':
+    if (confirm or enqueue(event, visitor, props, now)) and event == '$pageview':
         token = uuid.uuid4().hex
         with _view_lock:
             tick = time.monotonic()
             while _views and (len(_views) >= 8192 or next(iter(_views.values()))[0] <= tick):
                 _views.popitem(last=False)
-            _views[token] = (tick + 1800, visitor, props, set())
+            _views[token] = (tick + 1800, visitor, props, set() if confirm else {'$pageview'})
         return token
 
 

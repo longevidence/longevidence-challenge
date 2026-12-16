@@ -1,6 +1,6 @@
 	@researchCommons {
 		host longevidence.org www.longevidence.org
-		path /knowledge /knowledge/ /commons /commons/ /api/kb /api/kb/* /mcp /mcp/ /join.txt
+		path /science /science/* /knowledge /knowledge/ /commons /commons/ /api/kb /api/kb/* /mcp /mcp/ /join.txt
 	}
 	handle @researchCommons {
 		header X-Content-Type-Options nosniff

@@ -364,7 +364,7 @@ def end_session(c, sid):
 def github_authorize_url(base, state):
     return f'{GITHUB_OAUTH}/login/oauth/authorize?' + urllib.parse.urlencode({
         'client_id': GITHUB_CLIENT_ID, 'redirect_uri': f'{base}/challenge/auth/github/callback', 'state': state,
-        'scope': '', 'allow_signup': 'true'})
+        'scope': 'user:email', 'allow_signup': 'true'})
 
 
 def _http_json(url, data=None, headers=None):
@@ -374,7 +374,7 @@ def _http_json(url, data=None, headers=None):
 
 
 def github_user(base, code):
-    """Exchange an OAuth code for the user's numeric id and login."""
+    """Exchange an OAuth code for the user's numeric id, login and primary verified email (or None)."""
     token = _http_json(f'{GITHUB_OAUTH}/login/oauth/access_token', urllib.parse.urlencode({
         'client_id': GITHUB_CLIENT_ID, 'client_secret': GITHUB_CLIENT_SECRET, 'code': code,
         'redirect_uri': f'{base}/challenge/auth/github/callback'}).encode())
@@ -383,4 +383,27 @@ def github_user(base, code):
     user = _http_json(f'{GITHUB_API}/user', headers={'Authorization': 'Bearer ' + token['access_token']})
     if not isinstance(user.get('id'), int) or not user.get('login'):
         raise engine.Rejected('GitHub did not return a user. Try again.', 400)
-    return user['id'], user['login']
+    return user['id'], user['login'], _primary_email(token['access_token']) or user.get('email')
+
+
+def _primary_email(access_token):
+    try:
+        emails = _http_json(f'{GITHUB_API}/user/emails', headers={'Authorization': 'Bearer ' + access_token})
+    except (OSError, ValueError):
+        return None
+    return next((e['email'] for e in emails if isinstance(e, dict) and e.get('primary') and e.get('verified')), None)
+
+
+def public_github_email(login):
+    """The email a GitHub user shows on their public profile, or None."""
+    token = os.environ.get('GITHUB_TOKEN')
+    user = _http_json(f'{GITHUB_API}/users/{urllib.parse.quote(login)}', headers={'Authorization': 'Bearer ' + token} if token else None)
+    return user.get('email') or None
+
+
+def save_email(c, account_id, email):
+    """Store an account's contact email. Skips it if another account already has that address."""
+    if not email or c.execute('SELECT 1 FROM accounts WHERE email=? AND id<>?', (email, account_id)).fetchone():
+        return False
+    c.execute('UPDATE accounts SET email=? WHERE id=?', (email, account_id))
+    return True

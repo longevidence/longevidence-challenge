@@ -35,7 +35,7 @@ $SSH "$HOST" 'set -e
 cat > /usr/local/bin/lc-review <<EOF
 #!/bin/sh
 # lc-review list | lc-review <id> accepted|rejected|unreviewed [note]
-case "\$1" in list|review|credit|sources-sync|seed|seeder|invite|question-status|role) ;; *) set -- review "\$@" ;; esac
+case "\$1" in list|review|credit|sources-sync|seed|seeder|invite|question-status|role|emails) ;; *) set -- review "\$@" ;; esac
 exec runuser -u lcapi -- env LC_DB=/var/lib/longevidence-challenge/challenge.db LC_TASKS_DIR=/opt/longevidence-challenge/challenge/tasks python3 /opt/longevidence-challenge/api/server.py "\$@"
 EOF
 chmod 755 /usr/local/bin/lc-review
