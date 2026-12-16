@@ -54,6 +54,31 @@ def goals(c):
     return [dict(r) for r in c.execute('SELECT id, title, aim, why, decision, position, example_node FROM goals ORDER BY position, title')]
 
 
+def resolve(c, ref):
+    """A goal by id or title (any case). Returns its id or None."""
+    r = c.execute('SELECT id FROM goals WHERE id=? OR lower(title)=lower(?)', (str(ref or '').strip(),) * 2).fetchone()
+    return r['id'] if r else None
+
+
+def linked(c, target_type, target_id):
+    """Goal ids linked directly to one area, program, mission (by slug) or question, in display order."""
+    return [r['goal_id'] for r in c.execute('''SELECT l.goal_id FROM goal_links l JOIN goals g ON g.id=l.goal_id
+                                               WHERE l.target_type=? AND l.target_id=? ORDER BY g.position, g.title''',
+                                            (target_type, str(target_id)))]
+
+
+def set_links(c, target_type, target_id, goal_ids):
+    """Make goal_ids the target's direct goals. Returns (before, after)."""
+    if target_type not in TARGETS:
+        raise ValueError(f'target_type must be one of {", ".join(TARGETS)}')
+    before = linked(c, target_type, target_id)
+    c.execute('DELETE FROM goal_links WHERE target_type=? AND target_id=?', (target_type, str(target_id)))
+    now = engine.now()
+    for g in dict.fromkeys(goal_ids):
+        c.execute('INSERT OR IGNORE INTO goal_links VALUES(?,?,?,?)', (g, target_type, str(target_id), now))
+    return before, linked(c, target_type, target_id)
+
+
 def question_goals(c):
     """{question node id: [goal ids]} by the precedence in the module docstring."""
     order = {g['id']: i for i, g in enumerate(goals(c))}

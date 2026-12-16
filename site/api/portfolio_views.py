@@ -29,6 +29,7 @@ import sys
 import urllib.parse
 
 import engine
+import goals as gl
 import missions as ms
 import mission_events
 import work_types as wt
@@ -997,6 +998,12 @@ def _steer_card(c, data, slug, csrf, values=None):
     share = v.get('target_share', '' if full['target_share'] is None else f'{full["target_share"] * 100:g}')
     hidden = f'<input type="hidden" name="csrf" value="{E(csrf)}"><input type="hidden" name="mission" value="{E(full["slug"])}"><input type="hidden" name="revision" value="{full["revision"]}">'
     pause = 'resume' if full['status'] == 'paused' else 'pause'
+    mine = set(gl.linked(c, 'mission', full['slug']))
+    boxes = ''.join(f'<label class="pf-check"><input type="checkbox" name="goal" value="{E(g["id"])}"{" checked" if g["id"] in mine else ""}> {E(g["title"])}</label>'
+                    for g in gl.goals(c))
+    goal_form = (f'''<form method="post" action="/challenge/admin/portfolio/preview">{hidden}<input type="hidden" name="action" value="goals">
+<fieldset class="pf-goals"><legend>Goals</legend><p class="muted">Questions this mission works on show under these goals in the research tree.</p>{boxes}</fieldset>
+<input type="hidden" name="reason" value="Goals set from the portfolio"><button class="btn btn-outline" type="submit">Preview goals</button></form>''' if boxes else '')
     return f'''<section class="ui-card" id="steer"><div class="ui-card-head"><h2 class="ui-card-title">Steer: {E(full["title"])}</h2>
 <p class="ui-card-desc">Revision {full["revision"]} · {E(full["status"])} · <a href="/science/missions/{E(full["slug"])}">public page</a>. Every change is previewed first and logged with your reason.</p></div>
 <div class="ui-card-body">
@@ -1013,6 +1020,7 @@ def _steer_card(c, data, slug, csrf, values=None):
 <form method="post" action="/challenge/admin/portfolio/preview">{hidden}<input type="hidden" name="action" value="decide">
 <label for="pf-dec">Record a decision</label><div class="input-group"><input id="pf-dec" name="decision" required minlength="5" placeholder="What did you decide?"><button class="btn btn-outline" type="submit">Preview decision</button></div>
 <input type="hidden" name="reason" value="Decision recorded from the portfolio"></form>
+{goal_form}
 </div></div></section>'''
 
 
@@ -1030,6 +1038,8 @@ def operations(form):
         op = dict(op=action, mission=slug)
     elif action == 'decide':
         op = dict(op='record_decision', mission=slug, decision=f.get('decision', ''))
+    elif action == 'goals':
+        op = dict(op='set_goals', target_type='mission', target_id=slug, goals=[g.strip() for g in form.get('goal', []) if g.strip()])
     else:
         raise ValueError('Unknown action')
     return dict(base_revisions={slug: int(f.get('revision') or 0)}, idempotency_key=f.get('idempotency_key') or secrets.token_urlsafe(12),
@@ -1146,7 +1156,7 @@ def _admin(h, query, notice_fn=None):
         csrf = who['csrf']
         notice = notice_fn(c, who, scopes, csrf) if notice_fn else ''
         body = admin_page(c, who, scopes, query, csrf, notice)
-    h.private_html(200, body, title='Portfolio', head='<link rel="stylesheet" href="/challenge/portfolio.css?v=2">')
+    h.private_html(200, body, title='Portfolio', head='<link rel="stylesheet" href="/challenge/portfolio.css?v=3">')
 
 
 def get_admin(h, match, query):
@@ -1179,7 +1189,7 @@ def post_preview(h, match, query):
         if not op['changes']:
             return _admin(h, {'mission': [op['mission']]}, lambda c, w, s, csrf: result_card('preview', 400, {'error': 'Nothing changed.'}))
     code, body = command(h, 'preview', batch, who)
-    slug = batch['operations'][0]['mission']
+    slug = next(iter(batch['base_revisions']))
     _admin(h, {'mission': [slug]}, lambda c, w, s, csrf: result_card('preview', code, body, batch, csrf))
 
 

@@ -27,6 +27,8 @@ Operations (typed, validated server-side; every nested object is scope-checked):
   request_review {submission, note?}
   record_decision {mission, decision, next_decision?} or {submission, verdict, note}
   set_question_status {question, status, note}
+  set_goals {target_type, target_id, goals: [id or title]}   areas: admin; program, mission, question: steward of its area
+  link_goal / unlink_goal {target_type, target_id, goal}      the same, one goal at a time
   undo {receipt}                                             applies the receipt's compensating operations
 
 Preview runs the batch inside a savepoint, asks dispatch.forecast before and after, and rolls back. Apply is atomic,
@@ -43,6 +45,7 @@ import accounts
 import director_auth
 import dispatch
 import engine
+import goals
 import mission_events
 import missions
 import portfolio_views
@@ -402,6 +405,72 @@ def op_set_question_status(ctx, op):
                 undo=[dict(op='set_question_status', question=q['id'], status=back, note=f'Undo: back to {back}.')])
 
 
+def _goal_target(ctx, op):
+    """(target_type, stored id, label, problem scope) for a goal link, after checking the caller may change it."""
+    c, who, t = ctx['c'], ctx['who'], op.get('target_type')
+    ref = op.get('target_id')
+    if t == 'area':
+        _need_admin(who, 'attach goals to areas')
+        if not c.execute('SELECT 1 FROM areas WHERE id=?', (str(ref),)).fetchone():
+            raise engine.Rejected(f'No area {ref}', 404)
+        return t, str(ref), f'area {ref}', None
+    if t == 'program':
+        p = _program(c, ref)
+        _need_scope(who, p['problem_id'], p['id'])
+        return t, p['id'], f'program {p["id"]}', p['problem_id']
+    if t == 'mission':
+        m = _mission(c, ref)
+        pb = missions.problem_of(c, m)
+        _need_scope(who, pb, m['slug'])
+        return t, m['slug'], f'mission {m["slug"]}', pb
+    if t == 'question':
+        q = engine.node(c, _int(ref, 'target_id'))
+        if not q or q['kind'] != 'question':
+            raise engine.Rejected(f'No question {ref}', 404)
+        pb = engine.problem_of_program(c, q['program_id'])
+        _need_scope(who, pb, f'question {q["id"]}')
+        return t, str(q['id']), f'question {q["id"]}', pb
+    raise wt.Invalid('target_type must be one of ' + ', '.join(goals.TARGETS))
+
+
+def _goal_ids(c, refs):
+    out = []
+    for ref in refs:
+        g = goals.resolve(c, ref)
+        if not g:
+            names = ', '.join(x['title'] for x in goals.goals(c))
+            raise engine.Rejected(f'No goal {ref}. Goals: {names}', 404)
+        out.append(g)
+    return out
+
+
+def _apply_goals(ctx, target, wanted):
+    t, tid, label, scope = target
+    before, after = goals.set_links(ctx['c'], t, tid, wanted)
+    _rec(ctx, 'goals.set', scope=scope, entity=(t, tid), before=dict(goals=before), after=dict(goals=after))
+    return dict(entity=[t, tid], summary=f'{label} goals: {", ".join(before) or "none"} → {", ".join(after) or "none"}',
+                undo=[dict(op='set_goals', target_type=t, target_id=tid, goals=before)])
+
+
+def op_set_goals(ctx, op):
+    refs = op.get('goals')
+    if not isinstance(refs, list):
+        raise wt.Invalid('goals must be a list of goal ids or titles (empty to clear)')
+    return _apply_goals(ctx, _goal_target(ctx, op), _goal_ids(ctx['c'], refs))
+
+
+def op_link_goal(ctx, op):
+    target = _goal_target(ctx, op)
+    g = _goal_ids(ctx['c'], [op.get('goal')])[0]
+    return _apply_goals(ctx, target, goals.linked(ctx['c'], *target[:2]) + [g])
+
+
+def op_unlink_goal(ctx, op):
+    target = _goal_target(ctx, op)
+    g = _goal_ids(ctx['c'], [op.get('goal')])[0]
+    return _apply_goals(ctx, target, [x for x in goals.linked(ctx['c'], *target[:2]) if x != g])
+
+
 def op_undo(ctx, op):
     c = ctx['c']
     r = c.execute('SELECT * FROM director_requests WHERE id=?', (_int(op.get('receipt'), 'receipt'),)).fetchone()
@@ -609,7 +678,8 @@ def mission_detail(c, who, ref, base=''):
                   for r in c.execute("SELECT * FROM work_tasks WHERE mission_id=? AND status='open' ORDER BY id", (m['id'],))]
     return dict(mission=m, problem_id=pb, milestones=missions.milestones(c, m['id']), links=missions.links(c, m['id']),
                 revisions=[{k: r[k] for k in ('revision', 'actor', 'reason', 'request_id', 'created_at', 'snapshot')} for r in missions.revisions(c, m['id'])][-20:],
-                open_tasks=open_tasks, history=mission_events.history(c, 'mission', m['id'], 50), url=f'{base}/science/missions/{m["slug"]}')
+                open_tasks=open_tasks, goals=goals.linked(c, 'mission', m['slug']),
+                history=mission_events.history(c, 'mission', m['id'], 50), url=f'{base}/science/missions/{m["slug"]}')
 
 
 # ---------- HTTP ----------
@@ -665,7 +735,8 @@ def _portfolio(h, srv, who, match, query):
     with srv.db() as c:
         snap = portfolio_views.snapshot(c, who['scopes'])
         cursor = mission_events.latest_id(c)
-    h.send(200, dict(snap, who=_who_public(who), events_cursor=cursor))
+        goal_list = [dict(id=g['id'], title=g['title'], aim=g['aim']) for g in goals.goals(c)]
+    h.send(200, dict(snap, who=_who_public(who), events_cursor=cursor, goals=goal_list))
 
 
 def _who_public(who):

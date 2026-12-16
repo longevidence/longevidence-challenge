@@ -97,3 +97,9 @@
 .fd-progress span{display:block;height:100%;background:#1f8a45}
 .ms-progress{color:#3f3f46;margin:0 0 6px}
 .pf-ms{white-space:nowrap;font-variant-numeric:tabular-nums}
+
+.pf-actions form:has(.pf-goals){grid-column:1/-1}
+.pf-goals{border:0;padding:0;margin:0}
+.pf-goals legend{font-weight:500;margin-bottom:4px}
+.pf-goals p{margin:0 0 8px;font-size:13px}
+.pf-check{display:inline-flex;align-items:center;gap:6px;margin:0 16px 8px 0;font-size:14px}

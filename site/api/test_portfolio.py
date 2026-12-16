@@ -388,6 +388,31 @@ class Routes(unittest.TestCase):
         page = self.get('/science/missions/cryo-sim')[1]
         self.assertIn('Exploratory until the audit lands', page)
 
+    def test_desk_sets_mission_goals(self):
+        import goals
+        with self.server.db() as c:
+            if not goals.goals(c):
+                for i, (gid, title) in enumerate((('treat', 'Test treatments'), ('repair', 'Repair damage'))):
+                    c.execute('INSERT INTO goals(id,title,position,created_at,updated_at) VALUES(?,?,?,?,?)', (gid, title, i, engine.now(), engine.now()))
+            ids = [g['id'] for g in goals.goals(c)][:2]
+            csrf = accounts.session(c, self.admin)['csrf']
+        page = self.get('/challenge/admin/portfolio?mission=cryo-sim', self.admin)[1]
+        self.assertIn('Preview goals', page)
+        self.assertIn(f'name="goal" value="{ids[0]}"', page)
+        form = [('csrf', csrf), ('mission', 'cryo-sim'), ('revision', '1'), ('action', 'goals'), ('goal', ids[0]), ('goal', ids[1]),
+                ('reason', 'Goals set from the portfolio')]
+        code, page = self.post('/challenge/admin/portfolio/preview', form, self.admin)
+        self.assertEqual(code, 200, page)
+        with self.server.db() as c:
+            self.assertEqual(goals.linked(c, 'mission', 'cryo-sim'), [])
+        batch = __import__('html').unescape(page.split('name="batch" value="')[1].split('"')[0])
+        code, page = self.post('/challenge/admin/portfolio/apply', dict(csrf=csrf, batch=batch), self.admin)
+        self.assertIn('Applied', page)
+        with self.server.db() as c:
+            self.assertEqual(goals.linked(c, 'mission', 'cryo-sim'), ids)
+        page = self.get('/challenge/admin/portfolio?mission=cryo-sim', self.admin)[1]
+        self.assertIn(f'value="{ids[1]}" checked', page)
+
 
 if __name__ == '__main__':
     unittest.main()

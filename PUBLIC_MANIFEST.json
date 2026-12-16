@@ -109,11 +109,11 @@
   },
   {
     "file": ".agents/skills/research-director/SHA256SUMS",
-    "sha256": "7117b36fa2c5cf4ae67abe98bf274c7825b077b32440ca514dc9ca75072e5ea3"
+    "sha256": "c9476e916f076bd4b0949cd8daa01216361e68ffb8ddac9112dc5181525997e8"
   },
   {
     "file": ".agents/skills/research-director/SKILL.md",
-    "sha256": "d0fe34de29ffe2223de89831a476ad59ad21cb8054ba217c003e5f88d4c684d9"
+    "sha256": "fc12cd495ba5e1e6dfee101c616236c1f131159a0cba61314dd1c40b558c7e36"
   },
   {
     "file": ".agents/skills/research-director/install.sh",
@@ -8545,7 +8545,7 @@
   },
   {
     "file": "site/api/director.py",
-    "sha256": "44814cc424111aaa1cb2f99ea0db0543e2bca5b891505a61afd728b086d4aedb"
+    "sha256": "bb2b4604d4cd52799243a3e11b506c43dd3ffd4c8f1b446ac17b896ae6d5d4b2"
   },
   {
     "file": "site/api/director_auth.py",
@@ -8569,7 +8569,7 @@
   },
   {
     "file": "site/api/goals.py",
-    "sha256": "43b73b2495ee0cdd143fbaef77cf9ac2ea7d0e230be3b58754e0f53e81d3ce62"
+    "sha256": "59e58efe0cba074fe99c34ba2bbf17764ffdae963874116e95fabbd1776a104b"
   },
   {
     "file": "site/api/handoffs.py",
@@ -8621,7 +8621,7 @@
   },
   {
     "file": "site/api/portfolio_views.py",
-    "sha256": "765acc499717f46d795b2297f609f2e52a982860a79a315e68f7d59811c665a0"
+    "sha256": "cc513ed5cf22258662f5deb462e44cf541c7796ddc848da9c132e7d467c767ec"
   },
   {
     "file": "site/api/ratelimit.py",
@@ -8685,7 +8685,7 @@
   },
   {
     "file": "site/api/test_director.py",
-    "sha256": "c5140f35dc2dc62f6b0e6d8970eda906f1ec632465ad4d83d88a2eadeb5f71ef"
+    "sha256": "ea302e8ca88fa883b701a897a9bca1d41e33bde34858a66ce97695c6933a4cf7"
   },
   {
     "file": "site/api/test_dispatch.py",
@@ -8737,7 +8737,7 @@
   },
   {
     "file": "site/api/test_portfolio.py",
-    "sha256": "bcbda512c6992782266b2f4fcd4e49ee530706462683a7a1d1ffd54423b2c50c"
+    "sha256": "ad8f591749be28e60ff34e664eca04e59053cdb72d09720e06e9aece8e5b1e18"
   },
   {
     "file": "site/api/test_quota.py",
@@ -9097,7 +9097,7 @@
   },
   {
     "file": "site/dist/challenge/portfolio.css",
-    "sha256": "ff7dc82333826d912d38625471e0801a9543309120d9ff564f5e60380c8270a1"
+    "sha256": "7eff3baa60e7658732c598b5e66b9ad2f3a9ae4f945720f188926ad38207b2be"
   },
   {
     "file": "site/dist/challenge/process/index.html",

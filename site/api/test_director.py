@@ -15,6 +15,7 @@ from pathlib import Path
 import accounts
 import director_auth
 import engine
+import goals
 import server
 
 HERE = Path(__file__).resolve().parent
@@ -159,6 +160,45 @@ class Director(unittest.TestCase):
             return [dict(r) for r in c.execute(f'SELECT * FROM audit_events WHERE {q} ORDER BY id', tuple(where.values()))]
 
     # ---- tests ----
+    def test_goals(self):
+        with server.db() as c:
+            titles = {g['title']: g['id'] for g in goals.goals(c)}
+            q = engine.create_node(c, 'mp-02-frontier', 'question', 'Which mixtures are least toxic?', 'open', {})
+            c.execute("INSERT INTO mission_links(mission_id,target_type,target_id,relation,created_at) VALUES(?,?,?,?,?)",
+                      (self.mission('cpa-sim-value')['id'], 'question', str(q), 'evidence', engine.now()))
+        self.assertIn('Test treatments', titles)
+        port = self.api('cryo', 'portfolio')[1]
+        self.assertIn('Test treatments', [g['title'] for g in port['goals']])
+        # a steward attaches goals inside their area, by title or id
+        r = self.apply('cryo', [dict(op='link_goal', target_type='mission', target_id='cpa-sim-value', goal='test treatments'),
+                                dict(op='link_goal', target_type='mission', target_id='cpa-sim-value', goal=titles['Repair damage'])])
+        with server.db() as c:
+            self.assertEqual(set(goals.linked(c, 'mission', 'cpa-sim-value')), {titles['Test treatments'], titles['Repair damage']})
+            self.assertEqual(set(goals.question_goals(c)[q]), {titles['Test treatments'], titles['Repair damage']})
+        self.assertEqual(set(self.api('cryo', 'missions/cpa-sim-value')[1]['goals']), {titles['Test treatments'], titles['Repair damage']})
+        self.apply('cryo', [dict(op='unlink_goal', target_type='mission', target_id='cpa-sim-value', goal='Repair damage')])
+        with server.db() as c:
+            self.assertEqual(goals.linked(c, 'mission', 'cpa-sim-value'), [titles['Test treatments']])
+        # undo restores the earlier list; set_goals replaces it
+        self.apply('cryo', [dict(op='undo', receipt=r['receipt_id'])])
+        with server.db() as c:
+            self.assertEqual(goals.linked(c, 'mission', 'cpa-sim-value'), [])
+        self.apply('cryo', [dict(op='set_goals', target_type='program', target_id='mp-02-frontier', goals=['Repair damage'])])
+        self.apply('cryo', [dict(op='set_goals', target_type='question', target_id=q, goals=['Find causes'])])
+        with server.db() as c:
+            self.assertEqual(goals.question_goals(c)[q], [titles['Find causes']])
+        # scopes: other areas, areas themselves, unknown goals
+        self.apply('cryo', [dict(op='link_goal', target_type='mission', target_id='rubisco-kinetics', goal='Find causes')], expect=403)
+        self.apply('rita', [dict(op='link_goal', target_type='mission', target_id='cpa-sim-value', goal='Find causes')], expect=403)
+        self.apply('founder', [dict(op='create_area', id='systems-bio', title='Systems biology of interventions')])
+        self.apply('cryo', [dict(op='link_goal', target_type='area', target_id='systems-bio', goal='Find causes')], expect=403)
+        self.apply('founder', [dict(op='link_goal', target_type='area', target_id='systems-bio', goal='Test treatments')])
+        with server.db() as c:
+            self.assertEqual(goals.linked(c, 'area', 'systems-bio'), [titles['Test treatments']])
+        self.apply('cryo', [dict(op='link_goal', target_type='mission', target_id='cpa-sim-value', goal='Cure everything')], expect=404)
+        events = self.api('cryo', 'events?after=0&type=goals.')[1]['events']
+        self.assertTrue(events)
+
     def test_findings(self):
         with server.db() as c:
             ids = {}
