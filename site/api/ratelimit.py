@@ -1,6 +1,10 @@
 """Flood protection: per-address token buckets and a cap on requests in flight, all in memory.
 
-Each address gets three buckets, sized so agents in keep-going mode and people browsing never meet them:
+API reads use separate token buckets. Verified keys share an account budget.
+  public_api  120/minute per IP, burst 30
+  agent_api   600/minute per account, burst 100
+  key_check   1200/minute per IP, burst 200 before credential lookup
+Other requests use independent address buckets:
   read   GET pages and API         4/second sustained, bursts of 240
   write  POST claim/submit/forms   1/second sustained, bursts of 60
   auth   sign-in, invites, tokens  30/minute, bursts of 30 (a room of people behind one address can sign in together)
@@ -22,7 +26,10 @@ def _spec(name, default):
     return float(rate), float(burst or rate)
 
 
-TIERS = {'read': _spec('LC_RATE_READ', '240/240'), 'write': _spec('LC_RATE_WRITE', '60/60'), 'auth': _spec('LC_RATE_AUTH', '30/30'),
+TIERS = {'public_api': _spec('LC_RATE_PUBLIC_API', '120/30'),
+         'agent_api': _spec('LC_RATE_AGENT_API', '600/100'),
+         'key_check': _spec('LC_RATE_KEY_CHECK', '1200/200'),
+         'read': _spec('LC_RATE_READ', '240/240'), 'write': _spec('LC_RATE_WRITE', '60/60'), 'auth': _spec('LC_RATE_AUTH', '30/30'),
          'upload': _spec('LC_RATE_UPLOAD', '1200/600')}
 MAX_INFLIGHT = int(os.environ.get('LC_MAX_INFLIGHT', '64'))
 MAX_KEYS = 50_000
@@ -99,4 +106,10 @@ def tier(method, path):
         return 'auth' if method == 'POST' or path.startswith('/challenge/auth/github') else 'read'
     if path.startswith('/challenge/api/work/blobs/'):
         return 'upload'
+    # MCP uses POST for read-only tools. Work mutations retain their own limits.
+    if (path.rstrip('/') in ('/mcp', '/challenge/api/kb/mcp', '/api/kb')
+            or path.startswith('/api/kb/')
+            or (method in ('GET', 'HEAD') and path.startswith('/challenge/api/')
+                and path != '/challenge/api/session/move')):
+        return 'public_api'
     return 'write' if method == 'POST' else 'read'

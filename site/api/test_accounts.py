@@ -359,3 +359,40 @@ class Limits(unittest.TestCase):
         self.assertEqual(tier('GET', '/challenge/auth/github'), 'auth')
         self.assertEqual(tier('GET', '/challenge/auth/email/verify'), 'read')
         self.assertEqual(tier('GET', '/challenge/queue'), 'read')
+
+class AgentLimits(Fixture):
+    def test_api_allowances(self):
+        with server.db() as c:
+            key = accounts.set_seeder(c, 'agent-test', create=True)
+            account = accounts.by_key(c, 'Bearer ' + key)
+        limits = dict(server.ratelimit.TIERS, public_api=(60,1), agent_api=(60,2))
+        server.ratelimit.buckets = server.ratelimit.Buckets(limits, clock=lambda: 0)
+        url = '/challenge/api/work/types'
+        self.assertEqual(self.req(url)[0], 200)
+        self.assertEqual(self.req(url)[0], 429)
+        self.assertEqual(self.req('/challenge/problems')[0], 200)
+        self.assertEqual(self.req(url, key=key)[0], 200)
+        self.assertEqual(self.req(url, key=key, ip='10.1.0.2')[0], 200)
+        with server.db() as c:
+            new = accounts.new_key(c, account['id'])
+        self.assertEqual(self.req(url, key=key)[0], 401)
+        status, _, headers = self.req(url, key=new)
+        self.assertEqual(status, 429)
+        self.assertEqual(headers['Retry-After'], '1')
+        self.assertEqual(self.req('/mcp',data={})[0],429)
+        self.assertEqual(self.req('/api/kb/stats')[0],429)
+        self.assertEqual(self.req('/challenge/api/work/claim',data={})[0],401)
+        self.assertNotIn(key, repr(server.ratelimit.buckets.state))
+
+    def test_account_read_scope(self):
+        with server.db() as c:
+            key = accounts.set_seeder(c, 'api-reader', create=True)
+            c.execute("UPDATE accounts SET role='contributor' WHERE handle='api-reader'")
+        for url in ('/challenge/api/work/types','/challenge/api/work/me'):
+            self.assertEqual(self.req(url, key=key)[0], 200)
+        self.assertEqual(self.req('/challenge/api/work/me')[0], 401)
+        self.assertEqual(self.req('/api/kb/stats', key='lck_'+'z'*32)[0], 401)
+        self.assertEqual(self.req('/mcp', key='bad', data={})[0], 401)
+        self.assertEqual(self.req('/challenge/api/work/types',key='bad')[0],401)
+        with server.db() as c:
+            self.assertEqual(accounts.by_key(c,'Bearer '+key)['role'], 'contributor')

@@ -156,14 +156,15 @@ def document(base, target, headers, ip):
         return
     if re.search(r'headless|lighthouse|phantomjs|bot|spider|crawler|facebookexternalhit|whatsapp|preview|embedly|slurp|curl/|wget/',
                  headers.get('User-Agent', ''), re.I):
+        print('analytics.skipped automation', file=sys.stderr)
         return
     url = urllib.parse.urlsplit(target)
     args = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
     path = page_path(url.path, args)
     if path:
-        confirm = path in ('/knowledge/record', '/knowledge/map', '/knowledge/library', '/knowledge/search',
-                           '/science/record', '/science/network', '/science/library', '/science/search')
-        return capture('$pageview', source_tags(args, headers), path, ip, headers, confirm)
+        print('analytics.pending browser', file=sys.stderr)
+        return capture('$pageview', source_tags(args, headers), path, ip, headers, confirm=True)
+
 
 
 def properties(data):
@@ -251,11 +252,12 @@ def followup(data):
         row = _views.get(token)
         if not row or row[0] <= time.monotonic() or event in row[3]:
             return False
-        _, visitor, original, sent = row
+        _, visitor, original, sent, started = row
         if event == '$pageleave':
             props['$prev_pageview_pathname'] = original['$pathname']
         if '$pageview' not in sent:
-            if not enqueue('$pageview', visitor, original):
+            print('analytics.confirmed browser', file=sys.stderr)
+            if not enqueue('$pageview', visitor, original, started):
                 return False
             sent.add('$pageview')
             if event == '$pageview':
@@ -270,7 +272,7 @@ def capture(event, props, path='/challenge/', ip=None, headers=None, confirm=Fal
     now = datetime.datetime.now(datetime.timezone.utc)
     if event == '$pageview':
         visitor, session, first = visit(ip, headers, now, {**props, 'lc_landing_page': path})
-        props = {**geography(ip), **first, **props, 'lc_browser_confirmed': confirm}
+        props = {**geography(ip), **first, **props, 'lc_browser_confirmed': True}
         for key, value in first.items():
             if key != 'lc_landing_page':
                 props['lc_entry_' + key.lstrip('$')] = value
@@ -288,7 +290,7 @@ def capture(event, props, path='/challenge/', ip=None, headers=None, confirm=Fal
             tick = time.monotonic()
             while _views and (len(_views) >= 8192 or next(iter(_views.values()))[0] <= tick):
                 _views.popitem(last=False)
-            _views[token] = (tick + 1800, visitor, props, set() if confirm else {'$pageview'})
+            _views[token] = (tick + 1800, visitor, props, set() if confirm else {'$pageview'}, now)
         return token
 
 

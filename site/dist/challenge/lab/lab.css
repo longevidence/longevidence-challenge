@@ -241,6 +241,7 @@ canvas {
   box-shadow: 0 2px var(--ink);
   border-radius: 0.32em;
   translate: -50% 0;
+  white-space: nowrap;
 }
 .pet::before {
   content: '';
@@ -354,6 +355,13 @@ input::-moz-range-thumb {
   font-size: 17px;
   font-weight: 700;
   line-height: 1.45;
+}
+#message .thought {
+  display: block;
+  margin-top: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
 }
 p,
 li,

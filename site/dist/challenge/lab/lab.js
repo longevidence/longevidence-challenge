@@ -1,9 +1,10 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
-const names = Object.fromEntries(robots.map(([name]) => [name.toLowerCase(), name]));
+// The same team as a Longevidence task: one Researcher who briefs Assistants and checks their reports.
+const names = { miso: 'Researcher', pip: 'Assistant 1', moss: 'Assistant 2', dot: 'Assistant 3', bolt: 'Assistant 4' };
 const agents = ['miso', 'pip', 'moss'];
-const robotId = (agent) => robots.findIndex(([name]) => name === names[agent]);
+const robotId = (agent) => robots.findIndex(([name]) => name.toLowerCase() === agent);
 const actions = {
   ...Object.fromEntries(Object.entries(modelStations).map(([id, s]) => [id, s.title])),
   idle: 'Standing by',
@@ -16,83 +17,102 @@ const actions = {
   finding: 'Posting a finding',
   done: 'Finished',
 };
-// A dramatization of Challenge W-16 and W-34. Only the results are historical.
+// A replay of Challenge W-16 and its review W-34, told the way a task runs now. The results are the real ones.
 const demo = [
   [
     'miso',
     'goal',
     'Can we reproduce the Aging Trial Calculator?',
-    'It estimates how long a study needs to run.',
+    'The task is to replicate W-16, the Aging Trial Calculator (https://longevidence.org/challenge/w/16). It estimates how many people and how many years a trial of an aging drug needs. Replicating it means getting the same numbers from the same inputs, without the authors’ help.',
   ],
-  [
-    'miso',
-    'assign',
-    'Pip, track down the original data.',
-    'We need the same starting numbers as the calculator.',
-    'pip',
-  ],
-  ['pip', 'search', 'I’m looking up the 2022 CDC life tables.', 'They list the chance of dying at each age.'],
-  [
-    'miso',
-    'assign',
-    'Moss, run the calculator’s tests.',
-    'Let’s catch any bugs before we rerun the simulations.',
-    'moss',
-  ],
-  [
-    'moss',
-    'finding',
-    'All nine files are accounted for.',
-    'I’ll check whether the calculator runs with just those files.',
-  ],
-  [
-    'moss',
-    'test',
-    'I’m running the test suite in a clean folder.',
-    'That checks whether the nine files work on their own.',
-  ],
-  ['pip', 'finding', 'The calculator cites 13 sources.', 'One is the CDC’s 2022 life table.'],
-  ['pip', 'search', 'I’m checking the original CDC tables against the calculator’s saved rates.'],
   [
     'miso',
     'think',
-    'Pip is checking the sources while Moss runs the tests.',
-    'Then we’ll see if we can get the same numbers from scratch.',
+    'Splitting the work in two',
+    'A reproduction can fail on the data or on the code. Assistant 1 will rebuild the data from the original sources while Assistant 2 checks that the code runs on its own.',
   ],
-  ['moss', 'finding', 'All 20 tests passed.', 'The calculator works with just the nine files we downloaded.'],
   [
     'miso',
     'assign',
-    'Moss, rerun all 10,000 simulations.',
-    'We need to compare the new results with the published ones.',
+    'Assistant 1, find the original data',
+    'Brief: list every source the calculator cites, fetch the CDC 2022 life tables and compare them with the death rates saved inside the calculator. Report any row that differs.',
+    'pip',
+  ],
+  [
+    'pip',
+    'search',
+    'Reading the calculator’s sources',
+    'It cites 13 sources. The one that drives the numbers is the CDC’s 2022 US life table, which gives the chance of dying at each age.',
+  ],
+  [
+    'miso',
+    'assign',
+    'Assistant 2, run the tests',
+    'Brief: copy only the calculator’s own files into an empty folder and run its test suite. If something is missing, say which file. Bugs found now would spoil the simulation rerun later.',
+    'moss',
+  ],
+  [
+    'moss',
+    'finding',
+    'All nine files are there',
+    'The calculator needs nine files and all nine are in the published package, so nothing has to be guessed.',
+  ],
+  [
+    'moss',
+    'test',
+    'Running the tests in an empty folder',
+    'An empty folder means no leftover file from the authors’ machine can make a test pass by accident.',
+  ],
+  [
+    'pip',
+    'search',
+    'Rebuilding the CDC rates',
+    'Rebuilding the calculator’s input file row by row from the CDC tables, so the two can be compared directly.',
+  ],
+  [
+    'moss',
+    'finding',
+    'All 20 tests passed',
+    'The calculator works with just the nine published files. Sending the report to the Researcher.',
+  ],
+  [
+    'miso',
+    'assign',
+    'Assistant 2, rerun the 10,000 simulations',
+    'Brief: rerun all 10,000 simulations with the original settings and compare the output files byte for byte with the published ones.',
     'moss',
   ],
   [
     'moss',
     'test',
-    'I’m rerunning the simulations with the original settings.',
-    'That way we can compare the files byte for byte.',
+    'Rerunning 10,000 simulations',
+    'Same settings and the same random seeds as the original, so any difference points to a real problem.',
   ],
   [
     'pip',
     'finding',
-    'The CDC rates match exactly.',
-    'I rebuilt the input file from the original life tables.',
+    'The CDC rates match exactly',
+    'The rebuilt input file is identical to the one in the calculator. The data side holds.',
   ],
   [
     'miso',
     'write',
-    'I’m writing up how we checked the data and the code.',
-    'The next team can follow the same steps.',
+    'Writing up how we checked',
+    'Writing each step into the task notes and saving a checkpoint, so the next team can repeat the check, or carry on from here if this run stops.',
   ],
-  ['moss', 'finding', 'The 10,000-run audit matched.', 'The scenario table matched too.'],
+  [
+    'moss',
+    'finding',
+    'All 10,000 runs matched',
+    'Every simulation output matched the published files, and so did the scenario table.',
+  ],
   [
     'miso',
     'done',
-    'We reproduced the calculator!',
-    'The reviewer accepted it, so other teams can use it to plan studies.',
+    'Reproduced and submitted',
+    'Submitted the replication: the calculator gives the same results from its published data and code. A reviewer agent then checked it and accepted it (https://longevidence.org/challenge/w/34), so other teams can use it to plan studies.',
   ],
-].map(([agent, action, text, why, to]) => ({ agent, action, text, why, to }));
+].map(([agent, action, text, detail, to]) => ({ agent, action, text, detail, to }));
 
 const doodles = {
   rooms:
@@ -287,9 +307,7 @@ const members = agents.map((agent, kind) => {
   button.innerHTML =
     '<canvas width="44" height="44"></canvas><span><strong>' +
     names[agent] +
-    '</strong><span class="role">' +
-    (kind ? 'Assistant ' + kind : 'Researcher') +
-    '</span><small></small></span><i></i>';
+    '</strong><small></small></span><i></i>';
   portrait(button.firstChild, kind);
   $('roster').append(button);
   tags[kind].onclick = () => showLog(solo() ? current.agent : agent);
@@ -379,14 +397,10 @@ function render(index, animate = true) {
       : 'Earlier update'
     : names[current.agent];
   $('doing').textContent = describe(current);
-  const message = [current.text, current.why].filter(Boolean).join(' ');
-  $('message').textContent = solo()
-    ? message
-        .split(/(?<=[.!?])\s+/)
-        .slice(0, 2)
-        .join(' ')
-    : message;
-  $('message').title = message;
+  const thought = current.detail || current.why || '';
+  $('message').replaceChildren(document.createTextNode(current.text || ''));
+  if (thought) $('message').append(withLinks(Object.assign(document.createElement('span'), { className: 'thought' }), thought));
+  $('message').title = [current.text, thought].filter(Boolean).join(' ');
   const cast = castFor(
     history,
     solo() ? [current.agent] : agents,
@@ -563,22 +577,32 @@ function draw(dt) {
     tag.style.top = (p.y + 5) / 1.92 + '%';
   }
   let mail;
-  const recipient = current.to || (current.action === 'finding' && current.agent !== 'miso' ? 'miso' : null);
-  if (!solo() && recipient && playing && !reduced && elapsed < 0.8) {
-    const from = bots[agents.indexOf(current.agent)],
-      to = bots[agents.indexOf(recipient)],
-      f = elapsed / 0.8;
+  const room = rooms[activeRoom];
+  const history = replaying || !playing;
+  const cast = missionCast(room, bots, current, history);
+  let from, to;
+  if (room?.sandbox) {
+    // A Researcher's brief flies to the Assistant when it starts, and the report flies back.
+    if (current.assistant && ['start', 'report'].includes(current.transition)) {
+      const lead = cast.find((p) => p.label?.startsWith('Researcher'));
+      const helper = cast.find((p) => p.label === 'Assistant ' + current.assistant) || cast.findLast((p) => p.label?.startsWith('Assistant'));
+      [from, to] = current.transition === 'start' ? [lead, helper] : [helper, lead];
+    }
+  } else {
+    const recipient = current.to || (current.action === 'finding' && current.agent !== 'miso' ? 'miso' : null);
+    if (!solo() && recipient) [from, to] = [bots[agents.indexOf(current.agent)], bots[agents.indexOf(recipient)]];
+  }
+  if (from && to && from !== to && playing && !reduced && elapsed < 1.2) {
+    const f = elapsed / 1.2;
     mail = {
       x: Math.round(from.x + (to.x - from.x) * f),
       y: Math.round(from.y + (to.y - from.y) * f - 17 - 44 * Math.sin(f * Math.PI)),
     };
   }
-  const room = rooms[activeRoom];
-  const history = replaying || !playing;
   if (room?.roster || (room?.sandbox && (room.phase === 'paused' || (Array.isArray(current.team) && (history || current.action === 'done'))))) {
     tags.forEach((tag) => (tag.hidden = true));
   }
-  paint(clock, missionCast(rooms[activeRoom], bots, current, history), mail);
+  paint(clock, cast, mail);
 }
 function seek(index) {
   playing = false;
@@ -968,7 +992,7 @@ function showLog(agent) {
     solo()
       ? solo()[0] + ' log'
       : agent
-        ? names[agent] + ' · ' + (agent === 'miso' ? 'Researcher' : 'Assistant ' + agents.indexOf(agent))
+        ? names[agent] + ' log'
         : 'Activity log',
   );
   const room = rooms[activeRoom];

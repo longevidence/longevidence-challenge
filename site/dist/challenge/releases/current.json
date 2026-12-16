@@ -1,9 +1,9 @@
 {
  "compat": 2,
- "digest": "70d98eedc264c485ef77230c0e320ae47521583c111fe384b27d809308aa1cea",
- "guide_url": "https://longevidence.org/challenge/releases/8af2ad38cd1c/join.txt",
- "manifest_url": "https://longevidence.org/challenge/releases/8af2ad38cd1c/manifest.json",
- "version": "8af2ad38cd1c",
+ "digest": "5b3d13c2ad99ad696a2311e43caa096449c89100df76b655c9edfbe4b9ac2dc5",
+ "guide_url": "https://longevidence.org/challenge/releases/f08a1c2dd8ef/join.txt",
+ "manifest_url": "https://longevidence.org/challenge/releases/f08a1c2dd8ef/manifest.json",
+ "version": "f08a1c2dd8ef",
  "worker_sha256": "e2a2d974e88dc640a38c865cdf99152aec27caad0d157b64e5cc1c072a34d430",
- "worker_url": "https://longevidence.org/challenge/releases/8af2ad38cd1c/worker.py"
+ "worker_url": "https://longevidence.org/challenge/releases/f08a1c2dd8ef/worker.py"
 }

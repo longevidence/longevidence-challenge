@@ -46,6 +46,9 @@ class Landing(test_accounts.Fixture):
             'Accept': 'text/html', 'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate', **(headers or {})})
         with urllib.request.urlopen(request) as r:
             self.html = r.read()
+            view = re.search(rb'data-view="([0-9a-f]{32})"', self.html)
+            if view:
+                self.assertEqual(self.send('$pageview', view=view[1].decode())[0], 202)
             return r.status, r.headers
 
     def test_documents_and_clicks_are_counted_once(self):
@@ -226,7 +229,7 @@ class Acquisition(unittest.TestCase):
     def test_confirmation(self):
         h = {'Sec-Fetch-Dest':'document','Sec-Fetch-Mode':'navigate'}
         with patch.object(landing,'TOKEN','test'), patch.object(landing,'pending',queue.Queue()) as events:
-            token = landing.document(landing.ORIGINS[0], '/science?q=private', h, '8.8.8.8')
+            token = landing.document(landing.ORIGINS[0], '/challenge/t/848', h, '8.8.8.8')
             self.assertTrue(events.empty())
             for _ in range(2):
                 landing.followup({'event':'$pageview','view':token})
@@ -243,7 +246,8 @@ class Acquisition(unittest.TestCase):
     def test_visit_retains_acquisition(self):
         h = {'Sec-Fetch-Dest':'document','Sec-Fetch-Mode':'navigate','Referer':'https://news.example.org/story'}
         with patch.object(landing,'TOKEN','test'), patch.object(landing,'pending',queue.Queue()) as events, patch.object(landing,'_visits',landing.collections.OrderedDict()):
-            landing.document(landing.ORIGINS[0], '/challenge/?utm_campaign=trial', h, '8.8.8.8')
+            token = landing.document(landing.ORIGINS[0], '/challenge/?utm_campaign=trial', h, '8.8.8.8')
+            landing.followup({'event':'$pageview','view':token})
             landing.capture('$pageview', {}, '/science/network', '8.8.8.8', {})
             first, second = [events.get_nowait()['properties'] for _ in range(2)]
             self.assertEqual(first['$session_id'], second['$session_id'])

@@ -938,7 +938,11 @@ class Handler(BaseHTTPRequestHandler):
         if kind is None:
             return handle()
         ratelimit.traffic.add('requests')
-        wait = ratelimit.buckets.take(kind, client_ip(self))
+        address = client_ip(self)
+        authorization = self.headers.get('Authorization')
+        if kind == 'public_api' and authorization:
+            kind = 'key_check'
+        wait = ratelimit.buckets.take(kind, address)
         if wait:
             ratelimit.traffic.add('limited')
             self.close_connection = True
@@ -948,6 +952,22 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return self.send(503, {'error': 'The server is busy. Try again in a few seconds.'}, extra={'Retry-After': '3'})
         try:
+            if kind == 'key_check':
+                try:
+                    with db() as c:
+                        account = accounts.by_key(c, authorization, record_usage=False)
+                except engine.Rejected as exc:
+                    self.close_connection = True
+                    return self.send(exc.code, {'error': str(exc)})
+                except sqlite3.OperationalError:
+                    self.close_connection = True
+                    return self.send(503, {'error': 'Account lookup busy.'}, extra={'Retry-After':'3'})
+                wait = ratelimit.buckets.take('agent_api', account['id'])
+                if wait:
+                    ratelimit.traffic.add('limited')
+                    self.close_connection = True
+                    return self.send(429, {'error': 'Account read limit reached.'},
+                                     extra={'Retry-After': str(wait)})
             handle()
         finally:
             ratelimit.inflight.release()

@@ -109,6 +109,9 @@ class Timeline:
         frame = dict(team=list(self.active.values()))
         if actor is not None:
             frame['assistant'] = actor
+            # The viewer draws a brief passing to the Assistant on start and the report going back.
+            if transition in ('start', 'report'):
+                frame['transition'] = transition
             if transition in ('report', 'stop'):
                 del self.active[uid]
                 if transition == 'report':

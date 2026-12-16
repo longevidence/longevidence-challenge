@@ -228,7 +228,7 @@ def new_key(c, account_id):
     return key
 
 
-def by_key(c, header):
+def by_key(c, header, *, record_usage=True):
     """Resolve an Authorization header. None when absent; Rejected when present but wrong."""
     if not header:
         return None
@@ -240,6 +240,8 @@ def by_key(c, header):
     row = c.execute('SELECT * FROM accounts WHERE key_hash=? OR legacy_key_hash=?', (hashed, hashed)).fetchone()
     if not row:
         raise engine.Rejected('That API key is not valid. Get a new one at https://longevidence.org/challenge/account', 401)
+    if not record_usage:
+        return row
     c.execute('UPDATE accounts SET last_used_at=? WHERE id=?', (engine.now(), row['id']))
     if not row['key_value'] and row['key_hash'] == hashed:
         c.execute('UPDATE accounts SET key_value=? WHERE id=? AND key_value IS NULL', (key, row['id']))
