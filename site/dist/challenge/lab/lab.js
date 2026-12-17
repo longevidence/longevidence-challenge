@@ -1228,11 +1228,26 @@ window.receiveFeed = (snapshot) => {
   }
   if (Object.keys(changes).length) window.loadRooms(changes);
   lastFeed = { rooms: incoming, events: cli };
+  markReady();
 };
+// The page stays behind a spinner (lab.css) until the first real view is laid out,
+// so a reload goes straight to the rooms without the demo or an empty state flashing first.
+function markReady() {
+  if (document.documentElement.classList.contains('ready')) return;
+  if (overview) {
+    tileRooms();
+    drawTiles(clock);
+  }
+  document.documentElement.classList.add('ready');
+}
+document.fonts?.ready.then(() => overview && tileRooms());
 window.connectionStatus = (status) => {
+  const changed = $('connection').hidden !== !status;
   $('connection').textContent = status;
   $('connection').hidden = !status;
   document.documentElement.classList.toggle('disconnected', !!status);
+  // The banner pushes the rooms down, so retile when it comes or goes.
+  if (changed && overview) tileRooms();
 };
 async function syncRooms() {
   try {
@@ -1243,11 +1258,14 @@ async function syncRooms() {
     });
     if (response.status !== 304) {
       if (!response.ok) throw new Error();
-      window.receiveFeed(await response.json());
+      const snapshot = await response.json();
+      window.connectionStatus('');
+      window.receiveFeed(snapshot);
       tag = response.headers.get('ETag');
     }
     window.connectionStatus('');
   } catch {
+    markReady();
     if (activeRoom === 'demo' && !overview) {
       window.connectionStatus('');
       $('mode').textContent = 'Offline demo';
@@ -1399,7 +1417,6 @@ function showRooms() {
   $('roomTitle').textContent = 'Longevidence Lab';
   $('mosaic').classList.toggle('fewRooms', open.length < 5);
   $('mosaic').dataset.count = open.length;
-  tileRooms();
   for (const [id, tile] of tiles) {
     if (!open.includes(id)) {
       tile.card.remove();
@@ -1467,6 +1484,7 @@ function showRooms() {
       ? 'Waiting for quota. Work resumes automatically when the budget allows.'
       : latest?.text || room.title;
   }
+  tileRooms();
   drawTiles(0);
 }
 function selectRoom(id) {
@@ -1562,11 +1580,13 @@ if (!navigator.onLine && rooms.demo) {
 } else if (remote) {
   window.connectionStatus('Connecting to ' + (window.pocketRemote || location.host) + '…');
   if (!window.pocketDesktop) syncRooms();
+  setTimeout(markReady, 8000);
 } else if (followCLI) {
   $('mode').classList.add('live');
   $('credit').textContent = 'Local session · Updates from your CLI agent';
   sync();
 }
+if (!remote || !navigator.onLine) markReady();
 setInterval(tick, 100);
 
 // Keep native webviews and exported recordings independent of the installed web app.

@@ -1997,3 +1997,26 @@ input, select, textarea, code, pre, kbd { font-family: Nunito, sans-serif; }
   max-width: 42%;
   font-size: clamp(11px, 2.3cqw, 18px);
 }
+
+/* Until the first view is ready, show only a spinner. lab.js adds .ready. */
+html:not(.ready) body > * {
+  visibility: hidden;
+}
+html:not(.ready) body::after {
+  content: '';
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 30px;
+  height: 30px;
+  margin: -18px 0 0 -18px;
+  border: 3px solid var(--line);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  animation: labSpin 0.8s linear infinite;
+}
+@keyframes labSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
