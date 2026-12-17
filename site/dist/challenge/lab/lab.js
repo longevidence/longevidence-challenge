@@ -8,6 +8,7 @@ const robotId = (agent) => robots.findIndex(([name]) => name.toLowerCase() === a
 const actions = {
   ...Object.fromEntries(Object.entries(modelStations).map(([id, s]) => [id, s.title])),
   idle: 'Standing by',
+  wait: 'Waiting for quota',
   goal: 'Setting the goal',
   search: 'Searching the web',
   assign: 'Delegating',
@@ -155,7 +156,7 @@ const doodles = {
 };
 function icon(key) {
   if (modelStations[key]) key = 'test';
-  key = { goal: 'board', finding: 'check', done: 'check' }[key] || key;
+  key = { goal: 'board', finding: 'check', done: 'check', wait: 'idle' }[key] || key;
   return (
     '<svg class="inkIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
     doodles[key] +
@@ -237,7 +238,7 @@ function missionCast(room, fallback, event = room?.events?.at(-1), replay = fals
       kind: number % robots.length,
       action: submitted ? 'done' : number === actor ? activity(event).action : 'think',
     }));
-  } else if (room.phase === 'paused') return [];
+  } else if (room.phase === 'paused') people = [{ name: 'Researcher', action: 'wait' }];
   if (!Array.isArray(people)) return fallback;
   const columns = Math.min(4, people.length);
   const cast = people.map(({ name, action, kind }, i) => ({
@@ -507,7 +508,7 @@ function listUpdates() {
 // Allocate the closest side of the room first. On ties, the first robot
 // there keeps its place. Each column fits one 55px work area and name tag.
 const stationOf = (action) =>
-  ['cell', 'fold', 'sequence', 'search', 'test', 'write', 'think', 'goal', 'finding', 'assign', 'done', 'idle'].includes(action)
+  ['cell', 'fold', 'sequence', 'search', 'test', 'write', 'think', 'goal', 'finding', 'assign', 'done', 'idle', 'wait'].includes(action)
     ? action
     : modelStations[action] ? 'test' : 'idle';
 function workSpots(team) {
@@ -526,6 +527,7 @@ function workSpots(team) {
     assign: [132, [2, 1, 3]],
     done: [136, [2, 1, 3]],
     idle: [136, [1, 3, 2]],
+    wait: [146, [1, 2, 3]],
   };
   const spots = new Map(),
     taken = new Set();

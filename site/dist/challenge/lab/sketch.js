@@ -111,7 +111,8 @@ function drawSketchRobot(c, kind, x, y, t, action, flip = false) {
   const glance = !walk && time % 7.3 > 6.4;
   for (const side of [-1, 1]) {
     const stride = walk ? wave(10, side * 6.2) : side * (4.5 + (kind % 3));
-    const foot = walk ? Math.min(0, wave(10, side * 4)) : -lift;
+    const tap = action === 'wait' && side > 0 && time % 1.1 < 0.25 ? 1.8 : 0;
+    const foot = walk ? Math.min(0, wave(10, side * 4)) : -lift - tap;
     const knee = [side * 1.6 + stride * 0.45 + (walk || cheer ? 1.6 : 0), hip + 5];
     tube([side * 1.8, hip, ...knee, stride, foot - 1.6], 3);
     dot(...knee, 0.9, white, ink, 0.8);
@@ -128,7 +129,7 @@ function drawSketchRobot(c, kind, x, y, t, action, flip = false) {
   c.save();
   c.translate(lean, neck);
   c.rotate(
-    (action === 'think' ? -0.19 : action === 'write' ? 0.18 : -Math.sign(offset) * 0.09) +
+    (action === 'think' ? -0.19 : action === 'write' || action === 'wait' ? 0.18 : -Math.sign(offset) * 0.09) +
       wave(3, 0.04) -
       (glance ? 0.16 : 0),
   );
@@ -162,7 +163,7 @@ function drawSketchRobot(c, kind, x, y, t, action, flip = false) {
     const a = 3.55 * s;
     if (kind === 0 || kind === 3) dot(a, -7, kind === 0 ? 3.2 : 3.6, white, ink, 0.95);
     if (cheer) curve(a - 1.6, -7, a, -10, a + 1.6, -7, ink, 1.2);
-    else if (time % 3.8 > 3.56) line(a - 1.1, -7, a + 1.1, -7, ink, 1.2);
+    else if (time % 3.8 > 3.56 || (action === 'wait' && !glance)) line(a - 1.1, -7 + (action === 'wait' ? 0.4 : 0), a + 1.1, -7 + (action === 'wait' ? 0.4 : 0), ink, 1.2);
     else dot(a + look, -7 + (action === 'think' ? -0.7 : 0), kind === 3 ? 1.7 : 1.04, ink, ink, 0);
   }
   if (kind === 0) line(-0.5, -7, 0.5, -7, ink, 1);
@@ -247,6 +248,12 @@ function drawSketchRobot(c, kind, x, y, t, action, flip = false) {
     rest();
     arm(1, 12, -13 + wave(5, 3));
     sketchMail(p, 17, -20 - (step % 12) * 2);
+  } else if (action === 'wait') {
+    // Out of quota: hands together, thumbs going round and round.
+    const a = time * 5;
+    arm(-1, -1.5 + Math.cos(a) * 1.6, -12 + Math.sin(a) * 1.6);
+    arm(1, 1.5 - Math.cos(a) * 1.6, -12 - Math.sin(a) * 1.6);
+    if (time % 6 > 4.2) for (let i = 0; i < 2; i++) path([10 + i * 4, -30 - i * 4, 13 + i * 4, -30 - i * 4, 10 + i * 4, -27 - i * 4, 13 + i * 4, -27 - i * 4], ink, 0.8);
   } else if (action === 'idle') {
     // Standing by still means tinkering: tap through a tablet and glance up.
     box(6, -22, 11, 14, white, ink, 1.2);
