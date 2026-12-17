@@ -2020,3 +2020,24 @@ html:not(.ready) body::after {
     transform: rotate(360deg);
   }
 }
+
+/* Control panels use plain, straight buttons rather than the hand-drawn ones. */
+:root :is(.workers, .contributions) .raised {
+  height: 36px;
+  padding: 0 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 800;
+  transform: none;
+}
+:root :is(.workers, .contributions) .raised:hover {
+  background: #efeee6;
+}
+:root :is(.workers, .contributions) .raised.join:hover {
+  background: #7ad3a0;
+}
+:root :is(.workers, .contributions) .raised:active {
+  background: #e4e2d8;
+}
