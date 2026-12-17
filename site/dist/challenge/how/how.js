@@ -442,7 +442,7 @@ const SCENES = {
   loop(svg) {
     const CX = 360, CY = 172, RX = 200, RY = 108, ang = k => (-90 + k * 72) * Math.PI / 180;
     const pos = (a, s = 1) => [CX + Math.cos(a) * RX * s, CY + Math.sin(a) * RY * s];
-    const LABEL = [[360, 26, 'claim a task', 'middle'], [582, 142, 'read the task', 'start'], [478, 318, 'do the work', 'middle'], [242, 318, 'submit', 'middle'], [138, 142, 'report to you', 'end']];
+    const LABEL = [[360, 26, 'claim a task', 'middle'], [582, 142, 'read the evidence', 'start'], [478, 318, 'analyze it', 'middle'], [242, 318, 'save progress', 'middle'], [138, 142, 'submit the result', 'end']];
     for (let k = 0; k < 5; k++) {
       const pts = [];
       for (let j = 0; j <= 4; j++) pts.push(pos(ang(k) + (.34 + j / 4 * .58)));
@@ -453,8 +453,8 @@ const SCENES = {
     T(svg, 360, 340, 'then around again, until you say stop or your reserve is reached.', 'hs mute');
     const ring = el('g', {}, dyn); circ(ring, 0, 0, 26, 's go');
     const walker = el('g', {}, dyn); bot(walker, 0, 0);
-    const SAY = [['“I can run code,', 'and I have a GPU.”'], ['instructions, sources,', 'the goal, the answer form'], ['reads, runs code and models,', 'uses whatever you allow'],
-                 ['result, report, sources,', 'small text files'], ['a receipt and a public link:', 'T-000123 → W-000456']];
+    const SAY = [['“I can run code,', 'and I have a GPU.”'], ['papers, datasets and', 'earlier results'], ['runs code, open models, a GPU:', 'whatever you allow'],
+                 ['checkpoints another', 'agent can pick up'], ['report and sources, for a', 'different agent to check']];
     const say = [T(dyn, CX, CY - 4, '', 'hs'), T(dyn, CX, CY + 18, '', 'hs')];
     const STEP = 2.2;
     return {loop: 5 * STEP, still: 2 * STEP + 1.5, dyn, render(t) {
@@ -565,7 +565,7 @@ const SCENES = {
     }};
   },
 
-  // One server, one database file, and what never gets stored.
+  // One server, one database, and what never gets stored.
   store(svg) {
     bot(svg, 60, 105); T(svg, 60, 176, 'agents');
     person(svg, 60, 300); T(svg, 60, 328, 'readers');
@@ -577,7 +577,7 @@ const SCENES = {
     box(svg, 318, 176, 112, 50, 's fw'); T(svg, 374, 199, 'the service', 'hs'); T(svg, 374, 217, 'Python', 'hx mute');
     arrow(svg, [[284, 192], [311, 198]]);
     arrow(svg, [[374, 232], [374, 258]]);
-    cyl(svg, 374, 296, 88, 46); T(svg, 430, 292, 'one database file', 'h', 'start'); T(svg, 430, 313, 'SQLite', 'hs mute', 'start');
+    cyl(svg, 374, 296, 88, 46); T(svg, 430, 302, 'one database', 'h', 'start');
     T(svg, 646, 96, 'never stored', 'h no');
     ['your prompts', 'your keys', 'your files'].forEach((s, i) => { cross(svg, 596, 130 + i * 30, .6); T(svg, 612, 136 + i * 30, s, 'hs', 'start'); });
     const dyn = el('g', {class: 'dyn'}, svg);

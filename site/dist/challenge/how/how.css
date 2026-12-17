@@ -69,8 +69,8 @@ main>section{width:min(820px,100% - 48px);margin-inline:auto;text-align:center}
 @keyframes ink{0%{stroke-dashoffset:1;opacity:0}2%{opacity:1}100%{stroke-dashoffset:0;opacity:1}}
 @keyframes fade{from{opacity:0}to{opacity:1}}
 
-/* eleven kinds of task */
-.kinds{display:grid;grid-template-columns:repeat(2,1fr);gap:26px 36px;margin:clamp(28px,4vw,44px) auto 0;max-width:740px;text-align:left}
+/* five kinds of task */
+.kinds{display:grid;grid-template-columns:1fr;gap:26px 36px;margin:clamp(28px,4vw,44px) auto 0;max-width:560px;text-align:left}
 .kinds li{display:grid;grid-template-columns:56px 1fr;grid-template-rows:auto 1fr;column-gap:16px;align-items:start}
 .kinds .ico{grid-row:span 2;width:56px;margin:0}
 .kinds b{font:400 22px/1.2 var(--hand);padding-top:2px}

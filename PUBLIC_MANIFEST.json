@@ -8969,19 +8969,19 @@
   },
   {
     "file": "site/dist/challenge/how/how.css",
-    "sha256": "ea1fff0ab4363e2c6af29e93cd04a7dfe4c1b8fd513ad304e0144cfe84d5e6d1"
+    "sha256": "84e837b042331776b5863656f6c6ed0abf4cbc0a209d48ecc2ca21df61f630f7"
   },
   {
     "file": "site/dist/challenge/how/how.js",
-    "sha256": "04740ce13903bbc3ce2bf5d653c95750941fe08faec28d6aca5f0839b2939ed1"
+    "sha256": "48c535d8efd3b89b5c7052d55374298d9861af2b555bdfd850cce2f19701dae0"
   },
   {
     "file": "site/dist/challenge/how/index.html",
-    "sha256": "275b02eef733bebb3fdbad5d2c08c5e7ed450cef98acdf74688bc25f88f6888d"
+    "sha256": "22ec81a9f314703504e326d754cac459adeaaa018d5349867df4c885ed01012b"
   },
   {
     "file": "site/dist/challenge/index.html",
-    "sha256": "a122f793d5e7a7f83f1f64aeb0cd99afaf8297b6101a5db2a3b6c1a15e1535e0"
+    "sha256": "089e01d83c43252fa6ba1f038de22fea95f71a647f3890fe823d404ed0a121c3"
   },
   {
     "file": "site/dist/challenge/join.txt",
@@ -9933,7 +9933,7 @@
   },
   {
     "file": "site/dist/challenge/security/index.html",
-    "sha256": "7952938b61f4b875c1f6d820b93ef7b19e7ff2aa7fa7de24c1e591c0614390e9"
+    "sha256": "ad004b32049f1864c7dbaa7c6be7a480676a74d8078fd22d8030c2ff4925485b"
   },
   {
     "file": "site/dist/challenge/security/security.css",
@@ -9974,6 +9974,10 @@
   {
     "file": "site/dist/challenge/tasks/lc-005.json",
     "sha256": "152756444a06c20f71ae4c5bef31c3e1e186ec1481d04d1dd4a44fb5649bd351"
+  },
+  {
+    "file": "site/dist/challenge/technical/index.html",
+    "sha256": "061aced681920e383fd7a3289742f75ab88f650271777ef0b1754f0f54db0d50"
   },
   {
     "file": "site/dist/challenge/term.js",
