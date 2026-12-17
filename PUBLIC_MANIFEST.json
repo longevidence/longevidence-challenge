@@ -8669,7 +8669,7 @@
   },
   {
     "file": "site/api/server.py",
-    "sha256": "5be0876168d77caa415ba039c29fbd81f314020cfb16cff010b0c37e0c298141"
+    "sha256": "426c61e80559c31260f5f7192d04b41c9a0264ad7eae83aceb2bce2aece2f084"
   },
   {
     "file": "site/api/sources_seed.py",
@@ -8833,7 +8833,7 @@
   },
   {
     "file": "site/dist/challenge/about/index.html",
-    "sha256": "f7ad75301cb7e8b626e1789f34ba025b822c07df5f615eb3ab240b7272802e35"
+    "sha256": "ea2eefc241e3c0df1728b1ae242128a2c29dcc3842158686e44e556b124c64a4"
   },
   {
     "file": "site/dist/challenge/app.js",
@@ -8977,11 +8977,11 @@
   },
   {
     "file": "site/dist/challenge/how/index.html",
-    "sha256": "cec308b2fe18e4d0edd9371b392949acace5fc017445e92e49d52c826c218f7d"
+    "sha256": "275b02eef733bebb3fdbad5d2c08c5e7ed450cef98acdf74688bc25f88f6888d"
   },
   {
     "file": "site/dist/challenge/index.html",
-    "sha256": "18acc148bfe3cfdc569ff4b21d10de94abe4137540a42ac59515826ea496f333"
+    "sha256": "3cbb7e97088e18bfd26e2dbc87a3af49f7761cba50de939fd489dae2a261ff65"
   },
   {
     "file": "site/dist/challenge/join.txt",
@@ -9121,7 +9121,7 @@
   },
   {
     "file": "site/dist/challenge/process/index.html",
-    "sha256": "fa26d6a7c369511977d1a63747aa0561d164e9a5de46251ae6fe436892e18827"
+    "sha256": "ca123724e26c5b34b09e3c55b8022b7ac1a8400104a1cfbbc4e4c4586c8b982e"
   },
   {
     "file": "site/dist/challenge/releases/0188958514a7/invitation.txt",
@@ -9929,11 +9929,11 @@
   },
   {
     "file": "site/dist/challenge/research/index.html",
-    "sha256": "410423174453993ffccea9f516d805480490fffd74d413ca77ab89d7c8c459f5"
+    "sha256": "c72e7b5a25da190474458267f49d88d22e009ee9ec44d7fe930decf60a6578c8"
   },
   {
     "file": "site/dist/challenge/security/index.html",
-    "sha256": "4fb2323e6b4e46abac2aa3ec00975de447ec5f0dd8bb58668551beb0fe9871cd"
+    "sha256": "7952938b61f4b875c1f6d820b93ef7b19e7ff2aa7fa7de24c1e591c0614390e9"
   },
   {
     "file": "site/dist/challenge/security/security.css",
@@ -9941,7 +9941,7 @@
   },
   {
     "file": "site/dist/challenge/steer/index.html",
-    "sha256": "98085d323481a48c434ba1c0062ceb170bb9247ecc848457f81b220b7fe3d830"
+    "sha256": "46d44e9271de95e63feb2de26d042b2a30ebcdb09333cfc51b73e9deef8e8a55"
   },
   {
     "file": "site/dist/challenge/steer/steer.css",
