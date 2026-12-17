@@ -326,7 +326,7 @@ class Routes(unittest.TestCase):
                 return e.code, e.read().decode()
 
     def test_public_routes(self):
-        code, page = self.get('/science?focus=m:cryo-sim&lens=priorities')
+        code, page = self.get('/science?view=tree&focus=m:cryo-sim&lens=priorities')
         self.assertEqual(code, 200)
         self.assertIn('Computational cryoprotectant discovery', page)
         self.assertIn('"focus":"m:cryo-sim"', page)

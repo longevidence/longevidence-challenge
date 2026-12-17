@@ -33,8 +33,8 @@ def link(**kwargs):
 
 
 def roadmap_link(goal=''):
-    """The tree at /science; a goal highlights its questions there."""
-    return PAGE+('?'+esc(urlencode({'goal':goal})) if goal else '')
+    """The tree at /science?view=tree; a goal highlights its questions there."""
+    return PAGE+'?'+esc(urlencode(dict(view='tree',**({'goal':goal} if goal else {}))))
 
 
 def badge(row):
@@ -121,8 +121,8 @@ def nav(active='', params=None):
     params=params or {}
     goal={'goal':params['goal']} if params.get('goal') else {}
     shared={k:v for k,v in params.items() if k not in ('kind','view','focus','offset') and v}
-    urls = [('tree','Tree',roadmap_link(goal.get('goal',''))),('questions','Questions',link(view='questions',**goal)),
-            ('graph','Graph',link(**dict(shared,view='graph'))),('list','Resources',link(view='list',**shared))]
+    urls = [('graph','Graph',link(**dict(shared,view='graph'))),('tree','Tree',roadmap_link(goal.get('goal',''))),
+            ('questions','Questions',link(view='questions',**goal)),('list','Resources',link(view='list',**shared))]
     ident={'list':' id="to-list"'} if active=='graph' else {}
     tabs='<nav class="kb-nav" aria-label="Science views">'+''.join(
         f'<a href="{url}"{ident.get(key,"")} aria-current="{str(key==active).lower()}">{name}</a>'

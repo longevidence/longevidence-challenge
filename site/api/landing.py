@@ -84,15 +84,15 @@ def page_path(path, args):
         if path != '/science':
             return '/science/record'
         view = args.get('view')
-        if view in ('graph', 'network'):
-            return '/science/graph'
         if args.get('q'):
             return '/science/search'
         if view == 'list' or args.get('kind'):
             return '/science/library'
         if view == 'questions':
             return '/science/questions'
-        return path
+        if view == 'tree':
+            return '/science/tree'
+        return '/science/graph'
     if path.startswith('/challenge/invite/'):
         return '/challenge/invite'
     if path.startswith(('/challenge/admin', '/challenge/auth/','/challenge/api/')):

@@ -8597,11 +8597,11 @@
   },
   {
     "file": "site/api/knowledge_views.py",
-    "sha256": "ada3b210b9c26d8283f902e5104e67133029bdd0043a84f1e6930a0a89093330"
+    "sha256": "0facc2c81560f4a603dad92f875a0c146ac2ae7c380b92c894eeb8bcb3cdd9d0"
   },
   {
     "file": "site/api/landing.py",
-    "sha256": "fa95f82f53d6d8c42197975022318a7ab6abc6d5fc3f1101bc4fb80a575a2b60"
+    "sha256": "122d5d47758206d682b2069d56ae3cf26240e38e26bc2771809e38556e359c3c"
   },
   {
     "file": "site/api/live_views.py",
@@ -8653,7 +8653,7 @@
   },
   {
     "file": "site/api/science.py",
-    "sha256": "f0cdc15dd6eb281d1a4d018cb6ea3c3f88ade98fd2ec0a4123ac4903453a695e"
+    "sha256": "5188e4a51fa979f797967821c49e58cefb5b5e2aac610a88133463895714847a"
   },
   {
     "file": "site/api/scientific_memory.py",
@@ -8697,7 +8697,7 @@
   },
   {
     "file": "site/api/test_engine.py",
-    "sha256": "11f8395ea2c7426f433f87eafcfe844ef875429f4140961565a96a7e4b7981d2"
+    "sha256": "e559c73495aa3ba1e2290ac98294ae5ec70ceb32b00512859c4dbaf00047a089"
   },
   {
     "file": "site/api/test_handoffs.py",
@@ -8737,7 +8737,7 @@
   },
   {
     "file": "site/api/test_mission_pilot.py",
-    "sha256": "51d7f26322780702203863b934333a766f6ccd7d6dab26ef52d8af19fefb4490"
+    "sha256": "76f4c565ef7b3dc73725d683798075b54247c0f8cf4facf958fc5be998e42987"
   },
   {
     "file": "site/api/test_missions.py",
@@ -8745,7 +8745,7 @@
   },
   {
     "file": "site/api/test_portfolio.py",
-    "sha256": "ad8f591749be28e60ff34e664eca04e59053cdb72d09720e06e9aece8e5b1e18"
+    "sha256": "635363cc629a3704a396c11f37a5887aa5328a97c74226b99429097683d1a87a"
   },
   {
     "file": "site/api/test_quota.py",
@@ -8769,7 +8769,7 @@
   },
   {
     "file": "site/api/work_views.py",
-    "sha256": "c3935ccf78815e14c1d23210a0f40c43a80147dbc81d94d869bbcbdc22979821"
+    "sha256": "e98a7d38b454a4ab8a0bd5c7077158cec6459ff398124c6497e70f23ca966138"
   },
   {
     "file": "site/deploy/add-api-route.py",
@@ -8993,7 +8993,7 @@
   },
   {
     "file": "site/dist/challenge/knowledge.js",
-    "sha256": "768bb4934eef188158ef5e53f14e8f8c291c2e5be5d6e24963edbcf7d873c7f2"
+    "sha256": "f3098bad8a0b79b83856dcbc978c5d013e4b61b4a007f7bbae90a205712bbaa3"
   },
   {
     "file": "site/dist/challenge/lab/flask.svg",
@@ -9101,7 +9101,7 @@
   },
   {
     "file": "site/dist/challenge/map.js",
-    "sha256": "1b44456978091e8d7a0a6f551cb563c328392c912648d5dd0231433efc22a0cf"
+    "sha256": "5901451f8f072ba2a23b3078394085f9092cf65b6295d1d0a72a4b12f9af159a"
   },
   {
     "file": "site/dist/challenge/measure.js",

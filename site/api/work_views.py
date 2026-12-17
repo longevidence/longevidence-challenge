@@ -526,7 +526,7 @@ def tree_url(**params):
     """A tree URL under /science. The default lens and empty values are left out."""
     from urllib.parse import urlencode
     query = {k: v for k, v in params.items() if v and not (k == 'lens' and v == 'landscape')}
-    return '/science' + ('?' + E(urlencode(query)) if query else '')
+    return '/science?' + E(urlencode(dict(view='tree', **query)))
 
 
 def map_landscape(c, data, focus, view, goal=''):

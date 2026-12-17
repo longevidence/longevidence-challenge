@@ -1,9 +1,9 @@
 """/science: the Research Commons as one app. The URL says which view to show; after the first page the front end
 (knowledge.js) fetches each next view as a fragment (?fragment=1) and swaps it in without a reload.
 
-  /science                     the tree of areas, programs, missions and questions (?goal= ?focus= ?lens=)
+  /science, ?view=graph        every record and its documented links (the first view)
+  /science?view=tree           the tree of areas, programs, missions and questions (?goal= ?focus= ?lens=)
   /science?view=questions      research questions with their latest results
-  /science?view=graph          every record and its documented links
   /science?view=list           resources and search (?q= ?kind= ?goal= ...)
   /science/<ID>                one record; N-… and W-… combine the workflow record with its Commons links
   /science/missions/<slug>     mission pages (portfolio_views)
@@ -19,11 +19,12 @@ import knowledge as kb
 import knowledge_api as api
 
 HEAD = ('<link rel="stylesheet" href="/challenge/knowledge.css?v=20261216b"><link rel="stylesheet" href="/challenge/map.css?v=8">'
-        '<script defer src="/challenge/map.js?v=6"></script><script defer src="/challenge/knowledge.js?v=20261217graph"></script>')
+        '<script defer src="/challenge/map.js?v=7"></script><script defer src="/challenge/knowledge.js?v=20261217first"></script>')
 DESCRIPTION = 'The open graph of aging research: questions, hypotheses, tests and results, and the data behind them.'
 RECORD = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,120}')
 WORKFLOW = re.compile(r'([NW])-0*(\d{1,9})')
 VIEWS = ('questions', 'graph', 'list')
+TREE = ('focus', 'goal', 'lens')
 TITLES = {'questions': 'Research questions', 'graph': 'Research graph', 'list': 'Resources'}
 
 
@@ -66,25 +67,25 @@ def handle(h, path, args, db, page, base):
     import knowledge_views
     import work_views
     key = path[len('/science/'):].strip('/') if path.startswith('/science/') else ''
-    view = args.get('view', '')
+    view = args.get('view', '') or 'graph'
     try:
         if key:
             if not RECORD.fullmatch(key):
                 raise LookupError(key)
             body, title = record(key, args, db, base)
         elif view in VIEWS:
-            body = commons(lambda c: knowledge_views.browser(c, args, base))
+            body = commons(lambda c: knowledge_views.browser(c, dict(args, view=view), base))
             title = TITLES[view]
         else:
             with db() as c:
                 body = work_views.science_tree(c, args.get('focus', '')[:80], args.get('lens', 'landscape')[:20], args.get('goal', '')[:40])
             title = 'Research tree'
     except LookupError:
-        return h.html(404, page('Not found', '<section class="sub-hero"><h1>Not found.</h1><p class="lead"><a class="inline" href="/science">Back to the tree</a></p></section>'))
+        return h.html(404, page('Not found', '<section class="sub-hero"><h1>Not found.</h1><p class="lead"><a class="inline" href="/science">Back to Science</a></p></section>'))
     except ValueError:
         return h.send(400, {'error': 'Invalid query parameters'})
     except Offline as exc:
-        return h.html(503, page('Science', f'<section class="sub-hero"><h1>{exc}.</h1><p class="lead"><a class="inline" href="/science">The tree</a> still works.</p></section>'))
+        return h.html(503, page('Science', f'<section class="sub-hero"><h1>{exc}.</h1><p class="lead"><a class="inline" href="/science?view=tree">The tree</a> still works.</p></section>'))
     except Exception:
         logging.exception('Science view failed')
         return h.send(503, {'error': 'Science view temporarily unavailable'})
@@ -99,13 +100,15 @@ def legacy(path, query):
     p = path.rstrip('/')
     if p == '/science' and q.get('view') == 'network':
         return '/science?' + urllib.parse.urlencode(dict(q, view='graph'))
+    if p == '/science' and q and not q.get('view') and set(q) <= set(TREE):   # tree links from before the graph came first
+        return '/science?' + urllib.parse.urlencode(dict(view='tree', **q))
     if p in ('/knowledge', '/commons', '/challenge/knowledge'):
         if q.get('id'):
             rest = {k: v for k, v in q.items() if k in ('offset',)}
             return '/science/' + urllib.parse.quote(q['id'], safe='') + ('?' + urllib.parse.urlencode(rest) if rest else '')
         view = q.pop('view', '')
         if view == 'roadmap':
-            return '/science' + ('?' + urllib.parse.urlencode({'goal': q['goal']}) if q.get('goal') else '')
+            return '/science?' + urllib.parse.urlencode(dict(view='tree', **({'goal': q['goal']} if q.get('goal') else {})))
         if view == 'map' or q.get('focus'):
             q['view'] = 'graph'
         elif view == 'list' or q.get('q') or q.get('kind'):
@@ -117,7 +120,7 @@ def legacy(path, query):
         if 'view' in q:
             q['lens'] = q.pop('view')
         q = {k: v for k, v in q.items() if k in ('focus', 'goal', 'lens') and v and v != 'landscape'}
-        return '/science' + ('?' + urllib.parse.urlencode(q) if q else '')
+        return '/science?' + urllib.parse.urlencode(dict(view='tree', **q))
     m = re.fullmatch(r'/challenge/([nw])/(\d{1,9})', p)
     if m:
         return '/science/' + (engine.nid if m[1] == 'n' else engine.wid)(int(m[2]))

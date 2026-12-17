@@ -573,12 +573,12 @@ window.mountTree = root => {
   }
 
   function url() {
-    const q = new URLSearchParams();
+    const q = new URLSearchParams({view: 'tree'});
     if (state.goal) q.set('goal', state.goal);
     if (state.active) q.set('focus', state.active.id);
     if (state.view !== 'landscape') q.set('lens', state.view);
     const s = q.toString();
-    return '/science' + (s ? '?' + s : '');
+    return '/science?' + s;
   }
   // Keep the app's own history fields (commonsId) on every entry the tree writes.
   function snapshot() { return Object.assign({}, history.state, {tree: true}); }
@@ -653,7 +653,7 @@ window.mountTree = root => {
   });
   function pop() {
     const q = new URLSearchParams(location.search);
-    if (location.pathname !== '/science' || q.get('view')) return false;
+    if (location.pathname !== '/science' || q.get('view') !== 'tree') return false;
     state.view = q.get('lens') || 'landscape';
     state.goal = goals.has(q.get('goal')) ? q.get('goal') : '';
     lz.querySelectorAll('.lz-views a').forEach(a => a.setAttribute('aria-selected', String(a.dataset.view === state.view)));

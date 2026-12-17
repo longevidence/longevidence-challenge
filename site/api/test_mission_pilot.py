@@ -1000,7 +1000,7 @@ class CryoprotectantPilotTest(unittest.TestCase):
         self.assertIn('cryoprotectant', m_html.lower())
         self.assertNotIn('nvapi-1234567890', m_html)
 
-        code, map_html = self.api('GET', '/science')
+        code, map_html = self.api('GET', '/science?view=tree')
         self.assertEqual(code, 200)
         self.assertIn('Research tree', map_html)
 

@@ -83,7 +83,7 @@
         || navigator.doNotTrack==='1' || navigator.globalPrivacyControl) return;
     const view=params.get('view');
     const choice=url.pathname!=='/science' ? 'record'
-      : view==='graph' ? 'graph'
+      : !view || view==='graph' ? 'graph'
       : params.get('q') ? 'search'
       : view==='list' || params.get('kind') ? 'library'
       : view==='questions' ? 'questions' : 'tree';
@@ -107,7 +107,7 @@
         current=history.state?.commonsId;
         root.replaceChildren();
         const home=document.createElement('a');
-        home.textContent='Back to the tree';
+        home.textContent='Back to Science';
         home.href='/science';
         root.append(home);
       }
@@ -173,7 +173,7 @@
   // Warm two tabs at a time without loading the graph on the homepage.
   const idle=window.requestIdleCallback || (fn=>setTimeout(fn,100));
   if(!navigator.connection?.saveData)idle(async()=>{
-    const tabs=['/science','/science?view=questions','/science?view=list','/science?view=graph'];
+    const tabs=['/science?view=tree','/science?view=questions','/science?view=list'];
     const queue=tabs.map(path=>new URL(path,location.href)).filter(url=>!cache.has(keyOf(url)));
     while(queue.length && !document.hidden){
       await Promise.allSettled(queue.splice(0,2).map(view));
@@ -247,7 +247,7 @@ function mountMap(atlas,navigate,snapshot,camera) {
   }
   function remember(){
     document.getElementById('to-list')?.setAttribute('href',listURL());
-    $('.kb-map-road').href='/science'+(goal.value?'?goal='+goal.value:'');
+    $('.kb-map-road').href='/science?view=tree'+(goal.value?'&goal='+goal.value:'');
     const args=filters();args.set('view','graph');
     history.replaceState(history.state,'','?'+args);
   }
@@ -292,7 +292,7 @@ function mountMap(atlas,navigate,snapshot,camera) {
     message.hidden=!!visible.length;
     message.textContent='No matches. Reset filters to see all records.';
     document.getElementById('to-list')?.setAttribute('href',listURL());
-    $('.kb-map-road').href='/science'+(goal.value?'?goal='+goal.value:'');
+    $('.kb-map-road').href='/science?view=tree'+(goal.value?'&goal='+goal.value:'');
     $('#kind-note').textContent=kind?'Showing '+kind+' records. Reset to include all types.':'';
     layout();
     if(resetView) fit();
@@ -900,7 +900,7 @@ function mountDesk(desk){
       return !row.hidden;
     });
     for(const b of all('.kb-rail button'))b.setAttribute('aria-pressed',String(b.dataset.goal===goal.value));
-    $('.kb-route').href='/science'+(goal.value?'?goal='+goal.value:'');
+    $('.kb-route').href='/science?view=tree'+(goal.value?'&goal='+goal.value:'');
     for(const a of all('.kb-bar .kb-nav a')){
       if(a.textContent==='Commons')continue;
       const url=new URL(a.href);

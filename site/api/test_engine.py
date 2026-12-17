@@ -109,8 +109,9 @@ class Engine(unittest.TestCase):
         for path, target in [('/challenge/knowledge?id=W-000018','/science/W-000018'),
                              ('/knowledge?id=N-000306','/science/N-000306'),
                              ('/knowledge?view=map&goal=treat','/science?goal=treat&view=graph'),
-                             ('/knowledge?view=roadmap&goal=repair','/science?goal=repair'),
-                             ('/challenge/map?view=evidence&focus=q%3A306','/science?focus=q%3A306&lens=evidence'),
+                             ('/knowledge?view=roadmap&goal=repair','/science?view=tree&goal=repair'),
+                             ('/challenge/map?view=evidence&focus=q%3A306','/science?view=tree&focus=q%3A306&lens=evidence'),
+                             ('/science?goal=treat','/science?view=tree&goal=treat'),
                              ('/challenge/n/306','/science/N-000306'),('/challenge/w/18','/science/W-000018'),
                              ('/challenge/missions/cryo','/science/missions/cryo'),
                              ('/challenge/api/kb/search?q=gait%20speed','/api/kb/search?q=gait%20speed'),
@@ -119,7 +120,7 @@ class Engine(unittest.TestCase):
             self.assertEqual((code,headers['Location']),(308,target))
         with patch.object(knowledge, 'DSN',None):
             self.assertEqual(self.req('/science?view=questions')[0],503)
-            self.assertEqual(self.req('/science')[0],200)   # the tree reads only the workflow database
+            self.assertEqual(self.req('/science?view=tree')[0],200)   # the tree reads only the workflow database
             self.assertEqual(self.req('/api/kb')[0],503)
             self.assertEqual(self.req('/mcp',{})[0],503)
             self.assertEqual(self.claim('offline',['hypothesize'])[0],201)
@@ -1022,7 +1023,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(m['funnel']['design_proposed'], 1)
         self.assertEqual(len(m['lab_ready']), 1)
-        code, mhtml, _ = self.req('/science')
+        code, mhtml, _ = self.req('/science?view=tree')
         self.assertEqual(code, 200)
         self.assertIn('Live hypothesis pipeline', mhtml)
         self.assertIn(engine.nid(h['id']), mhtml)
@@ -1065,7 +1066,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(len(m['layers']['intervention']), 1)
         self.assertEqual(m['layers']['intervention'][0]['depends_on'], [q1['id']])
 
-        code, page, _ = self.req('/science')
+        code, page, _ = self.req('/science?view=tree')
         self.assertEqual(code, 200)
         self.assertIn(q2_payload['question'], page)
         self.assertIn(f'"deps":["q:{q1["id"]}"]', page)
@@ -1093,7 +1094,7 @@ class Engine(unittest.TestCase):
         self.assertEqual(m['funnel']['falsified'], 1)
         self.assertEqual(m['funnel']['contested'], 1)
         self.assertTrue(any(g['id'] == h1['id'] and g['reason'] for g in m['graveyard']))
-        code, page, _ = self.req('/science')
+        code, page, _ = self.req('/science?view=tree')
         self.assertEqual(code, 200)
         for h in (h1, h2):
             self.assertIn(f'href="/science/{engine.nid(h["id"])}"', page)
