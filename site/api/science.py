@@ -3,12 +3,12 @@
 
   /science                     the tree of areas, programs, missions and questions (?goal= ?focus= ?lens=)
   /science?view=questions      research questions with their latest results
-  /science?view=network        every record and its documented links
-  /science?view=list           library and search (?q= ?kind= ?goal= ...)
+  /science?view=graph          every record and its documented links
+  /science?view=list           resources and search (?q= ?kind= ?goal= ...)
   /science/<ID>                one record; N-… and W-… combine the workflow record with its Commons links
   /science/missions/<slug>     mission pages (portfolio_views)
 
-Old addresses (/knowledge, /commons, /challenge/map, /challenge/n/…, /challenge/w/…) redirect here permanently.
+Old addresses (?view=network, /knowledge, /commons, /challenge/map, /challenge/n/…, /challenge/w/…) redirect here permanently.
 """
 import logging
 import re
@@ -18,13 +18,13 @@ import engine
 import knowledge as kb
 import knowledge_api as api
 
-HEAD = ('<link rel="stylesheet" href="/challenge/knowledge.css?v=20261216b"><link rel="stylesheet" href="/challenge/map.css?v=7">'
-        '<script defer src="/challenge/map.js?v=5"></script><script defer src="/challenge/knowledge.js?v=20261216science"></script>')
+HEAD = ('<link rel="stylesheet" href="/challenge/knowledge.css?v=20261216b"><link rel="stylesheet" href="/challenge/map.css?v=8">'
+        '<script defer src="/challenge/map.js?v=6"></script><script defer src="/challenge/knowledge.js?v=20261217graph"></script>')
 DESCRIPTION = 'The open graph of aging research: questions, hypotheses, tests and results, and the data behind them.'
 RECORD = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,120}')
 WORKFLOW = re.compile(r'([NW])-0*(\d{1,9})')
-VIEWS = ('questions', 'network', 'list')
-TITLES = {'questions': 'Research questions', 'network': 'Research network', 'list': 'Library'}
+VIEWS = ('questions', 'graph', 'list')
+TITLES = {'questions': 'Research questions', 'graph': 'Research graph', 'list': 'Resources'}
 
 
 class Offline(Exception):
@@ -97,6 +97,8 @@ def legacy(path, query):
     """Where an old Commons or map address now lives, or None."""
     q = {k: v[0] for k, v in query.items()}
     p = path.rstrip('/')
+    if p == '/science' and q.get('view') == 'network':
+        return '/science?' + urllib.parse.urlencode(dict(q, view='graph'))
     if p in ('/knowledge', '/commons', '/challenge/knowledge'):
         if q.get('id'):
             rest = {k: v for k, v in q.items() if k in ('offset',)}
@@ -105,7 +107,7 @@ def legacy(path, query):
         if view == 'roadmap':
             return '/science' + ('?' + urllib.parse.urlencode({'goal': q['goal']}) if q.get('goal') else '')
         if view == 'map' or q.get('focus'):
-            q['view'] = 'network'
+            q['view'] = 'graph'
         elif view == 'list' or q.get('q') or q.get('kind'):
             q['view'] = 'list'
         else:

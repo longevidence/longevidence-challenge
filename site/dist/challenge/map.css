@@ -153,6 +153,11 @@ a.map-open:hover{background:#323630;text-decoration:none}
 .lz-branch path.out{opacity:.35}
 .lz-deps path{fill:none;stroke:var(--ink);stroke-width:1;stroke-dasharray:3 3}
 .lz-node{cursor:pointer;outline:none}
+.lz-move .lz-node{transition:transform .42s cubic-bezier(.2,.7,.2,1),opacity .3s}
+.lz-move .lz-node.lz-leaving{pointer-events:none;transition:transform .42s cubic-bezier(.2,.7,.2,1),opacity .22s}
+.lz-gone{opacity:0;transition:opacity .12s}
+.lz-late{animation:lz-in .26s .3s both}
+@keyframes lz-in{from{opacity:0}}
 .lz-node .hit{fill:transparent}
 .lz-node:hover .hit{fill:#f3f4f2}
 .lz-node.on .hit{fill:#eceee9}

@@ -1,6 +1,6 @@
 // Map checks. Usage: node site/docs/check-map.mjs [origin] [landscape|commons|all]
 //   landscape  the research tree at /science: whole tree, goal filter, views, keyboard, search, history, iPad and phone layouts
-//   commons    the Research Commons network at /science?view=network (frame timings depend on the machine; compare at the same size)
+//   commons    the Research Commons graph at /science?view=graph (frame timings depend on the machine; compare at the same size)
 // SHOTS=<dir> saves screenshots of the landscape at desktop, iPad (834px) and phone widths.
 import assert from 'node:assert/strict';
 const {chromium} = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -99,7 +99,7 @@ async function landscape() {
     // The other views load in place: no full page load between tabs.
     let loads = 0;
     page.on('load', () => loads++);
-    for (const [tab, selector] of [['Questions', '.kb-home'], ['Library', '.kb-directory'], ['Tree', '#landscape .lz-node']]) {
+    for (const [tab, selector] of [['Questions', '.kb-home'], ['Resources', '.kb-directory'], ['Tree', '#landscape .lz-node']]) {
       if (phone && tab !== 'Tree') continue;
       await page.locator('.kb-nav a', {hasText: tab}).first().click();
       await page.waitForSelector(selector);
@@ -115,7 +115,7 @@ async function commons() {
   const page = await browser.newPage({viewport: {width: 1440, height: 900}, deviceScaleFactor: 2});
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.goto(new URL('/science?view=network', origin).href);
+  await page.goto(new URL('/science?view=graph', origin).href);
   await page.waitForSelector('#layers label');
   await page.waitForTimeout(600);
   console.log(await page.locator('.totals').textContent());

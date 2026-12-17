@@ -85,7 +85,7 @@ class Landing(test_accounts.Fixture):
         self.assertNotIn('secret', str(props))
         self.assertEqual(landing.page_path('/challenge/invite/secret', {}), '/challenge/invite')
         self.assertEqual(landing.page_path('/science', {'q':'secret'}), '/science/search')
-        self.assertEqual(landing.page_path('/science', {'view':'network'}), '/science/network')
+        self.assertEqual(landing.page_path('/science', {'view':'graph'}), '/science/graph')
         self.assertEqual(landing.page_path('/science/secret', {}), '/science/record')
         self.assertEqual(self.send('commons_view', choice='questions')[0], 202)
         self.assertEqual(self.events.get(timeout=1)['properties']['$pathname'], '/science/questions')
@@ -94,7 +94,7 @@ class Landing(test_accounts.Fixture):
     def test_visit_spans_documents_and_commons(self):
         for path in ['/challenge/?$session_id=' + self.visit, '/challenge/how/', '/challenge/']:
             self.assertNotIn('Set-Cookie', self.page(path)[1])
-        self.send('commons_view', choice='network')
+        self.send('commons_view', choice='graph')
         views = [self.events.get(timeout=1) for _ in range(4)]
         self.assertEqual(len({e['distinct_id'] for e in views}), 1)
         sessions = {e['properties']['$session_id'] for e in views}
@@ -248,7 +248,7 @@ class Acquisition(unittest.TestCase):
         with patch.object(landing,'TOKEN','test'), patch.object(landing,'pending',queue.Queue()) as events, patch.object(landing,'_visits',landing.collections.OrderedDict()):
             token = landing.document(landing.ORIGINS[0], '/challenge/?utm_campaign=trial', h, '8.8.8.8')
             landing.followup({'event':'$pageview','view':token})
-            landing.capture('$pageview', {}, '/science/network', '8.8.8.8', {})
+            landing.capture('$pageview', {}, '/science/graph', '8.8.8.8', {})
             first, second = [events.get_nowait()['properties'] for _ in range(2)]
             self.assertEqual(first['$session_id'], second['$session_id'])
             self.assertEqual(second['lc_entry_referring_domain'], 'news.example.org')

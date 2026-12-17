@@ -65,7 +65,7 @@
     const atlas=root.querySelector('.atlas');
     if(atlas)controller=mountMap(atlas,navigate,snapshot,lastCamera);
     const heading=root.querySelector('h1');
-    document.title=(branches?'Research tree':atlas?'Research network':desk?'Research questions':heading?.textContent.slice(0,100) || 'Science')+' · Longevidence';
+    document.title=(branches?'Research tree':atlas?'Research graph':desk?'Research questions':heading?.textContent.slice(0,100) || 'Science')+' · Longevidence';
   }
   history.scrollRestoration='manual';
   let current=history.state?.commonsId || 1,serial=current;
@@ -83,7 +83,7 @@
         || navigator.doNotTrack==='1' || navigator.globalPrivacyControl) return;
     const view=params.get('view');
     const choice=url.pathname!=='/science' ? 'record'
-      : view==='network' ? 'network'
+      : view==='graph' ? 'graph'
       : params.get('q') ? 'search'
       : view==='list' || params.get('kind') ? 'library'
       : view==='questions' ? 'questions' : 'tree';
@@ -173,7 +173,7 @@
   // Warm two tabs at a time without loading the graph on the homepage.
   const idle=window.requestIdleCallback || (fn=>setTimeout(fn,100));
   if(!navigator.connection?.saveData)idle(async()=>{
-    const tabs=['/science','/science?view=questions','/science?view=list','/science?view=network'];
+    const tabs=['/science','/science?view=questions','/science?view=list','/science?view=graph'];
     const queue=tabs.map(path=>new URL(path,location.href)).filter(url=>!cache.has(keyOf(url)));
     while(queue.length && !document.hidden){
       await Promise.allSettled(queue.splice(0,2).map(view));
@@ -248,7 +248,7 @@ function mountMap(atlas,navigate,snapshot,camera) {
   function remember(){
     document.getElementById('to-list')?.setAttribute('href',listURL());
     $('.kb-map-road').href='/science'+(goal.value?'?goal='+goal.value:'');
-    const args=filters();args.set('view','network');
+    const args=filters();args.set('view','graph');
     history.replaceState(history.state,'','?'+args);
   }
   $('.finder').onsubmit=e=>{e.preventDefault();navigate(listURL())};

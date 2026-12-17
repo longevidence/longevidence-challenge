@@ -290,20 +290,59 @@ window.mountTree = root => {
     glyph(n, extra, 0, 0, L.glyphW - 8, s);
   }
 
-  function render() {
+  // Branches slide open and shut: rows glide to their new places, opened rows grow out of their parent,
+  // closed rows fold back into it, and the connectors fade in once everything has landed.
+  const MOTION = 420;
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let shownPos = null, settle = 0;
+  function render(animate = true) {
     const width = chart.clientWidth;
     if (!width) return;
     const L = layout(width);
     const shown = [...L.pos.keys()].map(id => nodes.get(id));
     const s = scale(shown);
-    svg.querySelectorAll('.lz-branch, .lz-head, .lz-deps').forEach(e => e.remove());
-    const under = el('g', {class: 'lz-branch'});
+    const before = shownPos, move = animate && !!before && !still.matches;
+    const near = (n, map) => { for (let p = n; p; p = nodes.get(p.parent)) if (map.has(p.id)) return map.get(p.id); return null; };
+    svg.classList.toggle('lz-move', move);
+    svg.querySelectorAll('.lz-head').forEach(e => e.remove());
+    svg.querySelectorAll('.lz-branch, .lz-deps').forEach(e => {
+      if (!move) return e.remove();
+      e.classList.add('lz-gone');
+      setTimeout(() => e.remove(), MOTION);
+    });
+    const under = el('g', {class: 'lz-branch' + (move ? ' lz-late' : '')});
     svg.prepend(under);
     if (L.lanes) LANES.forEach((t, i) => el('text', {x: L.laneX[i], y: 20, class: 'lz-head'}, svg, t));
     const colHead = !L.glyphW ? '' : {landscape: 'Goal / result', priorities: 'Priority', activity: 'Agent time', evidence: 'Evidence', opportunities: 'Openings', experiments: 'Experiments'}[state.view];
     if (colHead) el('text', {x: L.glyphX, y: 20, class: 'lz-head'}, svg, colHead);
-    for (const [id, g] of els) if (!L.pos.has(id)) { g.remove(); els.delete(id); }
+    for (const [id, g] of els) {
+      if (L.pos.has(id)) continue;
+      els.delete(id);
+      const to = move && near(nodes.get(id), L.pos);
+      if (!to) { g.remove(); continue; }
+      g.classList.add('lz-leaving');
+      g.style.transform = `translate(${to.x}px, ${to.y}px)`;
+      g.style.opacity = '0';
+      setTimeout(() => g.remove(), MOTION);
+    }
+    const entering = move ? shown.filter(n => !els.has(n.id)) : [];
     for (const n of shown) paintNode(n, L.pos.get(n.id), L, s);
+    if (entering.length) {
+      for (const n of entering) {
+        const g = els.get(n.id), from = near(nodes.get(n.parent), before) || L.pos.get(n.id);
+        g.style.transition = 'none';
+        g.style.transform = `translate(${from.x}px, ${from.y}px)`;
+        g.style.opacity = '0';
+      }
+      svg.getBoundingClientRect();
+      for (const n of entering) {
+        const g = els.get(n.id), p = L.pos.get(n.id);
+        g.style.transition = '';
+        g.style.transform = `translate(${p.x}px, ${p.y}px)`;
+        g.style.opacity = '';
+      }
+    }
+    shownPos = new Map([...L.pos].map(([id, p]) => [id, {x: p.x, y: p.y}]));
     // Connectors: right angles, drawn from the parent to each child.
     for (const n of shown) {
       const a = L.pos.get(n.id), kids = shownKids(n);
@@ -327,7 +366,7 @@ window.mountTree = root => {
     // Prerequisites of the selected branch: dashed links to what it needs and what needs it.
     if (state.active) {
       const me = L.pos.get(state.active.id);
-      const layer = el('g', {class: 'lz-deps'});
+      const layer = el('g', {class: 'lz-deps' + (move ? ' lz-late' : '')});
       under.after(layer);
       for (const id of [...new Set([...state.active.deps, ...state.active.back, ...state.active.cross])]) {
         const o = L.pos.get(id);
@@ -336,8 +375,12 @@ window.mountTree = root => {
         el('path', {d: `M${me.x - 6},${me.y} C${bend},${me.y} ${bend},${o.y} ${o.x - 6},${o.y}`}, layer);
       }
     }
-    svg.setAttribute('height', L.height);
-    svg.setAttribute('viewBox', `0 0 ${width} ${L.height}`);
+    // A shrinking tree keeps its height until the folding rows have landed.
+    const size = h => { svg.setAttribute('height', h); svg.setAttribute('viewBox', `0 0 ${width} ${h}`); };
+    clearTimeout(settle);
+    const old = +svg.getAttribute('height') || 0;
+    if (move && old > L.height) { size(old); settle = setTimeout(() => size(L.height), MOTION); }
+    else size(L.height);
     legendScale(s);
   }
 
@@ -663,9 +706,9 @@ window.mountTree = root => {
   select(state.active);
   if (state.active) requestAnimationFrame(() => select(state.active, {focus: true}));
   let live = true;
-  document.fonts.ready.then(() => { if (live) { natural.clear(); render(); } });
+  document.fonts.ready.then(() => { if (live) { natural.clear(); render(false); } });
   let width = chart.clientWidth;
-  const resize = new ResizeObserver(() => { if (chart.clientWidth !== width) { width = chart.clientWidth; render(); } });
+  const resize = new ResizeObserver(() => { if (chart.clientWidth !== width) { width = chart.clientWidth; render(false); } });
   resize.observe(chart);
   addEventListener('scroll', dock, {passive: true});
   return {pop, dispose() { live = false; resize.disconnect(); removeEventListener('scroll', dock); }};

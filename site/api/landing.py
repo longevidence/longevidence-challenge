@@ -19,7 +19,7 @@ ENDPOINT = 'https://us.i.posthog.com/i/v0/e/'
 TAGS = ('utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'utm_id')
 LABEL = re.compile(r'[a-z0-9][a-z0-9_-]{0,63}')
 EVENTS = {
-    'commons_view': ('tree', 'questions', 'network', 'library', 'search', 'record'),
+    'commons_view': ('tree', 'questions', 'graph', 'network', 'library', 'search', 'record'),
     'join_clicked': ('header', 'hero', 'steps'),
     'github_signup_clicked': (None,),
     'prompt_copied': ('run', 'any', 'keep'),  # 'keep' only from pages loaded before the single agent line
@@ -84,8 +84,8 @@ def page_path(path, args):
         if path != '/science':
             return '/science/record'
         view = args.get('view')
-        if view == 'network':
-            return '/science/network'
+        if view in ('graph', 'network'):
+            return '/science/graph'
         if args.get('q'):
             return '/science/search'
         if view == 'list' or args.get('kind'):

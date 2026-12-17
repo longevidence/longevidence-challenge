@@ -108,7 +108,7 @@ class Engine(unittest.TestCase):
         import knowledge
         for path, target in [('/challenge/knowledge?id=W-000018','/science/W-000018'),
                              ('/knowledge?id=N-000306','/science/N-000306'),
-                             ('/knowledge?view=map&goal=treat','/science?goal=treat&view=network'),
+                             ('/knowledge?view=map&goal=treat','/science?goal=treat&view=graph'),
                              ('/knowledge?view=roadmap&goal=repair','/science?goal=repair'),
                              ('/challenge/map?view=evidence&focus=q%3A306','/science?focus=q%3A306&lens=evidence'),
                              ('/challenge/n/306','/science/N-000306'),('/challenge/w/18','/science/W-000018'),

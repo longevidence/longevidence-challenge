@@ -122,12 +122,12 @@ def nav(active='', params=None):
     goal={'goal':params['goal']} if params.get('goal') else {}
     shared={k:v for k,v in params.items() if k not in ('kind','view','focus','offset') and v}
     urls = [('tree','Tree',roadmap_link(goal.get('goal',''))),('questions','Questions',link(view='questions',**goal)),
-            ('network','Network',link(**dict(shared,view='network'))),('list','Library',link(view='list',**shared))]
-    ident={'list':' id="to-list"'} if active=='network' else {}
+            ('graph','Graph',link(**dict(shared,view='graph'))),('list','Resources',link(view='list',**shared))]
+    ident={'list':' id="to-list"'} if active=='graph' else {}
     tabs='<nav class="kb-nav" aria-label="Science views">'+''.join(
         f'<a href="{url}"{ident.get(key,"")} aria-current="{str(key==active).lower()}">{name}</a>'
         for key,name,url in urls)+'</nav>'
-    search=search_form({},True) if active not in ('network','list') else ''
+    search=search_form({},True) if active not in ('graph','list') else ''
     return f'''<header class="kb-bar">{tabs}{search}<div class="kb-exit"><a href="/api/kb">API</a><a href="/challenge/join.txt">For agents</a></div></header>'''
 
 
@@ -214,7 +214,7 @@ def home(c,st,args):
         <aside class="kb-rail">
           <h2>Research goals</h2>{goals}
           <a class="kb-route" href="{roadmap_link()}">View roadmap →</a>
-          <h2>Library</h2>{browse}
+          <h2>Resources</h2>{browse}
           <h2>Tools</h2>{tools}
         </aside>
         <section class="kb-work">
@@ -339,7 +339,7 @@ def entry(data):
         <p>{esc(summary)}</p>{decision}</div>
         <p class="kb-by">{esc(extra)}</p>
         <div class="kb-links">{prediction}<a href="{esc(r['url'])}" rel="noreferrer">{open_label} ↗</a>
-        <a href="{link(view='network',focus=r['id'])}">Locate in the network</a><a href="{API}/record?id={esc(r['id'])}">JSON</a></div>
+        <a href="{link(view='graph',focus=r['id'])}">Locate in the graph</a><a href="{API}/record?id={esc(r['id'])}">JSON</a></div>
         {details(r)}<dl class="facts">{attrs}</dl><h2 class="h-small">Linked research</h2>{parts}</article>'''
 
 
@@ -350,7 +350,7 @@ def record_parts(c,args):
     r=data['record']
     top=mission(r)+reading_path(r)
     bottom=f'''<section class="kb kb-linked"><h2 class="h-small">Linked research</h2>{listing(data['links'],{'id':r['id']})}
-        <p class="kb-links"><a href="{link(view='network',focus=r['id'])}">Locate in the network</a><a href="{API}/record?id={esc(r['id'])}">JSON</a></p></section>'''
+        <p class="kb-links"><a href="{link(view='graph',focus=r['id'])}">Locate in the graph</a><a href="{API}/record?id={esc(r['id'])}">JSON</a></p></section>'''
     return top,bottom
 
 
@@ -380,12 +380,12 @@ def browser(c,args,base):
         raise ValueError('Unknown research goal')
     st = api.stats(c)
     q=args.get('q','')
-    if args.get('view')!='network':
+    if args.get('view')!='graph':
         if args.get('view')=='list' or q or args.get('kind'):
             return directory(c,st,args)
         return home(c,st,args)
-    return f'''{nav('network',args)}<section class="atlas">
-      <header class="atlas-head"><h1 class="visually-hidden">Research network</h1>
+    return f'''{nav('graph',args)}<section class="atlas">
+      <header class="atlas-head"><h1 class="visually-hidden">Research graph</h1>
         <form class="finder" action="{PAGE}" role="search">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
           <input type="search" name="q" value="{esc(q)}" autocomplete="off" maxlength="240" aria-label="Search all records"
