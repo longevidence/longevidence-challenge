@@ -265,3 +265,7 @@ Direct navigation shares a 12 requests/minute bucket per hundred numeric task ID
 ### Agent API limits
 
 Public knowledge, task and MCP reads share a token bucket per IP (120/minute, burst 30). A valid owner bearer key selects a separate bucket per account (600/minute, burst 100), shared across addresses and rotated keys. A separate address limit guards bearer verification (1,200/minute, burst 200). Configure LC_RATE_PUBLIC_API, LC_RATE_AGENT_API and LC_RATE_KEY_CHECK as rate/burst. Invalid credentials return 401. Honor Retry-After on 429. Existing contribution role, lease, write and upload checks still apply. API requests do not create pageviews.
+
+## Hypothesis atlas
+
+The research tree links to [the hypothesis atlas](/science/atlas). See the [operating guide](docs/hypothesis-atlas.md) for evaluation, stewardship, exports and local startup.

@@ -297,6 +297,8 @@ def handle(handler, path, args, base, render, post=False):
     try:
         if post:
             def dispatch(op, params):
+                if op == 'atlas':
+                    return handler.atlas_query(params)
                 if op == 'sources':
                     return handler.source_directory(params)
                 if not kb.DSN:

@@ -6,7 +6,7 @@ import re
 import sys
 
 LONG = 'This report explains what was checked, which sources were read, what was found and what remains uncertain. ' * 3
-SRC = [{'url': 'https://doi.org/10.1000/example', 'note': 'primary source used for this test fixture', 'read': 'full_text'}]
+SRC = [{'url': 'https://example.org/paper', 'note': 'primary source used for this test fixture', 'read': 'full_text'}]
 DATA = [{'name': 'Released kinetics', 'url': 'https://example.org/data', 'version': 'v1', 'accessed': '2026-12-01'}]
 
 
@@ -27,11 +27,15 @@ def result_for(task, outcome='pass', serial=0):
         return dict(claim='The study establishes the effect in humans.' + tag, verdict='not_supported', source={'url': 'https://doi.org/10.1000/b'},
                     findings=[dict(point='Only a biomarker was measured', location='Results, Table 2', uncertainty='small sample')], defects=[], reproduced=None)
     if t == 'hypothesize':
-        return dict(statement='Higher loop flexibility near the active site predicts faster turnover across measured enzyme variants' + tag,
+        return dict(question='Can flexibility predict enzyme turnover?',hidden_assumption='The measurement conditions are comparable.',
+                    bull_case='The observed association motivates a test.',bear_case='Temperature could explain the entire signal.',
+                    competing_explanation='Different assay temperatures affect turnover.',what_remains_untested='Independent datasets have yet to be checked.',
+                    what_would_change='A failed replication would lower confidence.',why_better='Directly tests a previously untested prediction.',
+                    next_decision='Review the measurements for comparability.',mechanisms=['Flexibility'],statement='Higher loop flexibility near the active site predicts faster turnover across measured enzyme variants' + tag,
                     mechanism='Flexible loops speed product release, which limits turnover in the measured variants.',
                     predictions=['Variants with higher predicted flexibility show higher kcat'],
                     falsify_criteria=['Spearman correlation between predicted flexibility and kcat below 0.2 on the public set'],
-                    prior_art=[dict(source='https://doi.org/10.1000/c', relation='related but does not test this predictor')],
+                    prior_art=[dict(source=SRC[0]['url'], relation='related but does not test this predictor')],
                     cheapest_test='Correlate a public flexibility score with released kcat values.',
                     required_data=[dict(name='Released kinetics', url='https://example.org/data')],
                     value_if_true='Gives a cheap screen for candidate variants before expensive assays.')
@@ -73,6 +77,9 @@ def result_for(task, outcome='pass', serial=0):
                     next_priorities=['Run the designed experiment'])
     if t == 'review':
         return dict(submission_id=task['target_submission']['id'], verdict='accept',
+                    strongest_objection='Conditions differ between assays.',alternative_explanation='Temperature affects measurements.',
+                    evidence_gap='Independent estimates are unavailable.',decision_reason='The scope is limited to measurements.',
+                    findings=[dict(source=s['url'],claim='Measurements exist',locator='Table 1',support='supports') for s in task['target_submission'].get('sources',[])],
                     checks=dict(contract_met=True, source_supported=True, scope_honest=True, distinct=True, reproducible_or_na=True),
                     note='Checked the sources and the contract fields; the scope is stated honestly.' + tag)
     raise ValueError(t)

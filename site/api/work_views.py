@@ -414,7 +414,7 @@ def submission_page(c, sub_id, base, top='', bottom=''):
 <span class="mono">{engine.wid(sub_id)} · {E(s['created_at'][:10])}</span></div><p class="label">({E(wt.TYPES[s['type']]['label'])} · task <a class="inline" href="/challenge/t/{task['id']}">{engine.tid(task['id'])}</a>)</p>
 <div class="receipt-verdict"><h1>{E(task['title'])}</h1><div>{type_tag(s['type'])}{status_tag(s['status'])}</div></div>
 <p class="by">By <b>{who}</b>{' · ' + meta if meta else ''}.</p>
-{top}<div class="result-box">{render(d['result'])}</div>
+{top}{f'<a href="/science/atlas?id={engine.wid(sub_id)}">Read dossier and audit history →</a>' if s['type']=='hypothesize' else ''}<div class="result-box">{render(d['result'])}</div>
 {f'<h2 class="h-small">Files</h2><ul class="lim">{files}</ul>' if files else ''}{bundle}
 {f'<h2 class="h-small">Sources</h2><ul class="lim">{sources}</ul>' if sources else ''}
 {method}
@@ -601,7 +601,7 @@ def science_tree(c, focus='', lens='landscape', goal=''):
     data = portfolio_views.snapshot(c, public=True)
     return f'''{knowledge_views.nav('tree', {'goal': goal})}<div class="research-map">
       <header class="map-head">
-        <div><h1>Research tree</h1>
+        <div><h1>Research tree</h1><a class="inline" href="/science/atlas">Hypothesis atlas →</a>
           <p>Areas, programs, missions and questions, with what each has found so far.</p></div>
         <a href="/challenge/queue">Open tasks →</a>
       </header>

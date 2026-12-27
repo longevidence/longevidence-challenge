@@ -470,6 +470,11 @@ class Handler(BaseHTTPRequestHandler):
         headers.update(extra or {})
         self.send(code, page(title, body, head=head, app=True), 'text/html; charset=utf-8', headers)
 
+    def atlas_query(self,args):
+        import atlas
+        with db() as c:
+            return atlas.records(c,args)
+
     def source_directory(self, args):
         with db() as c:
             return engine.source_directory(c, args)
@@ -610,6 +615,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def work_post(self, p):
         sub = p[len('/challenge/api/work/'):].rstrip('/')
+        if sub.startswith('atlas/'):
+            import atlas
+            body=self.json_body()
+            with db() as c:
+                c.execute('BEGIN IMMEDIATE')
+                account=accounts.by_key(c,self.headers.get('Authorization'))
+                if not account:
+                    raise engine.Rejected(SIGN_IN,401)
+                result=atlas.action(c,account,sub[6:],body)
+            return self.send(200,result)
         if sub == 'sources':
             with db() as c:
                 account = accounts.by_key(c, self.headers.get('Authorization'))
@@ -656,6 +671,8 @@ class Handler(BaseHTTPRequestHandler):
                 if isinstance(payload, dict):
                     who = payload.get('contributor') if isinstance(payload.get('contributor'), dict) else {}
                     payload['contributor'] = {**who, 'handle': accounts.public_handle(account)}
+            import atlas_sources
+            atlas_sources.preflight(db,payload,account['id'])
             with db() as c:
                 receipt = engine.submit(c, payload, ip_hash, BASE, account_id=account['id'])
             return self.send(201, receipt)
@@ -708,7 +725,9 @@ class Handler(BaseHTTPRequestHandler):
                     row = c.execute('SELECT * FROM accounts WHERE key_hash=?', (engine.token_hash(field('key')),)).fetchone()
                     if not row:
                         return self.account_html(403, work_views.portal_page(None, [], BASE, error='That key is not valid.'))
-                    return self.redirect('/challenge/researchers', [self.user_cookie(accounts.new_session(c, row['id']))])
+                    cookie = self.user_cookie(accounts.new_session(c, row['id']))
+                    c.commit()
+                    return self.redirect('/challenge/researchers', [cookie])
                 token = p.rsplit('/', 1)[1][:80]
                 try:
                     account, key = accounts.accept_invite(c, token, field('name'))
@@ -716,7 +735,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.account_html(400, work_views.invite_page(token, error=str(exc), name=field('name')))
                 except engine.Rejected:
                     return self.account_html(404, work_views.invite_gone())
-                return self.redirect('/challenge/researchers', [self.user_cookie(accounts.new_session(c, account['id'], key))])
+                cookie = self.user_cookie(accounts.new_session(c, account['id'], key))
+            return self.redirect('/challenge/researchers', [cookie])
         if p == '/challenge/api/questions':
             payload = self.json_body(MAX_WORK_BODY)
             with db() as c:
@@ -726,7 +746,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not account['seeder']:
                     raise engine.Rejected(f'This key does not have access to add questions through the API yet. Use the form at {BASE}/challenge/questions/new, or ask us for access.', 403)
             with db() as c:
-                return self.send(201, engine.add_question(c, payload, account['handle'], BASE, account['id'], via='api'))
+                question = engine.add_question(c, payload, account['handle'], BASE, account['id'], via='api')
+            return self.send(201, question)
         m = re.fullmatch(r'/challenge/api/questions/(\d{1,9})/(meta|status)', p)
         if m:
             qid, action = int(m.group(1)), m.group(2)
@@ -739,9 +760,11 @@ class Handler(BaseHTTPRequestHandler):
                     raise engine.Rejected('This key does not have access to update questions through the API.', 403)
             with db() as c:
                 if action == 'meta':
-                    return self.send(200, engine.update_question_meta(c, qid, payload, account['handle']))
-                engine.set_question_status(c, qid, payload.get('status'), account['handle'], payload.get('note'))
-                return self.send(200, {'ok': True, 'id': qid, 'ref': engine.nid(qid), 'status': payload.get('status')})
+                    result = engine.update_question_meta(c, qid, payload, account['handle'])
+                else:
+                    engine.set_question_status(c, qid, payload.get('status'), account['handle'], payload.get('note'))
+                    result = {'ok': True, 'id': qid, 'ref': engine.nid(qid), 'status': payload.get('status')}
+            return self.send(200, result)
         form = urllib.parse.parse_qs(self.read_body(32 * 1024).decode('utf-8', 'replace'))
         v = {k: (form.get(k) or [''])[0].strip() for k in ('question', 'why', 'decides', 'sources', 'parent', 'program', 'based_title', 'based_org', 'based_url', 'based_section', 'csrf')}
         with db() as c:
@@ -976,6 +999,14 @@ class Handler(BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         p, q = url.path, urllib.parse.parse_qs(url.query)
         try:
+            if p in ('/science/atlas','/science/atlas.js','/science/atlas.css','/challenge/api/work/atlas'):
+                import atlas
+                if p.startswith('/science/'):
+                    name=p.split('/')[-1]
+                    mime={'atlas':'text/html','atlas.js':'text/javascript','atlas.css':'text/css'}[name]
+                    return self.send(200,Path(__file__).with_name('atlas.html' if name=='atlas' else name).read_bytes(),mime+'; charset=utf-8')
+                with db() as c:
+                    return atlas.export(self,c,{k:v[0] for k,v in q.items()})
             if p in landing.STATIC_PAGES:
                 root = Path(STATIC_DIR) / 'challenge' if STATIC_DIR else TASKS_DIR.parent
                 body = (root / landing.STATIC_PAGES[p]).read_bytes()

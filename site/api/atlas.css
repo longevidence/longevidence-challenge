@@ -1,0 +1,392 @@
+:root {
+  --paper: #faf9f5;
+  --ink: #183d36;
+  --muted: #526a65;
+  --line: #d9dfd9;
+  --forest: #115946;
+  --mist: #e4f0e8;
+  --rust: #99471e;
+  --blue: #39658a;
+  --white: #fff;
+  --serif: Georgia, serif;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--paper);
+  font:
+    15px/1.55 system-ui,
+    sans-serif;
+}
+main,
+header {
+  max-width: 1520px;
+  margin: auto;
+  padding: 0 4vw;
+}
+header,
+.intro,
+.bar,
+footer,
+nav,
+.toolbar,
+.tabs,
+#brand,
+form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+header {
+  height: 74px;
+  border-bottom: 1px solid var(--line);
+}
+#brand {
+  font: 600 22px var(--serif);
+  letter-spacing: -0.7px;
+}
+a {
+  color: var(--forest);
+  text-underline-offset: 4px;
+  overflow-wrap: anywhere;
+}
+nav a,
+#brand {
+  text-decoration: none;
+}
+nav,
+footer {
+  font-size: 14px;
+  gap: 24px;
+}
+h1,
+h2 {
+  font-family: var(--serif);
+  font-weight: 400;
+  letter-spacing: -0.038em;
+  line-height: 1.09;
+  text-wrap: balance;
+}
+h1 {
+  font-size: clamp(40px, 4.6vw, 72px);
+  margin: 0;
+}
+h2 {
+  font-size: clamp(30px, 3.1vw, 50px);
+  margin: 18px 0;
+}
+h3 {
+  font-size: 17px;
+  margin: 25px 0 6px;
+}
+p {
+  margin: 6px 0 16px;
+}
+small,
+.meta,
+.by {
+  color: var(--muted);
+  font-size: 13px;
+}
+.meta {
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 11px;
+  font-weight: 650;
+}
+.intro {
+  margin: 34px 0 14px;
+}
+.tabs {
+  gap: 4px;
+  border: 1px solid var(--line);
+  padding: 4px;
+  border-radius: 30px;
+}
+input,
+button,
+select {
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  padding: 10px 13px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--white);
+  min-width: 0;
+}
+button,
+select,
+summary {
+  cursor: pointer;
+}
+button:hover,
+button:focus-visible {
+  background: var(--mist);
+}
+button[aria-pressed="true"],
+#apply {
+  background: var(--forest);
+  color: var(--white);
+}
+.tabs button {
+  background-color: transparent;
+  border: none;
+  border-radius: 24px;
+}
+.tabs button[aria-pressed="true"] {
+  background: var(--forest);
+}
+.toolbar {
+  margin: 24px 0;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.toolbar input {
+  flex: 2 1 240px;
+}
+.toolbar select {
+  flex: 1 1 120px;
+  max-width: 240px;
+}
+#notice {
+  color: var(--muted);
+}
+#reset,
+#mapToggle {
+  background: transparent;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(285px, 34%) 1fr;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--white);
+}
+aside,
+article {
+  height: clamp(600px, 76vh, 1050px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+aside {
+  border-right: 1px solid var(--line);
+}
+.bar {
+  padding: 7px 20px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+#list button {
+  display: block;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  width: 100%;
+  text-align: left;
+  padding: 19px 22px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+#list b {
+  display: block;
+  font: 20px/1.23 var(--serif);
+  margin: 6px 0 9px;
+}
+#list button[aria-current="true"] {
+  background: var(--mist);
+  box-shadow: inset 4px 0 var(--forest);
+}
+article {
+  padding: clamp(24px, 3.6vw, 64px);
+  overflow-wrap: anywhere;
+  outline-offset: -3px;
+}
+article p {
+  font-size: 16px;
+  line-height: 1.7;
+}
+.lead {
+  font: 21px/1.5 var(--serif);
+  color: var(--muted);
+}
+.tag {
+  display: inline-block;
+  background: var(--mist);
+  border-radius: 15px;
+  font-size: 12px;
+  padding: 5px 12px;
+  margin: 0 5px 6px 0;
+  text-decoration: none;
+}
+.metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  border-block: 1px solid var(--line);
+  padding: 16px 0;
+  margin: 18px 0;
+}
+.metrics b {
+  display: block;
+  font: 24px var(--serif);
+}
+.case {
+  border-left: 3px solid var(--forest);
+  padding-left: 16px;
+}
+.against {
+  border-color: var(--rust);
+}
+.against h3,
+.flag {
+  color: var(--rust);
+}
+summary {
+  font-weight: 600;
+  padding: 14px 0;
+}
+details {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+}
+pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+footer {
+  margin: 22px 0;
+}
+footer a {
+  margin-left: 12px;
+}
+#steer {
+  margin-bottom: 40px;
+}
+form {
+  flex-wrap: wrap;
+}
+form input {
+  flex: 1;
+}
+#landscape {
+  padding: 0 20px 16px;
+  border-bottom: 1px solid var(--line);
+}
+svg {
+  max-width: 100%;
+}
+#plot svg {
+  width: 100%;
+  background: var(--paper);
+  border-left: 1px solid;
+  border-bottom: 1px solid;
+}
+#plot circle {
+  cursor: pointer;
+  fill: var(--blue);
+  opacity: 0.76;
+  stroke: var(--white);
+}
+#plot circle.good {
+  fill: var(--forest);
+}
+#plot circle.bad {
+  fill: var(--rust);
+}
+#plot circle:hover,
+#plot circle:focus {
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+.plate {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin: 16px 0;
+  padding: 18px;
+}
+.plate svg {
+  width: 100%;
+  display: block;
+  color: var(--forest);
+}
+.plate text {
+  font: 14px system-ui;
+  fill: currentColor;
+}
+.plate path,
+.plate circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+.plate .hub {
+  fill: var(--mist);
+}
+[hidden] {
+  display: none !important;
+}
+@media (max-width: 800px) {
+  header {
+    height: 58px;
+  }
+  nav a:last-child {
+    display: none;
+  }
+  .intro {
+    align-items: flex-start;
+    flex-direction: column;
+    margin: 20px 0 12px;
+  }
+  .workspace {
+    display: block;
+  }
+  aside {
+    height: auto;
+    max-height: 42vh;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  article {
+    height: auto;
+    padding: 23px 18px;
+  }
+  #list b {
+    font-size: 18px;
+  }
+  #list button {
+    padding: 12px 16px;
+  }
+  .toolbar {
+    margin: 14px 0;
+  }
+  .toolbar select {
+    max-width: 100%;
+  }
+  footer {
+    flex-wrap: wrap;
+  }
+  form input {
+    flex-basis: 100%;
+  }
+  .bar {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  .metrics {
+    gap: 12px;
+  }
+  .plate {
+    padding: 7px;
+  }
+}

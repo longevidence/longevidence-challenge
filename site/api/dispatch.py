@@ -230,6 +230,9 @@ def context(c, window_hours=WINDOW_HOURS, readonly=False):
     """Everything ranking reads, loaded once per claim or preview. readonly skips the handoff sweep that open_offers runs."""
     x = dict(window_hours=window_hours)
     x['weights'] = engine.program_weights(c)
+    x['focus'] = dict(c.execute('SELECT sub,weight FROM atlas_focus'))
+    x['origins'] = dict(c.execute("SELECT id,origin_submission FROM nodes WHERE kind='hypothesis'"))
+    x['backlog'] = dict(c.execute("SELECT program_id,count(*) FROM work_submissions WHERE type='hypothesize' AND status='unreviewed' GROUP BY program_id"))
     x['proposed'] = {r['program_id']: r['n'] for r in c.execute("SELECT program_id, COUNT(*) n FROM nodes WHERE kind='hypothesis' AND status='proposed' AND question_id IS NULL GROUP BY program_id")}
     x['q_proposed'] = {r['question_id']: r['n'] for r in c.execute("SELECT question_id, COUNT(*) n FROM nodes WHERE kind='hypothesis' AND status='proposed' AND question_id IS NOT NULL GROUP BY question_id")}
     x['q_touched'] = {r[0] for r in c.execute("SELECT DISTINCT question_id FROM nodes WHERE kind='hypothesis' AND question_id IS NOT NULL")}
@@ -374,6 +377,9 @@ def rank(c, x, w, scope=None, limit=20, rejected=None):
             why_not('already worked on by you')
             continue
         qid = t['question_id']
+        if t['type']=='hypothesize' and x['backlog'].get(pid,0)>=engine.FLOOD_LIMIT:
+            why_not('hypotheses awaiting review')
+            continue
         if t['type'] == 'hypothesize' and (x['q_proposed'].get(qid, 0) if qid else x['proposed'].get(pid, 0)) >= engine.FLOOD_LIMIT:
             why_not('flood limit: hypotheses awaiting red-team')
             continue
@@ -399,6 +405,8 @@ def rank(c, x, w, scope=None, limit=20, rejected=None):
             tier_ = x['q_oracle'].get(qid)
         if tier_:
             score *= engine.ORACLE_BONUS.get(tier_, 1)
+        origin = x['origins'].get(t['node_id']) or t['target_submission']
+        score *= x['focus'].get(origin, 2) / 2
         score *= (missions.PRIORITY_WEIGHT.get(m['priority'], 1.0) if m else 1.0) * fit(w['model'], t.get('difficulty'))
         if t['id'] in x['offers'] and w['protocol'] >= 2:
             score *= CONTINUE_BONUS

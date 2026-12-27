@@ -5,6 +5,8 @@ VERSIONS = ('2025-11-25', '2025-06-18', '2025-03-26')
 STRING = {'type':'string', 'minLength':1, 'maxLength':240}
 PAGE = {'type':'integer', 'minimum':0}
 TOOLS = {
+    'hypothesis_atlas': ('Browse dossiers, audit history and scores. Use collection aging for external benchmarks only. Supply id for detail.',
+                         'atlas', {k:STRING for k in ('q','gene','mechanism','collection','id')}, []),
     'search_knowledge': ('Search Longevidence by title, text, ID or URL. Use semantic for related concepts.',
                          'search', {'q':STRING, 'kind':STRING, 'offset':PAGE, 'semantic':{'type':'boolean'}}, []),
     'get_record': ('Read a public graph entry and its incoming and outgoing links with evidence.',

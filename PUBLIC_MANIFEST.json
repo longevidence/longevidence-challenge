@@ -201,7 +201,7 @@
   },
   {
     "file": "THIRD_PARTY_NOTICES.md",
-    "sha256": "a4abb140e1a68b90c85c518fcdf76d0b0ba54f307a486b7a8e95584753fd3bf8"
+    "sha256": "fb2b49a48d24e4e8a62a6a724ee369e1761600d97124797718387baf74c2ed59"
   },
   {
     "file": "docs/readme/agent.png",
@@ -8513,7 +8513,7 @@
   },
   {
     "file": "site/README.md",
-    "sha256": "0fd8ca5cbff41c2649d6ef2d8b54e3c39c4a5ed784f6d3829f351ba4428107dc"
+    "sha256": "23b2f542eaa92ac2c23808fb3b4ff950b3bedfdc9f18a233885a77abe3aa73ed"
   },
   {
     "file": "site/api/account_views.py",
@@ -8534,6 +8534,42 @@
   {
     "file": "site/api/aging_catalog.py",
     "sha256": "ed79f9700eceac8483d86216b332df80de7f2801dd85f23e7188139374da2a55"
+  },
+  {
+    "file": "site/api/atlas.css",
+    "sha256": "98ac87e15663bdac39ed7281e5abf491bde951c63a502e3d7fcd16aa074b15b3"
+  },
+  {
+    "file": "site/api/atlas.html",
+    "sha256": "390aeceb3128d4e8fa3b45fd8c12f4fd9f02760f61a31b55ead2ac8c4036b520"
+  },
+  {
+    "file": "site/api/atlas.js",
+    "sha256": "c255a73b279f7b5ba6b60a9c889e856a25cdf282b0e14bb207b51fcd0cecf8b6"
+  },
+  {
+    "file": "site/api/atlas.py",
+    "sha256": "d9d9ae5b861a61787f04d8e7bdaeefe9ebe54b341674ca9cccf4d733a2f6d95b"
+  },
+  {
+    "file": "site/api/atlas_agent.py",
+    "sha256": "e7e9f4fc283d37cff2e604e387f0a04e7afa9ea3e6a05fbb5ef4f4c11ba17149"
+  },
+  {
+    "file": "site/api/atlas_aging.json",
+    "sha256": "2caf8fd51343c2f54c825fc723c761e488fb3cb83ac5d0ff0f36836ec81bd802"
+  },
+  {
+    "file": "site/api/atlas_genes.txt",
+    "sha256": "194701b4b91b10eaa9976d40a4600027da2b9c9f0682f341ae29e40355e71b9e"
+  },
+  {
+    "file": "site/api/atlas_refine.py",
+    "sha256": "28b3dc62b2dc266cd7080055f883940c8a6ac6e2bc84f4f0ee92765122c3029c"
+  },
+  {
+    "file": "site/api/atlas_sources.py",
+    "sha256": "e7934f585c9a9b37199300720dd85d85c11dd8f59f2d0aec175970993151958c"
   },
   {
     "file": "site/api/catalog_links.py",
@@ -8557,7 +8593,7 @@
   },
   {
     "file": "site/api/dispatch.py",
-    "sha256": "c55e44d9729091ab39fccacb6ef12020b2048a1973d174e00b855069c9f950cb"
+    "sha256": "92b4c68c6564c846d8823069475279722d0c7d953591fb2f385c11c90e70ec19"
   },
   {
     "file": "site/api/doodles.py",
@@ -8565,11 +8601,11 @@
   },
   {
     "file": "site/api/engine.py",
-    "sha256": "5d9942e936e1cc0d239cbccffc601218ea214f3ceed1091a4906ec73b267c88f"
+    "sha256": "726263217e84b31c483c51e8529d51ce50e4136d03d88e2b99f203d37fc751bd"
   },
   {
     "file": "site/api/fake_agent.py",
-    "sha256": "6e209be850ad19921db7f211bd6a5994a1ee33353d63c1dd134f983662b59110"
+    "sha256": "d58ac89e536490ed41ffe64c803261a4bf7ac05c7bf589f4a11fa26fc9b036b7"
   },
   {
     "file": "site/api/goals.py",
@@ -8585,7 +8621,7 @@
   },
   {
     "file": "site/api/knowledge_api.py",
-    "sha256": "8e11c75301f619825c25b5b003ef34d9e4746602154f22287909f6a3171a6109"
+    "sha256": "4a642803cb28988e84ebe0794fe2d6d612296d235e62684383c1c8b7cc03e1f7"
   },
   {
     "file": "site/api/knowledge_claims.py",
@@ -8593,7 +8629,7 @@
   },
   {
     "file": "site/api/knowledge_mcp.py",
-    "sha256": "8ad42b3730231858ae33c11edbd1a8732d437bb219fcec9f118c894ecf6c1ae0"
+    "sha256": "9e250b9179e221404f9ec030cd8f2168579594326f9f12e0e70ea609281e1f04"
   },
   {
     "file": "site/api/knowledge_views.py",
@@ -8637,7 +8673,7 @@
   },
   {
     "file": "site/api/releases.py",
-    "sha256": "4629669224002e144d445e87f1b832ae93e77e8f8a24b819aa1f2e80e3e44165"
+    "sha256": "92dc263d550006742cc3df6de4498421711f30673568bd2886d806ced03a5f74"
   },
   {
     "file": "site/api/review_store.py",
@@ -8669,7 +8705,7 @@
   },
   {
     "file": "site/api/server.py",
-    "sha256": "426c61e80559c31260f5f7192d04b41c9a0264ad7eae83aceb2bce2aece2f084"
+    "sha256": "38d224d043a0bdbc8e562e5373221f708d73a95ac3a46c140ad1fc763b0ae71e"
   },
   {
     "file": "site/api/sources_seed.py",
@@ -8678,6 +8714,10 @@
   {
     "file": "site/api/test_accounts.py",
     "sha256": "8646df260378d445f2bba3285ea3a8805802fddee57232d936f8ad8d4cef0920"
+  },
+  {
+    "file": "site/api/test_atlas.py",
+    "sha256": "dc21bb48571bf442a6a15c21fba5bd1fc5acca9599a5393808547d7ca514ae33"
   },
   {
     "file": "site/api/test_citation_queries.py",
@@ -8697,7 +8737,7 @@
   },
   {
     "file": "site/api/test_engine.py",
-    "sha256": "e559c73495aa3ba1e2290ac98294ae5ec70ceb32b00512859c4dbaf00047a089"
+    "sha256": "4d8aa6b6a55cd87f4e8c459b6e591bebe96a184aa1ed0c458cc49ab6fba1ce3b"
   },
   {
     "file": "site/api/test_handoffs.py",
@@ -8765,11 +8805,11 @@
   },
   {
     "file": "site/api/work_types.py",
-    "sha256": "28adc3c5393f05e876b21081da9925d8ba274874b87dca5c05cbb1162f2ea25c"
+    "sha256": "611b4651e3f1940fb873d916825f4c87b73a73cb73087051fc8630407ccebfe7"
   },
   {
     "file": "site/api/work_views.py",
-    "sha256": "e98a7d38b454a4ab8a0bd5c7077158cec6459ff398124c6497e70f23ca966138"
+    "sha256": "84f4ff1f3d4eb59e228a7e997480b0d60e77c2c97df9e6f31a7f1a534a41b3f1"
   },
   {
     "file": "site/deploy/add-api-route.py",
@@ -8793,7 +8833,7 @@
   },
   {
     "file": "site/deploy/deploy-api.sh",
-    "sha256": "acc31f0180c7f2e6a58bb7813d215d0bbc8c0ab8279dd31e0ca8306d2cc41a40"
+    "sha256": "d10f349c43f72b7699928dfddde537c29f7e516caa56ee0e99bd8ba0aa00b92f"
   },
   {
     "file": "site/deploy/deploy-static.sh",
@@ -10014,6 +10054,10 @@
   {
     "file": "site/docs/collaboration-live-checks.json",
     "sha256": "d59cd4aad4ae3e115b2bd1131244065725bdafc994b4e3fd20e09401b6e7d870"
+  },
+  {
+    "file": "site/docs/hypothesis-atlas.md",
+    "sha256": "1fe73e07898fada862aa5ea8aaf5af3c7cccf5793cd6e672ee4a5bd39ed34aad"
   },
   {
     "file": "site/docs/previews/launcher/index.html",

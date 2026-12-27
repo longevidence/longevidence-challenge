@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Hypothesis atlas · Longevidence</title>
+    <link rel="stylesheet" href="/science/atlas.css" />
+    <script defer src="/science/atlas.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="/science" id="brand"
+        ><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+          <g fill="none" stroke="currentColor" stroke-width="1.6">
+            <ellipse
+              cx="16"
+              cy="16"
+              rx="8"
+              ry="15"
+              transform="rotate(45 16 16)"
+            />
+            <ellipse
+              cx="16"
+              cy="16"
+              rx="8"
+              ry="15"
+              transform="rotate(-45 16 16)"
+            />
+            <circle cx="16" cy="16" r="3" />
+          </g></svg
+        >Longevidence</a
+      >
+      <nav>
+        <a href="/science">Research tree</a
+        ><a href="/challenge/queue">Open tasks ↗</a>
+      </nav>
+    </header>
+    <main>
+      <section class="intro">
+        <h1>Hypothesis atlas</h1>
+        <div class="tabs">
+          <button id="local">Research</button
+          ><button id="aging">Aging benchmark</button>
+        </div>
+      </section>
+      <p id="notice"></p>
+      <div class="toolbar">
+        <input
+          id="search"
+          type="search"
+          placeholder="Search ideas, genes or IDs"
+          aria-label="Search"
+        />
+        <select id="gene" aria-label="Gene"></select
+        ><select id="mechanism" aria-label="Mechanism"></select>
+        <select id="status" aria-label="Status"></select>
+        <select id="sort" aria-label="Sort by">
+          <option value="recent">Latest first</option>
+          <option value="priority">Priority</option>
+          <option value="promise">Promise</option>
+          <option value="confidence">Confidence</option>
+          <option value="impact">Impact</option>
+          <option value="originality">Originality</option>
+          <option value="testability">Testability</option>
+          <option value="clarity">Clarity</option>
+          <option value="evidence">References</option>
+        </select>
+        <button id="reset">Reset</button>
+      </div>
+      <div class="workspace">
+        <aside>
+          <div class="bar">
+            <strong id="count" aria-live="polite"></strong
+            ><button id="mapToggle">Landscape</button>
+          </div>
+          <section id="landscape" hidden>
+            <h3>Impact × testability</h3>
+            <div id="plot"></div>
+            <label
+              >Show
+              <select id="region">
+                <option value="">All regions</option>
+                <option value="11">High impact, easier tests</option>
+                <option value="10">High impact, harder tests</option>
+                <option value="01">Lower impact, easier tests</option>
+                <option value="00">Lower impact, harder tests</option>
+              </select></label
+            ><br /><small
+              >Higher impact ↑ · Easier to test →<br />Size shows references.
+              Green indicates replication. Orange indicates contested evidence.
+              Blue covers other stages.</small
+            >
+            <details>
+              <summary>How scores work</summary>
+              <p>
+                Each model family contributes one averaged vote per pair after
+                both presentation orders. Bradley–Terry estimates are
+                regularized toward 50. Promise averages impact and originality.
+                Priority averages promise and testability, scaled by steward
+                weight. Compare within connected groups only.
+              </p>
+              <p>
+                Confidence tracks evidence stage. 0 means falsified, 1
+                inconclusive or disputed, 2 survived a test and 3 replicated. A
+                dash means no score.
+              </p>
+            </details>
+          </section>
+          <div id="list"></div>
+        </aside>
+        <article id="detail" tabindex="-1" aria-live="polite">
+          Loading dossiers…
+        </article>
+      </div>
+      <footer>
+        <div><b>Collection snapshots</b> <span id="downloads"></span></div>
+        <small>Read-only MCP · POST /mcp · hypothesis_atlas</small>
+      </footer>
+      <details id="steer">
+        <summary>Steward · allocate review effort</summary>
+        <p>
+          Adjust the dispatch weight of all filtered proposals, including their
+          direct follow-up tasks. Donor constraints and eligibility still apply.
+          The rationale is public.
+        </p>
+        <form id="focus">
+          <input
+            type="password"
+            id="key"
+            placeholder="Steward API key"
+            required
+            autocomplete="off"
+            aria-label="Steward API key"
+          /><select id="weight" aria-label="Weight">
+            <option value="2">Normal</option>
+            <option value="4">Double</option>
+            <option value="1">Half</option></select
+          ><input
+            id="reason"
+            placeholder="Public rationale"
+            required
+            minlength="10"
+            maxlength="500"
+            aria-label="Public rationale"
+          /><button id="apply">Apply</button>
+        </form>
+        <output id="message"></output>
+      </details>
+    </main>
+  </body>
+</html>

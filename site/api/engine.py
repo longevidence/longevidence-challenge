@@ -83,6 +83,8 @@ class Rejected(ValueError):
 # ---------- schema ----------
 
 def migrate(c):
+    import atlas
+    atlas.migrate(c)
     for stmt in (
         '''CREATE TABLE IF NOT EXISTS problems(id TEXT PRIMARY KEY, number INTEGER, title TEXT NOT NULL, summary TEXT NOT NULL,
            source_url TEXT, weight REAL NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL)''',
@@ -337,9 +339,18 @@ def packet(c, task, base):
             d['criteria_rule'] = 'Judge ONLY against these criteria, copied when this test was posted. To change them, submit a revised hypothesis instead.'
     if task['target_submission']:
         d['target_submission'] = public_submission(c, submission(c, task['target_submission']), base)
+        if task['type']=='review' and d['target_submission']['type']=='hypothesize':
+            import atlas
+            d['citation_checks']=atlas.checks(c,d['target_submission']['sources'])
+            d['instructions']+=' Challenge the strongest assumption and compare an alternative. Verify cited claims at a precise location. Metadata alone cannot establish support.'
     if task['question_id']:
         d['question'] = question_view(c, task['question_id'], base)
     if task['type'] == 'hypothesize':
+        d['instructions']+=' Compare recent and retired proposals. Revise promising branches using revises and what_changed, or link corrections to returned work via corrects. Include prior art in sources.'
+        d['returned']=[dict(id=x[0],statement=x[1],reason=x[2]) for x in c.execute("""SELECT s.id,json_extract(result_json,'$.statement'),
+            (SELECT note FROM work_reviews WHERE submission_id=s.id ORDER BY id DESC LIMIT 1)
+            FROM work_submissions s WHERE program_id=? AND type='hypothesize' AND status IN ('changes_requested','rejected')
+            ORDER BY s.id DESC LIMIT 10""",(task['program_id'],))]
         where, arg = ('question_id=?', task['question_id']) if task['question_id'] else ('program_id=?', task['program_id'])
         d['existing_hypotheses'] = [dict(id=nid(r['id']), title=r['title'], status=r['status']) for r in
                                     c.execute(f"SELECT id,title,status FROM nodes WHERE {where} AND kind='hypothesis' ORDER BY id DESC LIMIT 50", (arg,))]
@@ -518,6 +529,10 @@ def submit(c, payload, ip_hash, base, account_id=None):
     if task['type'] in SOURCE_TYPES and not payload.get('sources'):
         raise wt.Invalid('This task type needs at least one source {url, note, read}')
     sources = wt.sources(payload.get('sources'))
+    import atlas
+    if task['type']=='hypothesize':
+        clean.update(atlas.dossier(result))
+        report_checks=atlas.audit(c,task,clean,sources)
     if task['type'] == 'catalogue':
         import knowledge_claims
         knowledge_claims.check_links(c, clean['resources'], sources)
@@ -540,6 +555,10 @@ def submit(c, payload, ip_hash, base, account_id=None):
                 raise Rejected('You cannot review, replicate or red-team your own work with the same model family.', 403)
             if model_family(row['model']) != model_family(model):
                 raise Rejected('Cross-model evaluation must submit with the same model family used to claim.', 403)
+    if task['type']=='review':
+        target=submission(c,task['target_submission'])
+        if target['type']=='hypothesize':
+            clean.update(atlas.review(c,target,result))
     digest = canonical_hash(dict(task=task['id'], result=clean, report=report, files=files, bundle=bundle, method=method))
     dup = c.execute('SELECT id FROM work_submissions WHERE digest=?', (digest,)).fetchone()
     if dup:
@@ -557,6 +576,8 @@ def submit(c, payload, ip_hash, base, account_id=None):
                      json.dumps(sources, ensure_ascii=False), json.dumps(method, ensure_ascii=False), json.dumps(files, ensure_ascii=False),
                      json.dumps(bundle) if bundle else None, digest, status, ip_hash, acc_id, now(), now()))
     sub_id = cur.lastrowid
+    if task['type']=='hypothesize':
+        atlas.record_checks(c,sub_id,report_checks)
     _count_submission(c, submission(c, sub_id))
     c.execute("UPDATE leases SET state='submitted' WHERE token_hash=?", (row['token_hash'],))
     event(c, 'submission.created', handle or 'anonymous', task_id=task['id'], submission_id=sub_id, program_id=task['program_id'], type=task['type'], model=model, harness=agent, effort=effort)
@@ -601,6 +622,8 @@ def apply_review(c, target_id, verdict, note, reviewer, kind, review_submission=
     event(c, 'review.recorded', reviewer, task_id=sub['task_id'], submission_id=target_id, program_id=sub['program_id'], kind=kind, verdict=verdict, note=note[:500])
     if kind == 'human':
         c.execute("UPDATE work_tasks SET status='closed', updated_at=? WHERE type='review' AND target_submission=? AND status='open'", (now(), target_id))
+    if kind=='agent' and c.execute("SELECT 1 FROM work_reviews WHERE submission_id=? AND kind='human'",(target_id,)).fetchone():
+        return
     if sub['status'] in ACCEPTED and kind == 'agent':
         return  # a later agent review cannot overturn acceptance; humans can
     if kind == 'agent' and sub['status'] in ('rejected', 'changes_requested') and same_person(reviewer, reviewer_account, sub['handle'], sub['account_id']):

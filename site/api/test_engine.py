@@ -689,6 +689,7 @@ class Engine(unittest.TestCase):
         urls = ['https://www.ebi.ac.uk/chembl/', 'https://longevidence.org/', 'https://bit.ly/abc',
                 source['url']] + [f'https://paper{i}.org/abc' for i in range(7)]
         env['sources'] = [dict(url=u, read='data') for u in urls]
+        env['result']['prior_art'][0]['source'] = urls[0]
         code, result = self.j('/challenge/api/work/submit', dict(env, lease=claim['lease']))
         self.assertEqual(code, 201, result)
         with server.db() as c:
@@ -820,6 +821,7 @@ class Engine(unittest.TestCase):
                           ('https://other.example.org/article', 'https://other.example.org/table',
                            'https://www.ebi.ac.uk/europepmc/webservices/rest/search',
                            'https://www.ebi.ac.uk/chembl/api/data/status.json')]
+        env['result']['prior_art'][0]['source'] = env['sources'][0]['url']
         code, result = self.j('/challenge/api/work/submit', dict(env, lease=claim['lease']))
         self.assertEqual(code, 201, result)
         with server.db() as c:

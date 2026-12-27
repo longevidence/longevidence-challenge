@@ -73,5 +73,10 @@ def start(db):
                         sys.stderr.write(f'release watcher: {name} {v}\n')
             except Exception as e:
                 sys.stderr.write(f'release watcher failed: {e!r}\n')
+            try:
+                import atlas_sources
+                atlas_sources.refresh(db)
+            except Exception as e:
+                sys.stderr.write(f'Citation refresh failed: {e!r}\n')
             time.sleep(EVERY_SECONDS)
     threading.Thread(target=loop, name='release-watcher', daemon=True).start()
