@@ -9177,11 +9177,11 @@
   },
   {
     "file": "site/dist/challenge/muse/index.html",
-    "sha256": "a2560143daa370f03c231a3a058a63d4a882da04b86a64ef119ffa63c19e0611"
+    "sha256": "af86bb450cf08b804f39ee1572be57ffabd2614f425225509edfdda79f3afd60"
   },
   {
     "file": "site/dist/challenge/muse/muse.css",
-    "sha256": "9bf1e310f9f77a86aca6c4df0ae2a88912b5bd9874db2fe1d055cc0b2afbbdc9"
+    "sha256": "6499d2dc758ef48134b84869772cadc0893780fbf014799d6422ae512e73fcef"
   },
   {
     "file": "site/dist/challenge/muse/muse.js",

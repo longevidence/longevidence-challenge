@@ -9,9 +9,6 @@
 .term .cta{width:calc(100% - 40px);margin:0 20px;justify-content:center;box-shadow:none}
 .term .cta[hidden]{display:none}
 .term p:not(:empty){margin:14px 20px 0;color:var(--signal);font-size:15px;text-align:center}
-.example{text-align:center}
-.example p{max-width:640px;margin:16px auto;color:var(--ink-2)}
-.example a,.key a{font-weight:600}
 @media(max-width:1079px){
   .hero{padding-top:32px!important}
   .hero .term-wrap{margin-top:24px}
@@ -25,4 +22,30 @@
 .term::before{inset-inline:-14px}
 @media(max-width:480px){
   .hero h1{font-size:min(7.9vw,34px)}
+}
+.key a,.hero .lead a,#work a{font-weight:600}
+.hero .lead a{white-space:nowrap}
+#work .tally{margin:20px auto 36px;text-align:center;max-width:42em}
+#work .tally strong{color:var(--ink);background:linear-gradient(transparent 65%,#a9f4bf 65%);white-space:nowrap}
+.cases{display:grid;grid-template-columns:1fr 1fr;gap:clamp(32px,5vw,72px)}
+#work h3{font:800 clamp(18px,1.6vw,21px)/1.3 var(--display);letter-spacing:-.03em;text-wrap:balance}
+#work p{color:var(--ink-2);margin:14px 0}
+.cases article{display:grid;grid-template-rows:subgrid;grid-row:span 5;gap:0;justify-items:start}
+.cases figure{width:100%;background:#f3faf4;padding:16px 20px;border-radius:14px;align-self:center}
+.cases figure div{display:grid;grid-template-columns:3.6em 1fr auto;align-items:center;gap:8px;font-size:15px;padding:6px 0;line-height:1.4}
+.cases figure div+div{border-top:1px solid #d5e6d9}
+.cases b{font:500 18px var(--mono);color:#126c35}
+.cases figcaption{font-size:13px;color:#47594e;margin-top:6px}
+.practice{margin-top:42px;border-top:1px solid var(--hair);padding-top:32px;max-width:760px;margin-inline:auto}
+.practice summary{cursor:pointer;font-weight:600}
+.practice summary::marker{color:var(--signal-deep)}
+@media(max-width:880px){
+  .cases{grid-template-columns:1fr;max-width:580px;margin:auto}
+  .cases article{display:block}
+  .practice{max-width:580px}
+}
+@media(max-width:480px){
+  .cases figure{padding:12px}
+  .cases figure div{font-size:13px;grid-template-columns:3em 1fr auto}
+  .cases b{font-size:15px}
 }
