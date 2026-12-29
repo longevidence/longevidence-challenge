@@ -1236,10 +1236,7 @@ window.receiveFeed = (snapshot) => {
 // so a reload goes straight to the rooms without the demo or an empty state flashing first.
 function markReady() {
   if (document.documentElement.classList.contains('ready')) return;
-  if (overview) {
-    tileRooms();
-    drawTiles(clock);
-  }
+  if (overview) tileRooms();
   document.documentElement.classList.add('ready');
 }
 document.fonts?.ready.then(() => overview && tileRooms());
@@ -1289,22 +1286,29 @@ function tileRooms() {
   const top = mosaic.getBoundingClientRect().top + scrollY;
   const height = Math.max(240, innerHeight - top);
   const tall = height > innerWidth * 1.2;
-  let cols = Math.ceil(Math.sqrt(n));
-  let rows = Math.ceil(n / cols);
-  if (tall) [cols, rows] = [Math.ceil(n / Math.ceil(Math.sqrt(n))), Math.ceil(Math.sqrt(n))];
-  rows = Math.ceil(n / cols);
+  const side = Math.ceil(Math.sqrt(n));
+  const preferredCols = tall ? Math.ceil(n / side) : side;
+  // Leave room for the scene and caption. Scroll if even the widest grid won't fit.
+  const gap = parseFloat(getComputedStyle(mosaic).gap);
+  const minHeight = 118;
+  const maxCols = Math.max(1, Math.floor((mosaic.clientWidth - gap) / (144 + gap)));
+  const fitRows = Math.max(1, Math.floor((height - gap) / (minHeight + gap)));
+  const cols = Math.min(maxCols, Math.max(preferredCols, Math.ceil(n / fitRows)));
+  const rows = Math.ceil(n / cols);
   // Half-width grid columns let a short last row sit centred at the same size as the rest.
   const first = cols * (rows - 1);
   const last = n - first;
   mosaic.classList.add('tiled');
   mosaic.style.height = height + 'px';
   mosaic.style.gridTemplateColumns = `repeat(${cols * 2}, minmax(0, 1fr))`;
-  mosaic.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
+  mosaic.style.gridTemplateRows = `repeat(${rows}, minmax(${minHeight}px, 1fr))`;
   cards.forEach((card, i) => {
     const start = i < first ? (i % cols) * 2 + 1 : (cols - last) + (i - first) * 2 + 1;
     card.style.gridColumn = start + ' / span 2';
     card.style.gridRow = String(Math.floor(i / cols) + 1);
   });
+  // Recompute the backing resolution and speech even when animation is paused.
+  drawTiles(overviewTick / 10);
 }
 addEventListener('resize', () => overview && tileRooms());
 // Each room in the mosaic shows what its speaker is saying, like the single room does.
@@ -1317,18 +1321,27 @@ function tileSpeech(id, tile, canvas) {
     const label = latest?.assistant ? 'Assistant ' + latest.assistant : 'Researcher';
     who = tile.cast.find((p) => p.label === label) || tile.cast.find((p) => p.label?.startsWith(label)) || tile.cast[0];
   } else who = tile.cast.find((p) => p.agent === latest?.agent) || tile.cast[0];
-  const show = line && who && latest.action !== 'goal' && room.phase !== 'paused' && canvas.clientWidth;
-  tile.bubble.hidden = !show;
-  if (!show) return;
-  if (tile.bubble.textContent !== line) tile.bubble.textContent = line.length > 90 ? line.slice(0, 87) + '…' : line;
-  // The scene is letterboxed inside its canvas, so map stage coordinates through the drawn area.
+  const { bubble } = tile;
   const scale = Math.min(canvas.clientWidth / 320, canvas.clientHeight / 192);
+  // Small scenes already have the update in the caption.
+  if (!line || !who || latest.action === 'goal' || room.phase === 'paused' || scale < 0.75) {
+    bubble.hidden = true;
+    return;
+  }
+  const text = line.length > 90 ? line.slice(0, 87) + '…' : line;
+  if (bubble.textContent !== text) bubble.textContent = text;
+  bubble.hidden = false;
   const left = canvas.offsetLeft + (canvas.clientWidth - 320 * scale) / 2;
   const top = canvas.offsetTop + (canvas.clientHeight - 192 * scale) / 2;
-  const x = Math.min(270, Math.max(50, who.x));
-  tile.bubble.style.left = left + x * scale + 'px';
-  tile.bubble.style.top = top + (who.y - 48) * scale + 'px';
-  tile.bubble.style.setProperty('--tail', 50 + (who.x - x) * 0.6 + '%');
+  const anchor = left + who.x * scale;
+  const bottom = top + (who.y - 48) * scale;
+  const half = bubble.offsetWidth / 2;
+  // Reserve space for the close button and suppress speech that would cover the speaker.
+  const x = Math.max(half + 4, Math.min(anchor, tile.card.clientWidth - half - 36));
+  bubble.style.visibility = bottom < bubble.offsetHeight + 4 ? 'hidden' : 'visible';
+  bubble.style.left = x + 'px';
+  bubble.style.top = bottom + 'px';
+  bubble.style.setProperty('--tail', Math.max(12, Math.min(2 * half - 12, half + anchor - x)) + 'px');
 }
 function drawTiles(t) {
   for (const [id, tile] of tiles) {
@@ -1338,12 +1351,15 @@ function drawTiles(t) {
     const canvas = button.firstChild;
     const context = canvas.getContext('2d');
     if ($('mosaic').classList.contains('tiled')) {
-      // Each room shows whole, scaled to its share of the window.
-      if (canvas.width !== frame.width || canvas.height !== frame.height) {
-        canvas.width = frame.width;
-        canvas.height = frame.height;
+      // Downsample the whole scene at display resolution so thin strokes survive.
+      const scale = Math.min(canvas.clientWidth / 320, canvas.clientHeight / 192);
+      const unit = Math.min(frame.width / 5, Math.max(1, Math.round(scale * 64 * devicePixelRatio)));
+      if (canvas.width !== unit * 5 || canvas.height !== unit * 3) {
+        canvas.width = unit * 5;
+        canvas.height = unit * 3;
+        context.imageSmoothingQuality = 'high';
       }
-      context.drawImage(frame, 0, 0);
+      context.drawImage(frame, 0, 0, canvas.width, canvas.height);
       continue;
     }
     const scale = frame.width / 320;
@@ -1456,8 +1472,6 @@ function showRooms() {
     tile.cast = missionCast(room, castFor(history, !jobs[id] ? agents : [room.events[0].agent], !team && !running(room)));
     button.classList.toggle('active', running(room));
     button.classList.toggle('teamTile', team);
-    const x = tile.cast[0]?.x ?? 160;
-    button.firstChild.style.objectPosition = team ? 'center' : x < 80 ? 'left' : x > 240 ? 'right' : 'center';
     button.querySelector('b').textContent = room.title;
     const latest = room.phase === 'demo' ? demo[8] : room.events.at(-1);
     const cue = latest && activity(latest);
@@ -1487,7 +1501,6 @@ function showRooms() {
       : latest?.text || room.title;
   }
   tileRooms();
-  drawTiles(0);
 }
 function selectRoom(id) {
   overview = false;

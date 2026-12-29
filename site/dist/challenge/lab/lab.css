@@ -1963,7 +1963,7 @@ input, select, textarea, code, pre, kbd { font-family: Nunito, sans-serif; }
   min-height: 0;
   grid-auto-rows: auto;
   align-content: stretch;
-  overflow: hidden;
+  overflow-y: auto;
 }
 #mosaic.tiled .roomCard {
   display: flex;
@@ -1972,8 +1972,7 @@ input, select, textarea, code, pre, kbd { font-family: Nunito, sans-serif; }
 #mosaic.tiled .tile {
   min-height: 0;
 }
-#mosaic.tiled .tile canvas,
-#mosaic.tiled.fewRooms .tile canvas {
+#mosaic.tiled .tile canvas {
   flex: 1 1 0;
   min-height: 0;
   height: auto;
@@ -1991,8 +1990,40 @@ input, select, textarea, code, pre, kbd { font-family: Nunito, sans-serif; }
 }
 #mosaic.tiled .roomCard {
   container-type: size;
+  overflow: clip;
+}
+#mosaic.tiled .tile b {
+  white-space: nowrap;
+  overflow: hidden;
+}
+@container (height < 190px) {
+  #mosaic.tiled .tile {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
+  }
+  #mosaic.tiled .tile canvas,
+  #mosaic.tiled .tile span {
+    grid-column: 1 / -1;
+  }
+  #mosaic.tiled .tile canvas {
+    height: 100%;
+  }
+  #mosaic.tiled .tile b {
+    font-size: 14px;
+    padding: 2px 5px;
+  }
+  #mosaic.tiled .tile small {
+    padding: 0 5px 0 0;
+  }
+  #mosaic.tiled .tile span {
+    -webkit-line-clamp: 1;
+    margin: 0 5px 3px;
+    font-size: 12px;
+  }
 }
 .tileBubble {
+  overflow-wrap: anywhere;
   width: max-content;
   max-width: 42%;
   font-size: clamp(11px, 2.3cqw, 18px);
