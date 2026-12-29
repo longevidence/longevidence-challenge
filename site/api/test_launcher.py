@@ -220,6 +220,132 @@ build_image
             self.assertIn('Sandbox ready', output)
 
 
+class DiskSpaceTests(unittest.TestCase):
+    def check(self, error, status):
+        source = (STATIC / 'go').read_text().rsplit('main "$@"', 1)[0]
+        script = source + r"""
+DOCKER=mock IMAGE=worker
+mock() { printf '%s\n' "$*" >"$HOME/call"; printf '%s\n' "$ERROR" >&2; return "$STATUS"; }
+check_space claude || exit 1
+echo continued
+"""
+        with tempfile.TemporaryDirectory() as work:
+            r = subprocess.run(['sh', '-s'], input=script, text=True, capture_output=True, timeout=5,
+                               env=dict(HOME=work, PATH='/usr/bin:/bin', ERROR=error, STATUS=str(status)))
+            # The check never receives a login file.
+            self.assertNotIn('credentials', (Path(work) / 'call').read_text())
+            return r
+
+    def test_full_disk_stops_before_sign_in_with_a_fix(self):
+        for error in ('head: write error: No space left on device', 'docker: write /var/lib: no space left on device'):
+            r = self.check(error, 1)
+            self.assertEqual(r.returncode, 1)
+            self.assertNotIn('continued', r.stdout)
+            self.assertIn('ran out of disk space', r.stderr)
+            self.assertIn('mock system df', r.stderr)
+
+    def test_free_space_or_unrelated_failure_continues(self):
+        for error, status in (('', 0), ('permission denied', 1)):
+            r = self.check(error, status)
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, 'continued\n', ''))
+
+
+class EnsureSpaceTests(unittest.TestCase):
+    """The installer makes room before it builds, signs in or starts anything."""
+
+    def ensure(self, docker, host=200, answer='', image='', leftovers=0, cache=0, context='colima'):
+        # docker, host, leftovers and cache are GB. The stubs keep Docker's free space in a file.
+        source = (STATIC / 'go').read_text().rsplit('main "$@"', 1)[0].replace('</dev/tty', '<"$HOME/answer"')
+        script = source + r"""
+DOCKER=mock IMAGE=worker BASE=example
+uname() { echo Darwin; }
+have() { [ "$1" = colima ]; }
+wait_for_docker() { :; }
+curl() { echo recipe; }
+table() { printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\ndisk 9 9 %s 9%% /\n' "$(($1 * 1048576))"; }
+df() { table "$HOST"; }
+add() { echo $(($(cat "$HOME/free") + $1)) >"$HOME/free"; }
+colima() {
+  case $1 in
+    list) echo '{"name":"other","disk":1}'; echo '{"name":"default","status":"Running","disk":53687091200,"runtime":"docker"}' ;;
+    start) echo "$*" >>"$HOME/calls"; add 27 ;;
+    stop) echo "$*" >>"$HOME/calls" ;;
+  esac
+}
+mock() {
+  case "$*" in
+    "image inspect worker --format"*) [ -z "$CURRENT" ] || echo recipe | cksum | tr ' ' - ;;
+    "image inspect worker") [ -n "$HAVE_IMAGE" ] ;;
+    "image inspect busybox") return 1 ;;
+    "run --rm --entrypoint df"*) echo "Unable to find image 'busybox:latest' locally" >&2; table "$(cat "$HOME/free")" ;;
+    "volume inspect longevidence-codex") return 0 ;;
+    "volume inspect"*) return 1 ;;
+    *--make-room*) cat >/dev/null; echo "$*" >>"$HOME/calls"; add "$LEFTOVERS" ;;
+    "system df"*) echo "Images|9GB (48%)"; echo "Build Cache|${CACHE}GB" ;;
+    "context show") echo "$CONTEXT" ;;
+    "builder prune -f") echo "$*" >>"$HOME/calls"; add "$CACHE" ;;
+    *) echo "$*" >>"$HOME/calls" ;;
+  esac
+}
+ensure_space || exit 1
+echo continued
+"""
+        with tempfile.TemporaryDirectory() as work:
+            home = Path(work)
+            (home / 'free').write_text(str(docker))
+            (home / 'calls').touch()
+            if answer is not None:
+                (home / 'answer').write_text(answer)
+            r = subprocess.run(['sh', '-s'], input=script, text=True, capture_output=True, timeout=10,
+                               env=dict(HOME=work, PATH='/usr/bin:/bin', HOST=str(host), LEFTOVERS=str(leftovers), CACHE=str(cache),
+                                        CONTEXT=context, HAVE_IMAGE=image, CURRENT='1' if image == 'current' else ''))
+            self.assertEqual(r.returncode == 0, 'continued' in r.stdout, r.stderr)
+            return r, (home / 'calls').read_text()
+
+    def test_enough_space_changes_nothing(self):
+        for free, image in ((12, ''), (12, 'old'), (5, 'current')):
+            r, calls = self.ensure(free, image=image)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn('prune', calls)
+            self.assertNotIn('[Y/n]', r.stderr)
+
+    def test_own_leftovers_go_first_without_asking(self):
+        r, calls = self.ensure(1, image='current', leftovers=15, cache=9, answer=None)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('image prune -f --filter label=org.longevidence.recipe', calls)
+        self.assertIn('-v longevidence-codex:/home/lc', calls)
+        self.assertNotIn('builder prune', calls)
+
+    def test_build_cache_and_colima_need_a_yes(self):
+        r, calls = self.ensure(6, cache=8, answer='y\n')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('builder prune -f', calls)
+        self.assertNotIn('colima', calls)
+        r, calls = self.ensure(5, answer='\n')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('stop --profile default\nstart --profile default --disk 77\n', calls)
+        for answer in ('q\n', None):   # declined, or nobody there to ask
+            r, calls = self.ensure(5, cache=8, answer=answer)
+            self.assertEqual(r.returncode, 1)
+            self.assertNotIn('builder', calls)
+            self.assertNotIn('start', calls)
+            self.assertIn('Docker has 5 GB free. Setup needs 12 GB.', r.stderr)
+
+    def test_full_computer_is_not_promised_to_docker(self):
+        r, calls = self.ensure(90, host=3, answer='q\n')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('This computer has 3 GB free. Setup needs 12 GB.', r.stderr)
+        self.assertNotIn('start', calls)
+        r, calls = self.ensure(5, host=15, answer='q\n')
+        self.assertNotIn('start', calls)
+
+    def test_other_runtimes_explain_and_check_again(self):
+        r, calls = self.ensure(5, context='desktop-linux', answer='q\n')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('Disk usage limit', r.stderr)
+        self.assertIn('check again', r.stderr)
+
+
 class CodexLoginTests(unittest.TestCase):
     def login(self, answer, saved=False):
         source = (STATIC / 'go').read_text().rsplit('main "$@"', 1)[0].replace('</dev/tty', '<"$HOME/answer"')

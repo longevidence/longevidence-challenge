@@ -157,6 +157,7 @@ main() {
     mac_packages docker-buildx
     enable_buildx
   fi
+  ensure_space || exit 1
   if [ -z "$AGENTS" ]; then
     INTERACTIVE=1
     choose_agents
@@ -241,6 +242,8 @@ main() {
 
   get_key
   build_image
+  # Every volume shares Docker's disk, so checking one is enough.
+  check_space "${selected%% *}" || exit 1
   # Sign-ins can ask you to open a link and paste a code, so they run one at a time, before any
   # worker starts and fills the screen with logs.
   for agent in $selected; do sign_in "$agent"; done
@@ -251,6 +254,8 @@ main() {
   STARTED=
   for agent in $selected; do start_worker "$agent"; done
   [ -n "$STARTED" ] || { say "No CLI is signed in, so nothing started."; exit 1; }
+  # No container uses the replaced sandbox image any more.
+  $DOCKER image prune -f --filter "label=$LABEL" >/dev/null 2>&1 || true
 
   step "Your research lab is running"
   say "     Your agents keep working after you disconnect."
@@ -429,6 +434,126 @@ require_docker() {
   exit 1
 }
 
+# ---------------------------------------------------------------------------------------------
+# Disk space
+# ---------------------------------------------------------------------------------------------
+
+LABEL=org.longevidence.recipe
+BUILD_GB=7   # the sandbox image takes 5.7 GB, plus downloads while it builds
+ROOM_GB=5    # logins and research files; workers delete submitted tasks when less than this is free
+
+# The Dockerfile checksum the current sandbox was built from. Empty when there is none.
+image_recipe() { $DOCKER image inspect "$IMAGE" --format "{{index .Config.Labels \"$LABEL\"}}" 2>/dev/null </dev/null || true; }
+
+free_gb() { awk 'NR > 1 && $4 ~ /^[0-9]+$/ { kb = $4 } END { if (kb != "") print int(kb / 1048576) }'; }
+
+# Sets docker_free, host_free (empty when it is not a separate disk) and free, the smaller one.
+# Docker often has its own virtual disk, so it is measured from inside a container.
+read_space() {
+  probe=$IMAGE borrowed=
+  if ! $DOCKER image inspect "$probe" >/dev/null 2>&1; then
+    probe=busybox
+    $DOCKER image inspect "$probe" >/dev/null 2>&1 || borrowed=1
+  fi
+  if out=$($DOCKER run --rm --entrypoint df "$probe" -Pk / 2>&1 </dev/null); then
+    docker_free=$(printf '%s\n' "$out" | free_gb)
+  else
+    docker_free=
+    case $out in *"o space left on device"*) docker_free=0 ;; esac
+  fi
+  if [ -n "$borrowed" ]; then $DOCKER image rm "$probe" >/dev/null 2>&1 || true; fi
+  [ -n "$docker_free" ] || return 1
+  # A virtual disk grows on the computer's own disk, so that needs the space too.
+  host_free=
+  if [ "$(uname -s)" = Darwin ]; then host_free=$(df -Pk "$HOME" | free_gb)
+  elif [ -d /mnt/c ] && uname -r | grep -qi microsoft; then host_free=$(df -Pk /mnt/c | free_gb); fi
+  free=$docker_free
+  if [ -n "$host_free" ] && [ "$host_free" -lt "$free" ]; then free=$host_free; fi
+}
+
+# Only ours: replaced sandbox images, and folders of tasks already submitted.
+clear_leftovers() {
+  $DOCKER image prune -f --filter "label=$LABEL" >/dev/null 2>&1 || true
+  $DOCKER image inspect "$IMAGE" >/dev/null 2>&1 || return 0
+  for a in $ALL_AGENTS; do
+    $DOCKER volume inspect "longevidence-$a" >/dev/null 2>&1 || continue
+    # The script goes to memory, so this works on a full disk too.
+    curl -fsSL "$BASE/challenge/worker.py" | $DOCKER run --rm -i --user "$(id -u):$(id -g)" -v "longevidence-$a:/home/lc" \
+      --entrypoint sh "$IMAGE" -c 'cat >/dev/shm/worker.py && exec python3 /dev/shm/worker.py --make-room "$1"' sh "$1" >&2 || true
+  done
+}
+
+ask_yes() {
+  prompt "$1" "Y/n"
+  read -r answer </dev/tty || return 1
+  case $answer in ''|y|Y|yes|YES|Yes) return 0 ;; *) return 1 ;; esac
+}
+
+# Colima's disk can be enlarged in place. Other Docker runtimes only offer this in their own settings.
+grow_colima() {
+  have colima || return 1
+  context=$($DOCKER context show 2>/dev/null || true)
+  case $context in colima) profile=default ;; colima-*) profile=${context#colima-} ;; *) return 1 ;; esac
+  size=$(colima list --json 2>/dev/null | grep "\"name\":\"$profile\"" | sed -n 's/.*"disk":\([0-9]*\).*/\1/p')
+  [ -n "$size" ] || return 1
+  extra=$((need - docker_free + 20))
+  # Never promise Docker more than this computer has.
+  if [ "$host_free" -lt "$((extra + 10))" ]; then extra=$((need - docker_free + 2)); fi
+  [ "$host_free" -ge "$((extra + 10))" ] || return 1
+  size=$((size / 1073741824 + extra))
+  say "     Docker's disk is too small. It can grow to $size GB as it fills up."
+  hint "This restarts Docker, which stops your running containers. The disk can’t be made smaller again."
+  ask_yes "Make Docker's disk $size GB" || return 1
+  colima stop --profile "$profile" </dev/tty >&2 && colima start --profile "$profile" --disk "$size" </dev/tty >&2 && wait_for_docker \
+    || { say "     Couldn’t enlarge Docker's disk."; return 1; }
+}
+
+# Nothing is built, signed in or started until Docker has room for it.
+ensure_space() {
+  read_space || return 0   # could not measure; check_space still tests a real write before sign-in
+  need=$ROOM_GB
+  recipe=$(curl -fsSL "$BASE/challenge/worker.Dockerfile" | cksum | tr ' ' -)
+  [ "$(image_recipe)" = "$recipe" ] || need=$((ROOM_GB + BUILD_GB))
+  if [ "$free" -lt "$need" ]; then
+    step "Make room for your agents"
+    hint "Setup needs $need GB of free disk space. You have $free GB."
+    clear_leftovers "$need"
+    read_space || return 0
+  fi
+  if [ "$free" -lt "$need" ] && (: </dev/tty) 2>/dev/null; then
+    cache=$($DOCKER system df --format '{{.Type}}|{{.Reclaimable}}' 2>/dev/null | sed -n 's/^Build Cache|\([^ ]*\).*/\1/p')
+    case $cache in ''|0B) ;; *)
+      hint "Docker keeps $cache of build cache. Clearing it only makes the next builds slower."
+      if ask_yes "Clear Docker's build cache"; then
+        $DOCKER builder prune -f >/dev/null 2>&1 || true
+        read_space || return 0
+      fi ;;
+    esac
+    if [ "$docker_free" -lt "$need" ] && [ -n "$host_free" ] && grow_colima; then read_space || return 0; fi
+    while [ "$free" -lt "$need" ]; do
+      space_help
+      prompt "Press Enter to check again, or Q to quit" Enter
+      read -r answer </dev/tty || return 1
+      case $answer in q|Q) return 1 ;; esac
+      read_space || return 0
+    done
+  fi
+  if [ "$free" -lt "$need" ]; then space_help; say "     Then run setup again."; return 1; fi
+  done_line "Enough disk space   ${bold}$free GB${reset} free"
+}
+
+space_help() {
+  say ""
+  if [ -n "$host_free" ] && [ "$host_free" -lt "$need" ]; then
+    say "  ${gold}This computer has $host_free GB free. Setup needs $need GB.${reset}"
+    hint "Delete or move some files, then empty the trash."
+  else
+    say "  ${gold}Docker has $docker_free GB free. Setup needs $need GB.${reset}"
+    say "     See what is using it:  $DOCKER system df"
+    if [ -n "$host_free" ]; then hint "Docker Desktop: raise Settings, Resources, Disk usage limit."; fi
+  fi
+}
+
 # Build the worker image on your machine. The Dockerfile is short and readable:
 # $BASE/challenge/worker.Dockerfile. Docker reuses its cache, so later runs take seconds.
 elapsed() {
@@ -465,12 +590,14 @@ build_image() (
   trap 'exit 130' INT
   trap 'exit 143' TERM HUP
   curl -fsSL "$BASE/challenge/worker.Dockerfile" >"$build_dir/Dockerfile" || exit 1
+  recipe=$(cksum <"$build_dir/Dockerfile" | tr ' ' -)
+  if [ "$(image_recipe)" = "$recipe" ]; then done_line "Sandbox ready"; exit 0; fi
   if [ -n "$blue" ] && [ "${LC_NO_ANIMATION:-0}" != 1 ]; then
     spin_build </dev/null &
     spinner=$!
   fi
   # Keep build diagnostics off the animated line, but show them in full on failure.
-  if $DOCKER build -q -t "$IMAGE" - <"$build_dir/Dockerfile" >"$build_dir/log" 2>&1; then
+  if $DOCKER build -q --label "$LABEL=$recipe" -t "$IMAGE" - <"$build_dir/Dockerfile" >"$build_dir/log" 2>&1; then
     stop_spinner
     done_line "Sandbox ready  ${dim}$(elapsed)${reset}"
   else
@@ -478,9 +605,27 @@ build_image() (
     stop_spinner
     say "  ${gold}Docker couldn’t build the sandbox.${reset}"
     cat "$build_dir/log" >&2
+    if grep -qi 'no space left on device' "$build_dir/log"; then disk_full; fi
     exit "$status"
   fi
 )
+
+disk_full() {
+  say ""
+  say "  ${gold}Docker ran out of disk space. Something else may be filling it.${reset}"
+  say "     See what is using it:  $DOCKER system df"
+  say "     Then run setup again. It makes room before it continues."
+}
+
+# Write a small file to the volume for $1 before sign-in. On a full disk the CLIs fail with raw errors
+# after you have already approved the login. Any other failure is left for sign-in to report.
+check_space() {
+  if out=$($DOCKER run --rm --user "$(id -u):$(id -g)" -v "longevidence-$1:/home/lc" "$IMAGE" sh -c '
+    f=$(mktemp "$HOME/.space-check.XXXXXXXX") || exit 1
+    head -c 16777216 /dev/zero >"$f"; status=$?
+    rm -f "$f"; exit "$status"' 2>&1 </dev/null); then return 0; fi
+  case $out in *"o space left on device"*) disk_full; return 1 ;; esac
+}
 
 container_names() { for a in $ALL_AGENTS; do printf 'longevidence-%s ' "$a"; done; printf 'longevidence-lab longevidence'; }
 

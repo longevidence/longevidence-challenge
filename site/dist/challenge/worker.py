@@ -1153,6 +1153,66 @@ def execute_agent(argv, prompt, timeout, workdir, check_quota, env, should_stop=
     return out
 
 
+LOW_DISK = 5 * 2 ** 30   # below this, folders of submitted tasks are deleted
+MIN_DISK = 2 * 2 ** 30   # below this, no task starts: one task can download more than 2 GB
+
+
+def free_disk(path):
+    path = Path(path).resolve()
+    while not path.exists():
+        path = path.parent
+    return shutil.disk_usage(path).free
+
+
+def active_folders(top):
+    """Task folders with a saved claim, or the whole folder of a slot whose claim can't be read."""
+    active = set()
+    for pending in [*top.glob('.pending-*.json'), *top.glob('worker-*/.pending-*.json')]:
+        try:
+            active.add(pending.parent / json.loads(pending.read_text())['task']['ref'])
+        except FileNotFoundError:
+            pass   # finished just now
+        except (OSError, ValueError, KeyError, TypeError):
+            active.add(pending.parent)
+    return active
+
+
+def make_room(top, want=LOW_DISK):
+    """Delete folders of submitted tasks, oldest first, until `want` bytes are free. Returns the free bytes.
+    Tasks that are running, paused or ended without a submission are never touched. Unsent checkpoints live in the outbox."""
+    top, removed = Path(top), 0
+    free = free_disk(top)
+    if free >= want:
+        return free
+    last = {}
+    try:
+        for line in CONTRIBUTIONS.read_text(encoding='utf-8').splitlines():
+            try:
+                row = json.loads(line)
+                key = int(row['slot']), row['task']
+                last.pop(key, None)
+                last[key] = row['outcome']
+            except (ValueError, KeyError, TypeError):
+                continue
+        for (slot, ref), outcome in last.items():
+            if outcome != 'submitted' or not re.fullmatch(r'T-[0-9]+', str(ref)):
+                continue
+            folder = (top / f'worker-{slot}' if slot > 1 else top) / ref
+            if folder.is_symlink() or not folder.is_dir() or active_folders(top) & {folder, folder.parent}:
+                continue
+            shutil.rmtree(folder, ignore_errors=True)
+            removed += not folder.exists()
+            free = free_disk(top)
+            if free >= want:
+                break
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f'  could not clear finished task folders: {exc}', flush=True)
+    if removed:
+        print(f'Disk space was low. Deleted {removed} finished task folder{"" if removed == 1 else "s"}; '
+              f'{free / 2 ** 30:.1f} GB is free now.', flush=True)
+    return free
+
+
 def wait(seconds):
     """Sleep, waking early if the stop file appears. Returns True if it did."""
     policy = live_policy()
@@ -1232,6 +1292,9 @@ def save_claim(path, claim):
     scratch = path.with_suffix('.new')
     with os.fdopen(os.open(scratch, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), 'w') as stream:
         json.dump(claim, stream)
+        # Without this a crash of the machine can leave an empty ticket behind.
+        stream.flush()
+        os.fsync(stream.fileno())
     scratch.replace(path)
 
 
@@ -1252,6 +1315,8 @@ def main(argv=None):
     ap.add_argument('--quota', action='store_true', help='print local quota and pacing as JSON and exit')
     ap.add_argument('--wait', action='store_true', help='with --quota: wait locally, without model calls, until a task can start')
     ap.add_argument('--hardware', action='store_true', help='print the hardware sent with claims as JSON and exit')
+    ap.add_argument('--make-room', type=float, metavar='GB',
+                    help='delete folders of submitted tasks, oldest first, until this much disk is free, then exit')
     ap.add_argument('--checkpoint', action='store_true', help='inside a task: ask the worker to upload handoff/ now')
     ap.add_argument('--specialist', nargs=2, metavar=('ROLE', 'BRIEF'))
     ap.add_argument('--say', nargs=2, metavar=('ACTION', 'TEXT'), help='add one public update to Longevidence Lab and exit: search, think, test, write or finding, then a short sentence')
@@ -1298,6 +1363,9 @@ def main(argv=None):
         return
     if a.hardware:
         print(json.dumps(hardware()))
+        return
+    if a.make_room is not None:
+        make_room(a.workdir, a.make_room * 2 ** 30)
         return
     if a.checkpoint:
         (Path(ENV('LC_TASK_DIR') or '.') / CHECKPOINT_SIGNAL).touch()
@@ -1364,7 +1432,9 @@ def main(argv=None):
     offer = ENV('LC_RESUME')
     deadline = time.time() + a.max_hours * 3600 if a.max_hours else None
     timeout = a.agent_timeout or None
-    root = Path(a.workdir)
+    root = top = Path(a.workdir)
+    # Only the sandbox cleans up on its own. A direct run leaves the owner's folders alone.
+    tidy = bool(ENV('LC_QUOTA_FILE'))
     if SLOT > 1:
         root = root / f'worker-{SLOT}'
     identity = hashlib.sha256(json.dumps([base, API_KEY, a.agent, a.model, types, a.problem]).encode()).hexdigest()[:20]
@@ -1407,6 +1477,9 @@ def main(argv=None):
     def heartbeat():
         while state['phase'] != 'stopped':
             lab_status(state['phase'])
+            # A running task can fill the disk too, so this does not wait for the next one.
+            if tidy:
+                make_room(top)
             time.sleep(10)
     threading.Thread(target=heartbeat, daemon=True).start()
 
@@ -1439,7 +1512,7 @@ def main(argv=None):
           f'Quota: {current_mode}. Reserves: {reserve_label}. '
           f'Stop with Ctrl-C or: touch {STOP_FILE}', flush=True)
     done = failures = 0
-    idle = False
+    idle = full = False
     while not (a.max_tasks and done >= a.max_tasks):
         policy = live_policy()
         if policy and policy != (current_mode, current_limits):
@@ -1462,9 +1535,27 @@ def main(argv=None):
                 continue
             if STOP_FILE.exists() or (deadline and time.time() >= deadline):
                 break
+        free = make_room(top) if tidy else free_disk(top)
+        if free < MIN_DISK:
+            message = f'Only {free / 2 ** 30:.1f} GB of disk space is free'
+            print(f'{message}. Waiting for {MIN_DISK // 2 ** 30} GB before the next task.', flush=True)
+            if not full:
+                lab_event('think', 'Waiting for disk space',
+                          detail=f'{message}. Free some space in Docker and work continues on its own.')
+            full = True
+            phase('paused')
+            pause(60)
+            continue
+        full = False
         resuming = pending.exists()
         if resuming:
-            code, claim = 201, json.loads(pending.read_text())
+            try:
+                code, claim = 201, json.loads(pending.read_text())
+                claim['task']['ref'], claim['lease']
+            except (ValueError, KeyError, TypeError):
+                pending.replace(pending.with_suffix('.unreadable'))
+                print('The saved task could not be read. Its files are kept; taking a new task.', flush=True)
+                continue
             print(f'Resuming {claim["task"]["ref"]} from saved work.', flush=True)
         else:
             release = refresh(release)

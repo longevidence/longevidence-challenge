@@ -1,0 +1,38 @@
+{
+ "base": "https://longevidence.org",
+ "compat": 2,
+ "files": {
+  "invitation.txt": {
+   "sha256": "a7a21241f52dbd310326fd5137f2877b45cea0933e9b2a8ccaf8598aeebbbb23",
+   "size": 160
+  },
+  "join.txt": {
+   "sha256": "dcae37e7e76e7e179ef1a208908361afb69270590fbfae25f1fdab8582dff445",
+   "size": 35689
+  },
+  "mission_client.py": {
+   "sha256": "3bd1475ade4d1c66ef1b37b4ec0bad012aef5384ed8d5d99bca2a1c729181a18",
+   "size": 24947
+  },
+  "prompt/checkpoint.txt": {
+   "sha256": "62b4b92d1df8085d78f5b3d2abdf248a23a088f4cf77dee7aeafec299f197735",
+   "size": 3950
+  },
+  "prompt/shared.txt": {
+   "sha256": "2e62fbfd994243fe1a978bab38a42b10ba17ca07f72134acacd75aa30ed91c77",
+   "size": 20486
+  },
+  "prompt/supervised.txt": {
+   "sha256": "81ff721a0973389de41dc46660f750c9251768b29bd77462a83f145a0e5f7fdb",
+   "size": 3529
+  },
+  "worker.py": {
+   "sha256": "4f03d6333cc927e4c7b97a21d1e3bff3e317a9e2ba2d44196e2d5736684d877a",
+   "size": 86237
+  }
+ },
+ "guide_url": "https://longevidence.org/challenge/releases/b33a8225184b/join.txt",
+ "version": "b33a8225184b",
+ "worker_sha256": "4f03d6333cc927e4c7b97a21d1e3bff3e317a9e2ba2d44196e2d5736684d877a",
+ "worker_url": "https://longevidence.org/challenge/releases/b33a8225184b/worker.py"
+}
