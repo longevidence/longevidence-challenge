@@ -8781,7 +8781,7 @@
   },
   {
     "file": "site/api/test_lab_launcher.py",
-    "sha256": "837242d3c8ecd258d8e128322c4aa7d550d97bcd302d30e5f395783ba5f3bf8b"
+    "sha256": "d9faaa132f0888488e142f6944ff0359b5f53c1b38d8dc4015986af3b854bc7d"
   },
   {
     "file": "site/api/test_lab_usage.py",
@@ -9041,7 +9041,7 @@
   },
   {
     "file": "site/dist/challenge/go",
-    "sha256": "2ad3d3b0cdd137b14f06caec39b68883a45aa5547b8a035c7ca14c08174be629"
+    "sha256": "31f4a587388b406f11d00b0a1223def37e59d44d3014cb085b4ec7c114f65b94"
   },
   {
     "file": "site/dist/challenge/home.css",

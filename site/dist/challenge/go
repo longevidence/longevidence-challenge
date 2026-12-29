@@ -17,7 +17,7 @@
 #   7. Starts one container per CLI. Each agent claims a task, saves checkpoints, submits the result
 #      and claims the next, until you stop it.
 #   8. Starts the read-only viewer on localhost, private LAN links and same-owner Tailscale.
-#      Opens it in your browser at http://127.0.0.1:8767/, the same address every time.
+#      Opens it in your browser at http://localhost:8767/, the same address every time.
 #
 # What a sandbox can see and touch:
 #   - Its own Docker volume (longevidence-<cli>), mounted as its home folder. Logins, installed
@@ -188,7 +188,7 @@ main() {
       hint "Work now until you reach the amount you want to keep."
       say "     ${blue}2${reset}  ${bold}Pace the quota usage${reset}"
       hint "Spread work over the week, speeding up as the reset approaches."
-      hint "Both options respect your reserves. Change them anytime in Longevidence Lab."
+      hint "Both options respect your reserves. Change them anytime at http://localhost:$LAB_PORT/"
       default_mode=1
       if [ "$saved_mode" = paced ]; then default_mode=2; fi
       while :; do
@@ -267,7 +267,6 @@ main() {
   say "     ${blue}Logs${reset}   curl -fsSL $BASE/challenge/go | sh -s -- logs"
   start_lab
   step "Live activity"
-  say "     ${bold}Longevidence Lab${reset}  ${mint}http://127.0.0.1:$LAB_PORT/${reset}  ${dim}click to watch and manage your agents${reset}"
   hint "Press Ctrl+C to leave this view. Your agents will keep working."
   follow_logs
 }
@@ -662,6 +661,7 @@ remove_all() {
 # Stream every running worker's log, each line tagged with its CLI.
 follow_logs() {
   pids=
+  lab_banner
   trap 'kill $pids 2>/dev/null || true' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
@@ -672,7 +672,12 @@ follow_logs() {
     fi
   done
   [ -n "$pids" ] || { say "No workers are running."; return 0; }
-  wait
+  # The activity scrolls the link away, so show it again once the first burst is over and then every few minutes.
+  logs=$pids
+  (sleep "${LAB_REPEAT:-20}"; while :; do lab_banner; sleep 180 >/dev/null 2>&1; done) &
+  pids="$pids $!"
+  # shellcheck disable=SC2086
+  wait $logs
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -1215,8 +1220,20 @@ stop_gateway() {
   fi
 }
 
+# The one link people need. Never mention the Lab without it.
+lab_banner() {
+  line="${mint}══════════════════════════════════════════════════════════════${reset}"
+  say ""
+  say "  $line"
+  say "    ${bold}WATCH AND CONTROL YOUR AGENTS IN LONGEVIDENCE LAB${reset}"
+  say ""
+  say "    ${bold}Open  →  ${blue}http://localhost:$LAB_PORT/${reset}"
+  say "  $line"
+  say ""
+}
+
 lab_links() {
-  say "     ${bold}Click to open Longevidence Lab${reset}  ${mint}http://127.0.0.1:$LAB_PORT/${reset}"
+  lab_banner
   hint "Bookmark it. The address stays the same every time you run this."
   if [ -f "$LAB_DIR/links" ]; then
     while IFS= read -r link; do
@@ -1241,9 +1258,11 @@ start_gateway() {
 }
 
 view_lab() {
-  local_url="http://127.0.0.1:$LAB_PORT/"
+  local_url="http://localhost:$LAB_PORT/"
   if ! curl -fs --max-time 3 "${local_url}feed" -o /dev/null; then
-    say "     The viewer hasn’t answered yet. Your agents run independently."
+    lab_banner
+    say "     It is still starting. Open the link in a minute. If it doesn’t load, run"
+    say "     curl -fsSL $BASE/challenge/go | sh -s -- lab"
     return 0
   fi
   [ -s "$LAB_DIR/links" ] || start_gateway || say "     Remote viewing unavailable. Local viewing still works."
@@ -1252,9 +1271,9 @@ view_lab() {
   if [ "$LAB_OPEN" = ask ]; then
     [ -n "$INTERACTIVE" ] || return 0
     say ""
-    prompt "Open Longevidence Lab in your browser now?" "Y/n"
+    prompt "Open http://localhost:$LAB_PORT/ in your browser now?" "Y/n"
     read -r answer </dev/tty || answer=n
-    case $answer in ''|y|Y|yes|YES|Yes) ;; *) hint "Open it anytime from the link above, or run"
+    case $answer in ''|y|Y|yes|YES|Yes) ;; *) hint "Open http://localhost:$LAB_PORT/ anytime, or run"
       say "     curl -fsSL $BASE/challenge/go | sh -s -- lab"; return 0 ;; esac
   fi
   open_url "$local_url"
@@ -1266,6 +1285,8 @@ start_lab() {
   say "     Watch your agents research as a little animated lab. Read what each one is doing,"
   say "     add or stop workers, see everything you have contributed and set how much of your"
   say "     subscription they use. It stays online while your agents work."
+  say ""
+  say "     Starting it at ${bold}${blue}http://localhost:$LAB_PORT/${reset}"
   rooms=
   for a in $STARTED; do rooms="$rooms -v longevidence-$a:/rooms/$a:ro"; done
   if ! $DOCKER network inspect longevidence-viewer >/dev/null 2>&1; then
