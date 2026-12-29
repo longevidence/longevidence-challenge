@@ -559,10 +559,20 @@ def v_review(r, task):
     if not isinstance(checks, dict) or any(not isinstance(checks.get(k), bool) for k in names):
         raise Invalid('result.checks needs true/false for: ' + ', '.join(names))
     verdict = choice(r.get('verdict'), 'result.verdict', ['accept', 'reject', 'changes_requested'])
+    evidence_status = choice(r['evidence_status'], 'result.evidence_status', ['verified', 'contradicted', 'unavailable']) if 'evidence_status' in r else None
+    locator = text(r.get('locator'), 'result.locator', 1000, False)
+    if evidence_status == 'unavailable':
+        verdict = 'changes_requested'
+        checks = dict(checks, source_supported=False)
     if verdict == 'accept' and not all(checks[k] for k in names):
         raise Invalid('accept requires every check to be true')
-    return dict(submission_id=integer(r.get('submission_id'), 'result.submission_id'), verdict=verdict,
-                checks={k: checks[k] for k in names}, note=text(r.get('note'), 'result.note', 3000, minimum=40))
+    out = dict(submission_id=integer(r.get('submission_id'), 'result.submission_id'), verdict=verdict,
+               checks={k: checks[k] for k in names}, note=text(r.get('note'), 'result.note', 3000, minimum=40))
+    if evidence_status is not None:
+        out['evidence_status'] = evidence_status
+    if locator is not None:
+        out['locator'] = locator
+    return out
 
 
 # ---------- registry ----------
@@ -667,7 +677,7 @@ SCHEMAS = {
     'build': {'asset_kind': 'dataset|tool|benchmark|simulator', 'name': 'str', 'description': 'str', 'how_to_use': 'str', 'tests': 'command', 'license': 'str'},
     'scout': {'tasks': [{'type': '|'.join(SCOUTABLE), 'title': 'str', 'instructions': 'str', 'why': 'str', 'inputs': ['url'], 'caps': ['web', 'exec', 'gpu', '...'], 'est_minutes': 'int 5-480'}], 'reason': 'str'},
     'synthesize': {'summary': 'str', 'progress': ['str'], 'falsified': ['str'], 'surviving': ['str'], 'next_priorities': ['str']},
-    'review': {**dict.fromkeys(('strongest_objection','alternative_explanation','evidence_gap','decision_reason'),
+    'review': {'evidence_status': 'optional: verified|contradicted|unavailable', 'locator': 'optional: source location or access gap', **dict.fromkeys(('strongest_objection','alternative_explanation','evidence_gap','decision_reason'),
                                 'required for hypothesis reviews, 15–1800 characters'),
                'findings':[{'source':'exact target source URL (hypothesis reviews require one finding per source to accept)','claim':'str','locator':'table, page or section','support':'supports|contradicts|unclear'}],
                'submission_id': 'int (from task.inputs)', 'verdict': 'accept|reject|changes_requested',

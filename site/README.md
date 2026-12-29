@@ -269,3 +269,43 @@ Public knowledge, task and MCP reads share a token bucket per IP (120/minute, bu
 ## Hypothesis atlas
 
 The research tree links to [the hypothesis atlas](/science/atlas). See the [operating guide](docs/hypothesis-atlas.md) for evaluation, stewardship, exports and local startup.
+
+## Model routing pilot
+
+Run from `site/api` with Python 3.12 or 3.13 and the existing service database selected by `LC_DB`. Service startup migrates the database additively. Run the operator commands as the service database owner. Keep assessment exports, operator evidence and account identifiers private. The CLI acts on the selected database immediately.
+
+| LC_MODEL_ROUTING | Assignment behavior |
+|---|---|
+| off (default) | Ordinary legacy ranking. Outstanding cases and in-flight pilot reviews keep their decision rules. |
+| shadow | Return the legacy assignment and record a `routing.shadow` event when the simulated pilot would pick a different task. |
+| pilot | Prefer verifiable work for Spark. Apply scoped grants to review assignments and require independent adjudication of unqualified Spark advice. |
+
+T1 covers cataloguing and housekeeping synthesis. T2 covers audits, reruns and replication. T3 covers research and first reviews. T4 covers unresolved opinions. Mission shares, donor choice, capability checks and research independence still apply. Model names are self-reported. Rank preferences carry no authority. Unknown labels retain their normal access to ordinary work.
+
+### Calibrate and launch
+
+1. Set the service environment to shadow and restart. Run the CLI with the same mode to see prospective review coverage. Only recent workers with observed capabilities and current grants count. Old leases lack capability data. Treat missing coverage as a staffing question.
+2. Sample historical submissions and assign independent assessors. The first 30 per model, task and review target type enter the routine sample, followed by a reproducible 10% draw. Keep the same seed. Give assessors only their selected blinded items. Check free text for identifying details. Separate targeted disputes. Save the primary evidence and score the reference before comparing with the candidate.
+3. Inspect assessments and incumbent comparisons by target type. Grant authority explicitly to a named account and model only after reviewing documented evidence. Historical independent assessments can support a first grant when no incumbent has a score. Every grant or revocation appends history. Verify the account ID and exact task type before writing.
+4. Check coverage again, assign a human steward to uncovered cases and record the operating limits. Set the service environment to pilot and restart for activation. Review the oldest cases daily in the maintainer desk and review model performance weekly.
+
+Example commands use shell variables supplied by the operator. Use the original submission ID of the candidate review for assessment and the reviewed work type, such as redteam, for qualification.
+
+```sh
+export LC_MODEL_ROUTING=shadow
+python3 routing_report.py sample --seed challenge-pilot-1 > sample.json
+python3 routing_report.py assess "$REVIEW_ID" --assessor "$ASSESSOR" --verdict "$REFERENCE" \
+  --useful "$USEFUL" --locator "$LOCATOR" --sample-kind random --error-category "$CATEGORY"
+python3 routing_report.py report > routing.json
+python3 routing_report.py grant --account "$ACCOUNT_ID" --model "$MODEL" --target-type redteam \
+  --operator "$OPERATOR" --evidence "$ASSESSMENT_RECORD"
+python3 routing_report.py report > coverage.json
+```
+
+Use `accept`, `changes_requested`, `reject` or `unresolved` for the reference and `yes`, `no` or `unknown` for usefulness. Use `--unblinded` or `--not-independent` for operational spot checks. Replace `grant` with `revoke` and document the reason to withdraw authority. Running these shell commands does not change the running service environment.
+
+### Monitor and roll back
+
+Initial intervention limits are an oldest unresolved opinion over 48 hours, more than 20 unresolved targets, or three excess wrong decisions by Spark in 30 matched blinded pairs within one target type. A missing comparison is inconclusive. Explicit unavailable-evidence escalations are counted separately from verdict errors. The productivity rate counts confirmed useful, timed submissions per active hour across the entire group. Sampling coverage affects this rate. When a limit trips, set the service mode to off and restart. Keep the migrated tables. Drain open cases through independent adjudicators or the scoped human desk. Confirm the next ordinary claim follows legacy ranking. Reassess before resuming.
+
+After 30 independently assessed Spark reviews, run `python3 routing_report.py report --aggregate` and use the result to summarize usefulness per measured agent-hour, timing coverage, adjudication overhead, pending cases, waiting time, reference errors and uncertainty by class. Compare Astra on common targets and show T2 tasks separately. Report sparse data, unmeasured human effort and missing cost data explicitly. Publish only aggregate results after checking the sample and removing private fields. The historical W-1625 decision needs a separate human recheck against [Lee et al., abstract item 2](https://doi.org/10.1016/0306-4565(92)90064-M). Complete rehydration and near-control recovery are distinct endpoints.

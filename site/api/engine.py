@@ -22,6 +22,7 @@ import secrets
 from urllib.parse import urlsplit
 
 import work_types as wt
+import review_policy
 
 FLOOD_LIMIT = 5          # hypotheses awaiting red-team per program before new proposals pause
 MAX_OPEN_PER_PROGRAM = 40
@@ -144,6 +145,9 @@ def migrate(c):
             c.execute(f'ALTER TABLE {table} ADD COLUMN account_id INTEGER')
     c.execute('''CREATE TABLE IF NOT EXISTS data_releases(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, key TEXT NOT NULL,
                  version TEXT NOT NULL, url TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(key, version))''')
+
+    import routing_schema
+    routing_schema.migrate(c)
 
 
 # ---------- primitives ----------
@@ -308,6 +312,9 @@ def public_submission(c, sub, base, full=True):
     d = dict(id=sub['id'], ref=wid(sub['id']), task_id=sub['task_id'], task_ref=tid(sub['task_id']), type=sub['type'], program_id=sub['program_id'],
              status=sub['status'], status_label=SUB_LABELS.get(sub['status'], sub['status']), handle=sub['handle'], model=sub['model'], agent=sub['agent'], harness=sub['agent'], effort=sub['effort'],
              created_at=sub['created_at'], url=f'{base}/science/{wid(sub["id"])}')
+    d['review_state'] = review_policy.public_state(c, sub['id'])
+    if d['review_state'] and d['review_state']['disposition'] == 'advisory':
+        d['status_label'] = 'Advisory opinion recorded; independent adjudication ' + ('pending' if d['review_state']['pending'] else 'resolved')
     if full:
         files = json.loads(sub['files_json'])
         srcs = json.loads(sub['sources_json'])
@@ -326,6 +333,9 @@ def packet(c, task, base):
              problem=dict(id=prog['problem'], title=prog['problem_title'], url=f'{base}/challenge/p/{prog["problem"]}'),
              program=dict(id=prog['id'], title=prog['title'], goal=prog['goal']),
              contract=wt.contract(task['type']), submit_to=f'{base}/challenge/api/work/submit', url=f'{base}/challenge/t/{task["id"]}')
+    if task['type'] == 'review':
+        d['instructions'] += review_policy.INSTRUCTIONS
+        d['pending_opinions'] = [dict(submission_id=r['submission_id'], reason=r['reason'], created_at=r['created_at']) for r in review_policy.outstanding(c, task['target_submission'])]
     d['recommended_sources'] = recommended_sources_for_task(c, task['type'], task['program_id'])
     d['sources_registry_url'] = f'{base}/challenge/api/work/sources'
     current_map = c.execute("SELECT * FROM nodes WHERE program_id=? AND kind='map' AND status='current' ORDER BY id DESC LIMIT 1", (task['program_id'],)).fetchone()
@@ -516,8 +526,13 @@ def submit(c, payload, ip_hash, base, account_id=None):
     if row['state'] == 'released':
         raise Rejected('This lease was released. Claim a new task.', 409)
     task = c.execute('SELECT * FROM work_tasks WHERE id=?', (row['task_id'],)).fetchone()
-    if task['status'] != 'open' and not task['accepted']:   # a task that already has an accepted result still takes late ones
-        raise Rejected('This task is no longer open. Claim a new one.', 409)
+    # Late tickets can still document advice after another reviewer settled the case.
+    if task['status'] != 'open' and not task['accepted']:
+        settled_review = task['type'] == 'review' and c.execute(
+            'SELECT 1 FROM review_opinions WHERE target_id=? AND resolution_id IS NOT NULL',
+            (task['target_submission'],)).fetchone()
+        if not settled_review:
+            raise Rejected('This task is no longer open. Claim a new one.', 409)
     handle, model, agent, effort = contributor(payload)
     handle = handle or row['handle']
     acc_id = account_id if account_id is not None else row['account_id']
@@ -556,6 +571,8 @@ def submit(c, payload, ip_hash, base, account_id=None):
             if model_family(row['model']) != model_family(model):
                 raise Rejected('Cross-model evaluation must submit with the same model family used to claim.', 403)
     if task['type']=='review':
+        if clean.get('evidence_status') == 'unavailable':
+            result = dict(result, verdict=clean['verdict'], checks=clean['checks'])
         target=submission(c,task['target_submission'])
         if target['type']=='hypothesize':
             clean.update(atlas.review(c,target,result))
@@ -576,14 +593,30 @@ def submit(c, payload, ip_hash, base, account_id=None):
                      json.dumps(sources, ensure_ascii=False), json.dumps(method, ensure_ascii=False), json.dumps(files, ensure_ascii=False),
                      json.dumps(bundle) if bundle else None, digest, status, ip_hash, acc_id, now(), now()))
     sub_id = cur.lastrowid
+    import handoffs
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='attempts'").fetchone():
+        attempt = handoffs.attempt_for_lease(c, row['token_hash'])
+    else:
+        attempt = None
+    if attempt:
+        c.execute('INSERT INTO routing_attempts(submission_id,attempt_id) VALUES(?,?)', (sub_id, attempt['id']))
     if task['type']=='hypothesize':
         atlas.record_checks(c,sub_id,report_checks)
     _count_submission(c, submission(c, sub_id))
     c.execute("UPDATE leases SET state='submitted' WHERE token_hash=?", (row['token_hash'],))
     event(c, 'submission.created', handle or 'anonymous', task_id=task['id'], submission_id=sub_id, program_id=task['program_id'], type=task['type'], model=model, harness=agent, effort=effort)
+    disposition = None
     if task['type'] == 'review':
-        apply_review(c, clean['submission_id'], clean['verdict'], clean['note'], handle or 'anonymous agent', 'agent', sub_id, reviewer_account=acc_id)
-        bump_task(c, task['id'])
+        disposition, reason = review_policy.classify(c, task, row, account_id, model, clean)
+        if disposition == 'decisive':
+            apply_review(c, clean['submission_id'], clean['verdict'], clean['note'], handle or 'anonymous agent', 'agent', sub_id, reviewer_account=acc_id)
+            bump_task(c, task['id'])
+        else:
+            review_policy.record(c, sub_id, clean['submission_id'], task['id'], acc_id, model, reason)
+            if disposition == 'already-settled':
+                decision = c.execute('SELECT id FROM work_reviews WHERE submission_id=? ORDER BY id DESC LIMIT 1', (clean['submission_id'],)).fetchone()
+                if decision:
+                    c.execute('UPDATE review_opinions SET resolution_id=? WHERE submission_id=?', (decision['id'], sub_id))
     else:
         review_caps = (['web', 'exec'] if task['type'] in ('test', 'build', 'rerun') else ['web']) + sorted(wt.access_caps(json.loads(task['caps_json'])))
         create_task(c, 'review', task['program_id'], f'Review {wid(sub_id)}: {wt.TYPES[task["type"]]["label"].lower()} — {task["title"][:120]}',
@@ -593,10 +626,10 @@ def submit(c, payload, ip_hash, base, account_id=None):
                     'Accept only if every check passes. Explain what you checked and what you could not.',
                     inputs=[f'{base}/challenge/api/work/submissions/{sub_id}'], target_submission=sub_id, caps=review_caps, origin=sub_id,
                     question_id=task['question_id'])
-    return dict(id=sub_id, ref=wid(sub_id), receipt=f'{tid(task["id"])} → {wid(sub_id)}', status=status, url=f'{base}/science/{wid(sub_id)}',
+    return dict(id=sub_id, ref=wid(sub_id), review_disposition=disposition, receipt=f'{tid(task["id"])} → {wid(sub_id)}', status=status, url=f'{base}/science/{wid(sub_id)}',
                 next=f'{base}/challenge/api/work/claim',
-                message=f'Submitted {wid(sub_id)} for {tid(task["id"])}. Public at {base}/science/{wid(sub_id)} ({SUB_LABELS[status].lower()}). '
-                        'Claim the next task.')
+                message=f'Submitted {wid(sub_id)} for {tid(task["id"])}. Public at {base}/science/{wid(sub_id)} ({SUB_LABELS[status].lower()}). ' +
+                        ('Advisory opinion recorded; independent adjudication pending. ' if disposition == 'advisory' else '') + 'Claim the next task.')
 
 
 def bump_task(c, task_id, delta=1):
@@ -617,8 +650,9 @@ def apply_review(c, target_id, verdict, note, reviewer, kind, review_submission=
     sub = submission(c, target_id)
     if sub is None:
         raise wt.Invalid('No such submission to review')
-    c.execute('INSERT INTO work_reviews(submission_id,reviewer,kind,verdict,note,review_submission,created_at) VALUES(?,?,?,?,?,?,?)',
+    review_row = c.execute('INSERT INTO work_reviews(submission_id,reviewer,kind,verdict,note,review_submission,created_at) VALUES(?,?,?,?,?,?,?)',
               (target_id, reviewer, kind, verdict, note, review_submission, now()))
+    review_policy.resolve(c, target_id, review_row.lastrowid)
     event(c, 'review.recorded', reviewer, task_id=sub['task_id'], submission_id=target_id, program_id=sub['program_id'], kind=kind, verdict=verdict, note=note[:500])
     if kind == 'human':
         c.execute("UPDATE work_tasks SET status='closed', updated_at=? WHERE type='review' AND target_submission=? AND status='open'", (now(), target_id))

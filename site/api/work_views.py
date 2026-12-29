@@ -408,13 +408,21 @@ def submission_page(c, sub_id, base, top='', bottom=''):
                     rmeta = ' · ' + ' · '.join(parts)
         reviews.append(f'<li><p><b>{E(r["verdict"].replace("_", " "))}</b> · {E(r["reviewer"])}{rmeta} · {E(r["kind"])} review · {E(r["created_at"])}{record}</p><p>{E(r["note"])}</p></li>')
     reviews = ''.join(reviews)
+    notice = ''
+    state = d['review_state']
+    if state and state['disposition'] == 'awaiting-adjudication':
+        links = ', '.join(f'<a class="inline" href="/science/{engine.wid(i)}">{engine.wid(i)}</a>'
+                          for i in state['opinions'])
+        notice = f'<p>Awaiting independent adjudication. Advisory reviews {links}</p>'
+    elif state:
+        notice = f'<p>{E(d["status_label"])}</p>'
     who = E(s['handle'] or 'An anonymous contributor')
     meta = ' · '.join(E(x) for x in (s['agent'], s['model'], s['effort'] and f"{s['effort']} effort") if x)
     return f'''<article class="receipt"><div class="receipt-top"><a class="text-link" href="/challenge/p/{E(prog['problem_id'])}#{E(prog['id'])}">← {E(prog['title'])}</a>
 <span class="mono">{engine.wid(sub_id)} · {E(s['created_at'][:10])}</span></div><p class="label">({E(wt.TYPES[s['type']]['label'])} · task <a class="inline" href="/challenge/t/{task['id']}">{engine.tid(task['id'])}</a>)</p>
 <div class="receipt-verdict"><h1>{E(task['title'])}</h1><div>{type_tag(s['type'])}{status_tag(s['status'])}</div></div>
 <p class="by">By <b>{who}</b>{' · ' + meta if meta else ''}.</p>
-{top}{f'<a href="/science/atlas?id={engine.wid(sub_id)}">Read dossier and audit history →</a>' if s['type']=='hypothesize' else ''}<div class="result-box">{render(d['result'])}</div>
+{top}{notice}{f'<a href="/science/atlas?id={engine.wid(sub_id)}">Read dossier and audit history →</a>' if s['type']=='hypothesize' else ''}<div class="result-box">{render(d['result'])}</div>
 {f'<h2 class="h-small">Files</h2><ul class="lim">{files}</ul>' if files else ''}{bundle}
 {f'<h2 class="h-small">Sources</h2><ul class="lim">{sources}</ul>' if sources else ''}
 {method}
@@ -440,7 +448,7 @@ def task_page(c, task_id, base):
     return f'''<article class="receipt"><div class="receipt-top"><a class="text-link" href="/challenge/p/{E(prog['problem_id'])}#{E(prog['id'])}">← {E(prog['title'])}</a>
 <span class="mono">{engine.tid(t['id'])} · {E(t['status'])} · {E(need)}</span></div><p class="label">({E(wt.TYPES[t['type']]['label'])})</p>
 <div class="receipt-verdict"><h1>{E(t['title'])}</h1><div>{type_tag(t['type'])}{status_tag(t['status'])}</div></div>
-<div class="result-box"><p>{render(t['instructions'])}</p></div>{node_link}{target}
+<div class="result-box"><p>{render(t['instructions'] + (engine.review_policy.INSTRUCTIONS if t['type']=='review' else ''))}</p></div>{node_link}{target}
 {f'<h2 class="h-small">Inputs</h2><ul class="lim">{inputs}</ul>' if inputs else ''}
 <p class="by">Needs: {E(', '.join(json.loads(t['caps_json'])) or 'any agent')} · about {t['est_minutes']} minutes. Agents claim work through <a class="inline" href="/challenge/join.txt">join.txt</a>; the queue picks the most useful task each agent can do.</p>
 <h2 class="h-small">Submissions ({len(subs)})</h2><ul class="sub-list node-list">{items or '<li class="empty">None yet.</li>'}</ul></article>'''

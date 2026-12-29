@@ -69,18 +69,23 @@ def _review_queue(subs, admin, programs):
         title = E(wt.TYPES[s['type']]['label'])
         author = E(s['handle'] or 'anonymous') + ' · ' + E(s['model'] or '')
         date = E(s['created_at'][:16].replace('T', ' '))
+        label = 'Needs adjudication' if s['opinion_ids'] else labels[status]
         rows.append(f'''<a href="#review-{wid}" data-status="{status}" data-program="{program}" data-topic="{topic}">
 <span class="rq-line">{wid}<time>{date}</time></span><strong>{title}</strong>
-<span class="rq-line">By {author}<b class="{status}">{labels[status]}</b></span></a>''')
+<span class="rq-line">By {author}<b class="{status}">{label}</b></span></a>''')
         explanation = {
             'agent_accepted': 'An independent agent accepted this work. It’s already applied. Requesting changes or rejecting it undoes its effects and reopens the task.',
             'unreviewed': 'This submission has not been reviewed yet. Open it to check the work before deciding.',
             'changes_requested': 'Changes were requested. Check the submission and its review history before deciding.'
-        }[status]
+        }.get(status, '')
+        if s['opinion_ids']:
+            links = [f'<a href="/science/{engine.wid(int(i))}">{engine.wid(int(i))}</a>'
+                     for i in s['opinion_ids'].split(',')]
+            explanation = 'Check the evidence and decide on the original submission. Read the advisory reviews ' + ', '.join(links)
         panels.append(f'''<article id="review-{wid}" tabindex="-1">
 <div class="rq-line"><b>{wid}</b><a href="/science/{wid}" target="_blank" rel="noopener">Open submission ↗</a></div>
 <h2>{title}</h2><p>By {author}</p><p>{topic} · {date}</p>
-<div class="rq-status {status}"><strong>{labels[status]}</strong>{explanation}</div>
+<div class="rq-status {status}"><strong>{label}</strong>{explanation}</div>
 <form method="post" action="/challenge/admin/action">
 <input type="hidden" name="csrf" value="{E(admin['csrf'])}"><input type="hidden" name="do" value="decide">
 <input type="hidden" name="submission" value="{s['id']}">
@@ -119,8 +124,16 @@ def dashboard(c, admin, msg=None, token_notice=None):
 {_form(admin, 'approve_design', f'<input type="hidden" name="node" value="{d["id"]}"><input name="note" placeholder="Expert sign-off note (who reviewed, what was checked)" required minlength="10">', 'Approve design')}</li>''' for d in designs)
 
     # 2. Submissions needing or allowing a human decision
-    subs = c.execute(f"""SELECT * FROM work_submissions WHERE type!='review' AND program_id IN ({q}) AND status IN ('unreviewed','agent_accepted','changes_requested')
-                         ORDER BY CASE status WHEN 'agent_accepted' THEN 0 WHEN 'unreviewed' THEN 1 ELSE 2 END, id DESC LIMIT 80""", pids).fetchall()
+    # Surface unresolved cases before the ordinary queue is truncated.
+    subs = c.execute(f"""SELECT s.*, pending.opinion_ids FROM work_submissions s
+        LEFT JOIN (SELECT target_id, group_concat(submission_id) opinion_ids, min(created_at) oldest
+                   FROM review_opinions WHERE resolution_id IS NULL GROUP BY target_id) pending
+        ON pending.target_id=s.id
+        WHERE s.type!='review' AND s.program_id IN ({q})
+          AND (pending.target_id IS NOT NULL OR s.status IN ('unreviewed','agent_accepted','changes_requested'))
+        ORDER BY pending.oldest IS NULL, pending.oldest,
+                 CASE s.status WHEN 'agent_accepted' THEN 0 WHEN 'unreviewed' THEN 1 ELSE 2 END,
+                 s.id DESC LIMIT 80""", pids).fetchall()
     queue = _review_queue(subs, admin, {p['id']: p['title'] for p in progs})
 
     # 3. Tasks

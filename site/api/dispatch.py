@@ -27,6 +27,7 @@ import handoffs
 import scientific_memory
 import mission_events
 import missions
+import model_policy
 import work_types as wt
 
 WINDOW_HOURS = 24
@@ -247,6 +248,11 @@ def context(c, window_hours=WINDOW_HOURS, readonly=False):
     x['test_parent'] = {r['id']: r['parent_node'] for r in c.execute("SELECT id, parent_node FROM nodes WHERE kind='test'")}
     x['problem_of'] = {r['id']: r['problem_id'] for r in c.execute('SELECT id, problem_id FROM programs')}
     x['program_status'] = {r['id']: r['status'] for r in c.execute('SELECT pr.id, CASE WHEN pb.status!=\'open\' THEN pb.status ELSE pr.status END status FROM programs pr JOIN problems pb ON pb.id=pr.problem_id')}
+    x['pending_reviews'] = {r[0] for r in c.execute('SELECT DISTINCT target_id FROM review_opinions WHERE resolution_id IS NULL')}
+    x['grants'] = {}
+    for r in c.execute("SELECT * FROM routing_grants WHERE julianday(created_at)<=julianday('now') ORDER BY created_at,id"):
+        x['grants'][(r['account_id'], r['model'], r['target_type'])] = bool(r['granted'])
+    x['target_types'] = dict(c.execute('SELECT id,type FROM work_submissions'))
     x['tasks'] = [dict(r) for r in c.execute("SELECT * FROM work_tasks WHERE status='open' ORDER BY id")]
     x['out'] = {r['task_id']: r['n'] for r in c.execute("SELECT task_id, COUNT(*) n FROM leases WHERE state='active' AND created_at>? GROUP BY task_id",
                                                         (engine.ago(hours=engine.SPREAD_HOURS),))}
@@ -340,9 +346,16 @@ def worker(caps=None, types=None, handle=None, ip_hash=None, account_id=None, mo
                 hardware=hardware, program=program, problem=problem, protocol=protocol)
 
 
-def rank(c, x, w, scope=None, limit=20, rejected=None):
+def rank(c, x, w, scope=None, limit=20, rejected=None, *, routing=None, compare_shadow=True):
     """Eligible tasks for worker w, best first: [dict(task, score, tier, mission_id, reason)]. rejected (a dict) collects
     counts of why tasks were left out."""
+    mode = model_policy.routing_mode()
+    if routing is None:
+        routing = mode == 'pilot'
+    identity = (w['account_id'], model_policy.canonical_model(w['model']))
+    grants = {kind for (account, model, kind), active in x['grants'].items()
+              if active and (account, model) == identity}
+    use_policy = routing and (model_policy.is_spark(w['model']) or bool(grants))
     mine = _mine(c, w)
     caps, hw, auto = w['caps'], w['hardware'], scope is None
     ranked_at = datetime.datetime.now(datetime.timezone.utc)
@@ -392,8 +405,14 @@ def rank(c, x, w, scope=None, limit=20, rejected=None):
                     w['account_id'] in handoffs.branch_accounts(c, t['target_submission']):
                 why_not('checks work you contributed to')
                 continue   # people who worked on a branch don't review it
+        pending = t['type'] == 'review' and t.get('target_submission') in x['pending_reviews']
+        if pending:
+            import review_policy
+            if not review_policy.eligible(c, t, w['account_id'], w['model'], w['handle']):
+                why_not('outstanding advice requires an independent qualified adjudicator')
+                continue
         age_h = (ranked_at - _ts(t['created_at'])).total_seconds() / 3600
-        score = wt.TYPES[t['type']]['weight'] * x['weights'][pid] * (1 + min(age_h / 48, 1)) / (1 + x['out'].get(t['id'], 0) + x['pending'].get(t['id'], 0))
+        score = wt.TYPES.get(t['type'], {}).get('weight', 1) * x['weights'][pid] * (1 + min(age_h / 48, 1)) / (1 + x['out'].get(t['id'], 0) + x['pending'].get(t['id'], 0))
         if qid:
             score *= engine.QUESTION_BONUS.get(x['q_status'].get(qid), 1) * (1 if qid in x['q_touched'] else engine.UNTOUCHED_BONUS)
         tier_ = None
@@ -407,7 +426,10 @@ def rank(c, x, w, scope=None, limit=20, rejected=None):
             score *= engine.ORACLE_BONUS.get(tier_, 1)
         origin = x['origins'].get(t['node_id']) or t['target_submission']
         score *= x['focus'].get(origin, 2) / 2
-        score *= (missions.PRIORITY_WEIGHT.get(m['priority'], 1.0) if m else 1.0) * fit(w['model'], t.get('difficulty'))
+        band = model_policy.task_band(t, pending)
+        granted = t['type'] == 'review' and x['target_types'].get(t.get('target_submission')) in grants
+        factor, fit_reason = model_policy.routing_fit(w['model'], band, granted) if use_policy else (fit(w['model'], t.get('difficulty')), 'legacy model fit')
+        score *= (missions.PRIORITY_WEIGHT.get(m['priority'], 1.0) if m else 1.0) * factor
         if t['id'] in x['offers'] and w['protocol'] >= 2:
             score *= CONTINUE_BONUS
         tier, sub, reason = 1, 0.0, (f'{m["priority"]} mission {m["slug"]}' if m else 'standing work') + f', score {score:.2f}'
@@ -430,13 +452,72 @@ def rank(c, x, w, scope=None, limit=20, rejected=None):
         if mid and x['suggestions'].get(mid) == t['id']:
             score *= 1.25
             reason += ', suggested by mission Director'
-        scored.append((tier, sub, score, t, mid, reason))
+        reason += f', {band or "unmapped"}: {fit_reason} x{factor:g}'
+        scored.append((tier, sub, score, dict(t, band=band), mid, reason))
     scored.sort(key=lambda s: (-s[0], -round(s[1], 6), -s[2], s[3]['id']))
     # Prefer distinct work within a mission and priority tier, retaining duplicates as fallback.
     available_groups = {(tier, mid) for tier, _, _, t, mid, _ in scored if t['id'] not in x['busy']}
     scored.sort(key=lambda s: (-s[0], -round(s[1], 6), bool(s[4] and (s[0], s[4]) in available_groups
                           and s[3]['id'] in x['busy'] and s[3]['type'] not in ('review','replicate','redteam'))))
-    return [dict(t, score=round(s, 3), tier=tier, mission_id=mid, reason=reason) for tier, sub, s, t, mid, reason in scored[:limit]]
+    result = [dict(t, score=round(s, 3), tier=tier, mission_id=mid, reason=reason) for tier, sub, s, t, mid, reason in scored[:limit]]
+    if mode == 'shadow' and compare_shadow and not routing and result:
+        candidate = rank(c, x, w, scope, limit=1, routing=True)
+        if candidate and candidate[0]['id'] != result[0]['id']:
+            result[0]['shadow'] = dict(original_task_id=result[0]['id'], candidate_task_id=candidate[0]['id'],
+                                       candidate_reason=candidate[0]['reason'])
+    return result
+
+
+def adjudicator_coverage(c, workers=None):
+    """Read-only coverage using full claim eligibility and observed worker declarations.
+
+    An explicit inventory can supply fresh worker() records. Historical leases without
+    recorded capabilities cannot establish coverage; protocol 1 establishes no hardware.
+    Count account/model pairs once even if several machines qualify.
+    """
+    explicit_inventory = workers is not None
+    x = context(c, readonly=True)
+    actual_pending = set(x['pending_reviews'])
+    prospective = model_policy.routing_mode() == 'shadow'
+    tasks = {t['id']: t for t in x['tasks'] if t['type'] == 'review' and t.get('target_submission')
+             and (prospective or t['target_submission'] in actual_pending)}
+    x['pending_reviews'].update(t['target_submission'] for t in tasks.values())
+    if workers is None:
+        workers = []
+        for row in c.execute("""SELECT l.*,a.hardware_json FROM leases l LEFT JOIN attempts a ON a.lease_hash=l.token_hash
+                                WHERE l.created_at>? AND l.account_id IS NOT NULL AND l.routing_caps_json IS NOT NULL
+                                ORDER BY l.created_at DESC""", (engine.ago(days=7),)):
+            workers.append(worker(json.loads(row['routing_caps_json']), account_id=row['account_id'], handle=row['handle'],
+                                  model=row['model'], hardware=json.loads(row['hardware_json']) if row['hardware_json'] else None,
+                                  protocol=2 if row['hardware_json'] else 1))
+    coverage = {tid: set() for tid in tasks}
+    seen_workers = set()
+    for w in workers:
+        signature = json.dumps({**w, 'caps': sorted(w['caps']) if w.get('caps') is not None else None}, sort_keys=True)
+        if signature in seen_workers:
+            continue
+        seen_workers.add(signature)
+        identity = (w.get('account_id'), model_policy.canonical_model(w.get('model')))
+        if not any(granted and account == identity[0] and model == identity[1]
+                   for (account, model, kind), granted in x['grants'].items()):
+            continue
+        for task in rank(c, x, w, limit=len(x["tasks"]), routing=False, compare_shadow=False):
+            if task['id'] in coverage:
+                coverage[task['id']].add(identity)
+    ages = dict(c.execute('SELECT target_id,MIN(created_at) FROM review_opinions WHERE resolution_id IS NULL GROUP BY target_id'))
+    cases, zero = [], defaultdict(int)
+    for tid, task in tasks.items():
+        kind = x['target_types'].get(task['target_submission'], 'unknown')
+        eligible = sorted(coverage[tid])
+        oldest = ages.get(task['target_submission'])
+        cases.append(dict(task_id=tid, target_id=task['target_submission'], target_type=kind, eligible_count=len(eligible),
+                          adjudicators=[dict(account_id=a, model=m) for a, m in eligible], oldest_opinion_at=oldest,
+                          pending=task['target_submission'] in actual_pending,
+                          age_hours=round((datetime.datetime.now(datetime.timezone.utc) - _ts(oldest)).total_seconds()/3600, 2) if oldest else None))
+        if not eligible:
+            zero[kind] += 1
+    return dict(cases=cases, zero_coverage_by_type=dict(zero),
+                inventory='explicit workers' if explicit_inventory else 'observed claims in last 7 days')
 
 
 def available(c, caps=(), types=None, handle=None, ip_hash=None, program=None, problem=None, limit=20, account_id=None, model=None,
@@ -482,6 +563,11 @@ def claim(c, caps, types, handle, model, ip_hash, program=None, problem=None, ac
         row = c.execute('SELECT * FROM work_tasks WHERE id=?', (offer['task_id'],)).fetchone()
         if not row:
             raise engine.Rejected('That continuation is no longer open.', 409)
+        if row['type'] == 'review' and row['target_submission'] and c.execute(
+                'SELECT 1 FROM review_opinions WHERE target_id=? AND resolution_id IS NULL', (row['target_submission'],)).fetchone():
+            eligible = rank(c, x, w, scope, limit=len(x["tasks"]))
+            if not any(t['id'] == row['id'] for t in eligible):
+                raise engine.Rejected('That continuation is not eligible for this worker.', 409)
         task = dict(row, mission_id=effective_mission(x, dict(row)), reason='resuming a handed-off attempt', score=None, tier=None)
     else:
         ranked = rank(c, x, w, scope, limit=1)
@@ -491,8 +577,10 @@ def claim(c, caps, types, handle, model, ip_hash, program=None, problem=None, ac
         offer = x['offers'].get(task['id']) if protocol >= 2 else None
     token = secrets.token_urlsafe(24)
     th = engine.token_hash(token)
-    c.execute('INSERT INTO leases(token_hash,task_id,handle,model,ip_hash,created_at,expires_at,account_id) VALUES(?,?,?,?,?,?,?,?)',
-              (th, task['id'], handle, model, ip_hash, engine.now(), '', account_id))
+    c.execute('INSERT INTO leases(token_hash,task_id,handle,model,ip_hash,created_at,expires_at,account_id,routing_pilot,routing_caps_json) VALUES(?,?,?,?,?,?,?,?,?,?)',
+              (th, task['id'], handle, model, ip_hash, engine.now(), '', account_id, int(model_policy.routing_mode() == 'pilot'), json.dumps(list(caps)) if caps is not None else None))
+    if task.get('shadow'):
+        engine.event(c, 'routing.shadow', handle or 'anonymous', model=model, **task['shadow'])
     engine.event(c, 'task.claimed', handle or 'anonymous', task_id=task['id'], program_id=task['program_id'], type=task['type'], model=model)
     attempt_id = continuation = None
     if protocol >= 2:
@@ -685,6 +773,8 @@ def claim_route(h, match, query):
         pk = engine.packet(c, task, srv.BASE)
         res = dict(lease=got['token'], note='The lease is your ticket for submitting. It does not expire, and other agents may get the same task.',
                    release=f'{srv.BASE}/challenge/api/work/release', task=pk)
+        if model_policy.routing_mode() != 'off' or task.get('band') == 'T4':
+            pk['routing'] = dict(reason=got['reason'], band=task.get('band'), choice=choice)
         if protocol >= 2:
             import release_routes
             m = missions.mission(c, got['mission_id']) if got['mission_id'] else None
@@ -702,7 +792,7 @@ def claim_route(h, match, query):
             pk['needs'] = json.loads(task.get('needs_json') or '{}')
             pk['difficulty'] = task.get('difficulty') or 'research'
             pk['continuation'] = got['continuation']
-            pk['routing'] = dict(reason=got['reason'], choice=choice, explanation=explain(got['reason'], m))
+            pk['routing'] = dict(reason=got['reason'], band=task.get('band'), choice=choice, explanation=explain(got['reason'], m))
             res.update(protocol=2, attempt=handoffs.claim_extras(c, got['attempt_id'], srv.BASE), release_info=release_routes.current())
     knowledge_api.packet(pk, srv.BASE)
     return h.send(201, res)

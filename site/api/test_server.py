@@ -74,6 +74,84 @@ class PublicWorkflow(unittest.TestCase):
         self.assertEqual(code,200)
         self.assertTrue('201 cards so far' in html, 'Public total must include cards beyond the 200-item recent list.')
 
+    def test_routing_protocol_one(self):
+        self.routing_roundtrip(1)
+
+    def test_routing_protocol_two(self):
+        self.routing_roundtrip(2)
+
+    def routing_roundtrip(self, protocol):
+        import os
+        from unittest.mock import patch
+        import fake_agent
+
+        def claim(kind, model, status=201):
+            payload = dict(protocol=protocol, caps=['web','exec'], types=[kind],
+                           program='aging-interventions', model=model)
+            code, body = self.request('/challenge/api/work/claim', payload)
+            self.assertEqual(code, status, body)
+            return json.loads(body)
+
+        def submit(ticket, model, n):
+            payload = fake_agent.envelope(ticket['task'], serial=n)
+            payload.update(lease=ticket['lease'])
+            payload['contributor']['model'] = model
+            code, body = self.request('/challenge/api/work/submit', payload)
+            self.assertEqual(code, 201, body)
+            return json.loads(body)['id']
+
+        def worker(handle):
+            with server.db() as c:
+                uid = c.execute("INSERT INTO accounts(handle,created_at) VALUES(?,?)",
+                                (handle, engine.now())).lastrowid
+                self.key = accounts.new_key(c, uid)
+                return uid
+
+        def scalar(sql):
+            with server.db() as c:
+                return c.execute(sql, (target,)).fetchone()[0]
+
+        with patch.dict(os.environ, LC_MODEL_ROUTING='pilot'):
+            target = submit(claim('audit','gpt-6.3-astra'), 'gpt-6.3-astra', 1)
+            spark = worker('sparkuser')
+            ticket = claim('review', 'Muse Spark')
+            self.assertEqual(ticket['task']['target_submission']['id'], target)
+            opinion = submit(ticket, 'muse-spark', 2)
+            self.assertEqual(scalar('SELECT status FROM work_submissions WHERE id=?'), 'unreviewed')
+            self.assertEqual(scalar('SELECT COUNT(*) FROM work_reviews WHERE submission_id=?'), 0)
+            self.assertEqual(scalar('SELECT COUNT(*) FROM nodes WHERE origin_submission=?'), 0)
+            self.assertEqual(scalar('SELECT COUNT(*) FROM routing_attempts WHERE submission_id=?'), protocol - 1)
+            self.assertEqual(scalar('SELECT submission_id FROM review_opinions WHERE target_id=?'), opinion)
+            self.assertEqual(scalar('SELECT accepted FROM work_tasks WHERE target_submission=?'), 0)
+
+            import admin_views
+            with server.db() as c:
+                desk = admin_views.dashboard(c, dict(scopes=None, handle='admin', csrf='test'))
+                self.assertIn('Needs adjudication', desk)
+                self.assertIn('/science/' + engine.wid(opinion), desk)
+
+        with patch.dict(os.environ, LC_MODEL_ROUTING='off'):
+            server.init_db()
+            # Even a new grant cannot make an opinion author independent.
+            def grant(uid):
+                with server.db() as c:
+                    c.execute("""INSERT INTO routing_grants
+                        (account_id,model,target_type,granted,operator,evidence,created_at)
+                        VALUES(?, 'gpt-6.3-astra','audit',1,'operator','blinded assessment',?)""",
+                        (uid, engine.now()))
+            grant(spark)
+            claim('review', 'gpt-6.3-astra', 404)
+            judge = worker('judge')
+            claim('review', 'gpt-6.3-astra', 404)
+            grant(judge)
+            decision = submit(claim('review','gpt-6.3-astra'), 'gpt-6.3-astra', 3)
+            self.assertEqual(scalar('SELECT status FROM work_submissions WHERE id=?'), 'agent_accepted')
+            self.assertEqual(scalar('SELECT COUNT(*) FROM nodes WHERE origin_submission=?'), 1)
+            self.assertEqual(scalar('SELECT accepted FROM work_tasks WHERE target_submission=?'), 1)
+            self.assertEqual(scalar("""SELECT review_submission FROM review_opinions o JOIN work_reviews r
+                ON o.resolution_id=r.id WHERE o.target_id=?"""), decision)
+            self.assertEqual(claim('audit','gpt-6.3-astra')['task']['type'], 'audit')
+
     def test_database_context_closes_connection_after_read(self):
         c=server.db()
         with c: c.execute('SELECT 1')

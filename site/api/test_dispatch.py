@@ -1,6 +1,9 @@
 """Deterministic routing: eligibility, donor choice, hardware, protected commitments, target shares of auto-routed
 agent-hours, priorities, pauses, model fit, self-evaluation, the read-only forecast and the claim and mission routes."""
 import json
+import os
+
+import model_policy
 import tempfile
 import threading
 import unittest
@@ -105,6 +108,116 @@ class Routing(Base):
         self.assertLess(dispatch.fit('claude-opus-5-5', 'housekeeping'), 1)
         self.assertGreater(dispatch.fit('gemini-2.5-flash', 'housekeeping'), 1)
         self.assertEqual(dispatch.fit('my-local-model', 'housekeeping'), 1.0)
+
+    def test_policy_aliases_bands_and_fit(self):
+        self.assertEqual(model_policy.canonical_model('Provider/Muse Spark'), 'muse-spark')
+        self.assertEqual(model_policy.canonical_model('muse_spark'), 'muse-spark')
+        self.assertFalse(model_policy.is_spark('Muse Ember'))
+        self.assertEqual(model_policy.model_strength('openai/GPT-6.3-Astra'), 1)
+        self.assertEqual(model_policy.model_strength('GPT-6.3-Astra-mini'), -1)
+        self.assertEqual(model_policy.task_band(dict(type='review')), 'T3')
+        self.assertEqual(model_policy.task_band(dict(type='review'), pending=True), 'T4')
+        self.assertEqual(model_policy.task_band(dict(type='synthesize', difficulty='housekeeping')), 'T1')
+        self.assertIsNone(model_policy.task_band(dict(type='future')))
+
+    def test_pilot_spark_audit_beats_review_and_keeps_choice(self):
+        audit = self.task('other', 'audit')
+        review = self.task('other', 'review')
+        self.task('side', 'review')
+        with mock.patch.dict(os.environ, LC_MODEL_ROUTING='pilot'):
+            got = self.claim('spark', model='provider/Muse Spark', choice=dict(kind='program', id='other'))
+        self.assertEqual(got['task']['id'], audit)
+        self.assertEqual(got['task']['band'], 'T2')
+        self.assertIn('Spark T2', got['reason'])
+        with self.db() as c:
+            self.assertEqual(c.execute('SELECT routing_pilot FROM leases WHERE task_id=?', (audit,)).fetchone()[0], 1)
+        self.assertTrue(review)
+
+    def test_granted_astra_uses_band_prior_without_receiving_other_grants(self):
+        self.task('other', 'map')
+        uid = self.account('expert')
+        with self.db() as c, mock.patch.dict(os.environ, LC_MODEL_ROUTING='pilot'):
+            c.execute('INSERT INTO routing_grants(account_id,model,target_type,granted,operator,evidence,created_at) VALUES(?,?,?,?,?,?,?)',
+                      (uid, 'gpt-6.3-astra', 'audit', 1, 'operator', 'assessment', engine.now()))
+            worker = dispatch.worker(CAPS, ['map'], 'expert', account_id=uid, model='gpt-6.3-astra')
+            ranked = dispatch.rank(c, dispatch.context(c), worker)
+            self.assertIn('strong model T3', ranked[0]['reason'])
+            self.assertFalse(model_policy.qualified(c, uid, 'gpt-6.3-astra', 'map'))
+
+    def test_shadow_returns_original_and_compares_same_snapshot(self):
+        audit = self.task('other', 'audit')
+        review = self.task('other', 'review')
+        with mock.patch.dict(os.environ, LC_MODEL_ROUTING='shadow'):
+            got = self.claim('spark', model='muse-spark')
+        self.assertEqual(got['task']['id'], review)
+        self.assertEqual(got['task']['shadow']['candidate_task_id'], audit)
+        with self.db() as c:
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM leases').fetchone()[0], 1)
+            self.assertEqual(c.execute('SELECT routing_pilot FROM leases').fetchone()[0], 0)
+
+    def pending_case(self):
+        task = self.task('other', 'audit')
+        with self.db() as c:
+            target = c.execute("INSERT INTO work_submissions(task_id,type,program_id,handle,model,result_json,report_md,digest,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                               (task, 'audit', 'other', 'author', 'muse-ember', '{}', 'r', 'target', 'unreviewed', engine.now(), engine.now())).lastrowid
+        review = self.task('other', 'review', target_submission=target, needs=dict(ram_gb=32))
+        owner = self.account('opinion')
+        with self.db() as c:
+            opinion = c.execute("INSERT INTO work_submissions(task_id,type,program_id,handle,model,result_json,report_md,digest,status,created_at,updated_at,account_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                                (review, 'review', 'other', 'opinion', 'muse-spark', '{}', 'r', 'opinion', 'unreviewed', engine.now(), engine.now(), owner)).lastrowid
+            c.execute('INSERT INTO review_opinions(submission_id,target_id,task_id,account_id,model,reason,created_at) VALUES(?,?,?,?,?,?,?)',
+                      (opinion, target, review, owner, 'muse-spark', 'pilot', engine.now()))
+        return target, review
+
+    def grant(self, who, model='gpt-6.3-astra', target_type='audit', granted=1):
+        account = self.account(who)
+        with self.db() as c:
+            c.execute('INSERT INTO routing_grants(account_id,model,target_type,granted,operator,evidence,created_at) VALUES(?,?,?,?,?,?,?)',
+                      (account, model, target_type, granted, 'operator', 'independent evidence', engine.now()))
+        return account
+
+    def test_pending_eligibility_survives_rollback(self):
+        target, review = self.pending_case()
+        self.assertIsNone(self.claim('ordinary', model='gpt-6.3-astra', types=['review']))
+        self.grant('opinion', 'muse-spark')
+        self.assertIsNone(self.claim('opinion', model='muse-spark', types=['review']))
+        self.grant('qualified')
+        got = self.claim('qualified', model='gpt-6.3-astra', types=['review'])
+        self.assertEqual(got['task']['id'], review)
+        self.assertEqual(got['task']['band'], 'T4')
+        self.assertTrue(target)
+
+    def test_pending_coverage_applies_hardware_and_prior_opinion_rules(self):
+        target, review = self.pending_case()
+        good = self.grant('qualified')
+        owner = self.grant('opinion', 'muse-spark')
+        workers = [dispatch.worker(CAPS, account_id=good, handle='qualified', model='gpt-6.3-astra', hardware=dispatch.clean_hardware(BIG)),
+                   dispatch.worker(CAPS, account_id=owner, handle='opinion', model='muse-spark', hardware=dispatch.clean_hardware(BIG))]
+        with self.db() as c:
+            report = dispatch.adjudicator_coverage(c, workers)
+        self.assertEqual(report['cases'][0]['eligible_count'], 1)
+        self.assertEqual(report['cases'][0]['target_id'], target)
+        workers[0]['hardware'] = dispatch.clean_hardware(CPU)
+        with self.db() as c:
+            report = dispatch.adjudicator_coverage(c, workers)
+        self.assertEqual(report['zero_coverage_by_type'], {'audit': 1})
+        self.assertEqual(report['cases'][0]['task_id'], review)
+
+    def test_shadow_coverage_forecasts_prospective_cases_and_deduplicates_workers(self):
+        original = self.task('other', 'audit')
+        with self.db() as c:
+            target = c.execute("INSERT INTO work_submissions(task_id,type,program_id,handle,model,result_json,report_md,digest,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                               (original, 'audit', 'other', 'author', 'muse-ember', '{}', 'r', 'prospective', 'unreviewed', engine.now(), engine.now())).lastrowid
+        review = self.task('other', 'review', target_submission=target)
+        good = self.grant('qualified')
+        w = dispatch.worker(CAPS, account_id=good, handle='qualified', model='gpt-6.3-astra', hardware=dispatch.clean_hardware(BIG))
+        with self.db() as c, mock.patch.dict(os.environ, LC_MODEL_ROUTING='shadow'), mock.patch.object(dispatch, 'rank', wraps=dispatch.rank) as rank:
+            report = dispatch.adjudicator_coverage(c, [w, w])
+        self.assertEqual(rank.call_count, 1)
+        self.assertEqual(report['cases'][0]['eligible_count'], 1)
+        self.assertEqual(report['cases'][0]['task_id'], review)
+        self.assertFalse(report['cases'][0]['pending'])
+        self.assertIsNone(report['cases'][0]['oldest_opinion_at'])
 
     def test_hardware_matching(self):
         gpu = dict(gpu_memory_gb=24, gpu=True)

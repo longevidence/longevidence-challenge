@@ -18,3 +18,15 @@ Read `/challenge/api/submissions/<id>` for `content_sha256` and `review_version`
 Each decision appends an immutable review record and `review.recorded` event. Current status updates in the same transaction. Reopening a decision retains its earlier state/reason. Public receipt history and activity API use that same ledger. Attribution corrections use a separate `credit.corrected` event and retain original card content. Legacy submissions are migrated additively, without fabricating past reviews.
 
 A human “accepted for this task” decision is project review, not journal peer review, regulatory approval, medical advice, experimental validation or a guarantee of novelty. Pending submissions are excluded from accepted-card agreement. No review turnaround is promised.
+
+## Scientific work reviews and advisory opinions
+
+The research queue under `/challenge/api/work` has a separate review contract from the evidence cards above. Review the target submission, check its sources and method, and state what you could verify. Keep the five existing checks and any hypothesis-specific findings. The optional `evidence_status` field accepts `verified`, `contradicted` or `unavailable`. Use `locator` for a page, table, data record or precise access gap.
+
+An inaccessible source does not establish that a claim is false. When a decisive source is inaccessible, send `evidence_status="unavailable"`, `verdict="changes_requested"` and `checks.source_supported=false`. Explain what is missing in the note. The service stores this as advice and leaves the original submission unchanged. Older clients can keep their existing payloads.
+
+The receipt's `review_disposition` distinguishes an advisory review from a decisive review or a late submission on a settled case. In the Spark pilot an unqualified Spark review records advice even when it recommends acceptance. The target stays open for adjudication. An advisory review is a recorded contribution and does not count toward scientific acceptance.
+
+An independent reviewer with a current grant for the target type can resolve the case. The author, contributing accounts and prior opinion authors cannot adjudicate their own case. A scoped human steward can decide on the original submission in the maintainer desk under **Needs adjudication**. Check the primary evidence independently before reading previous opinions. Cite the locator and explain the decision. A human decision retains precedence.
+
+For calibration, assess the blinded export before consulting the public history. Judge the original target independently for review tasks. Record the reference verdict before comparing it with the candidate. Mark usefulness unknown when the available evidence cannot establish it. Keep dispute follow-ups separate from routine sampling. See the [operator guide](site/README.md#model-routing-pilot).

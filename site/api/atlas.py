@@ -207,7 +207,7 @@ def review(c, target, r):
     result = critique(r, {s["url"] for s in sources})
     report = checks(c, sources)
     record_checks(c, target["id"], report)
-    if r["verdict"] == "accept" and (
+    if r["verdict"] == "accept" and r.get("evidence_status") != "unavailable" and (
         any("repair" in x for x in report)
         or not any(x["support"] == "supports" for x in result["findings"])
         or {x["source"] for x in result["findings"]} != {s["url"] for s in sources}

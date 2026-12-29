@@ -220,6 +220,18 @@ print(json.dumps(answer))
         self.assertIn("repair", item["checks"][0])
 
 
+    def test_unavailable_review_preserves_hypothesis_evidence_checks(self):
+        h = self.h
+        _, target = h.do('author', ['hypothesize'])
+        with server.db() as c:
+            sub = engine.submission(c, target['id'])
+            source = json.loads(sub['sources_json'])[0]['url']
+            critique = {k: 'The source could not be accessed independently.' for k in atlas.CRITIQUE}
+            critique.update(verdict='accept', evidence_status='unavailable', findings=[dict(source=source, claim='Evidence could not be checked', locator='Abstract unavailable', support='unclear')])
+            result = atlas.review(c, sub, critique)
+            self.assertEqual(result['findings'][0]['support'], 'unclear')
+
+
 class Refinement(unittest.TestCase):
     def test_hypotheses_only(self):
         from atlas_refine import refine
