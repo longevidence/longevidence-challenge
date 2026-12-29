@@ -162,7 +162,10 @@ class LauncherDisplayTests(unittest.TestCase):
     script = (STATIC / 'go').read_text().rsplit('main "$@"', 1)[0] + r"""
 DIR=$HOME BASE=example IMAGE=test DOCKER=fake
 curl() { echo 'FROM scratch'; }
-fake() { cat; sleep 0.4; echo diagnostic >&2; return "$RESULT"; }
+fake() {
+  case "$1 $2" in "image inspect") [ -n "${HAVE_IMAGE:-}" ]; return ;; esac
+  cat; sleep 0.4; echo diagnostic >&2; return "$RESULT"
+}
 if [ -n "${ASK:-}" ]; then
   before=$(stty -g </dev/tty)
   KEY=$(read_key)
@@ -171,7 +174,7 @@ fi
 build_image
 """
 
-    def terminal(self, result, **env):
+    def terminal(self, result, status=None, **env):
         with tempfile.TemporaryDirectory() as work:
             pid, master = pty.fork()
             if pid == 0:
@@ -191,7 +194,8 @@ build_image
                     if env.get('ASK') and b'API key' in output:
                         os.write(master, b'lck_test_secret\n')
                         env.pop('ASK')
-                self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), result, output)
+                self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]),
+                                 result if status is None else status, output)
                 self.assertFalse(list(Path(work).glob('build.*')))
                 return output.decode()
             finally:
@@ -210,6 +214,11 @@ build_image
         output = self.terminal(7)
         self.assertLess(output.rindex('\033[K'), output.index('diagnostic'))
         self.assertNotIn('Sandbox ready', output)
+
+    def test_failed_update_keeps_the_existing_sandbox(self):
+        output = self.terminal(7, status=0, HAVE_IMAGE='1')
+        self.assertIn('Using the sandbox you already have', output)
+        self.assertNotIn('diagnostic', output)
 
     def test_static_modes(self):
         for env in ({'NO_COLOR': '1'}, {'TERM': 'dumb'}, {'LC_NO_ANIMATION': '1'}):
@@ -280,7 +289,7 @@ mock() {
     "run --rm --entrypoint df"*) echo "Unable to find image 'busybox:latest' locally" >&2; table "$(cat "$HOME/free")" ;;
     "volume inspect longevidence-codex") return 0 ;;
     "volume inspect"*) return 1 ;;
-    *--make-room*) cat >/dev/null; echo "$*" >>"$HOME/calls"; add "$LEFTOVERS" ;;
+    *--prune*) cat >/dev/null; echo "$*" >>"$HOME/calls"; add "$LEFTOVERS" ;;
     "system df"*) echo "Images|9GB (48%)"; echo "Build Cache|${CACHE}GB" ;;
     "context show") echo "$CONTEXT" ;;
     "builder prune -f") echo "$*" >>"$HOME/calls"; add "$CACHE" ;;
@@ -288,7 +297,7 @@ mock() {
   esac
 }
 ensure_space || exit 1
-echo continued
+echo "continued KEEP=$KEEP_IMAGE"
 """
         with tempfile.TemporaryDirectory() as work:
             home = Path(work)
@@ -308,6 +317,13 @@ echo continued
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertNotIn('prune', calls)
             self.assertNotIn('[Y/n]', r.stderr)
+
+    def test_old_sandbox_is_kept_when_only_the_update_does_not_fit(self):
+        r, calls = self.ensure(6, image='old', answer=None)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('KEEP=1', r.stdout)
+        r, calls = self.ensure(4, image='old', answer='q\n')
+        self.assertIn('Docker has 4 GB free. Setup needs 5 GB.', r.stderr)
 
     def test_own_leftovers_go_first_without_asking(self):
         r, calls = self.ensure(1, image='current', leftovers=15, cache=9, answer=None)

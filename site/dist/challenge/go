@@ -439,8 +439,9 @@ require_docker() {
 # ---------------------------------------------------------------------------------------------
 
 LABEL=org.longevidence.recipe
+KEEP_IMAGE=  # set when there is room to work but not to rebuild the sandbox
 BUILD_GB=7   # the sandbox image takes 5.7 GB, plus downloads while it builds
-ROOM_GB=5    # logins and research files; workers delete submitted tasks when less than this is free
+ROOM_GB=5    # logins and research files; workers delete each task folder once it is submitted
 
 # The Dockerfile checksum the current sandbox was built from. Empty when there is none.
 image_recipe() { $DOCKER image inspect "$IMAGE" --format "{{index .Config.Labels \"$LABEL\"}}" 2>/dev/null </dev/null || true; }
@@ -479,7 +480,7 @@ clear_leftovers() {
     $DOCKER volume inspect "longevidence-$a" >/dev/null 2>&1 || continue
     # The script goes to memory, so this works on a full disk too.
     curl -fsSL "$BASE/challenge/worker.py" | $DOCKER run --rm -i --user "$(id -u):$(id -g)" -v "longevidence-$a:/home/lc" \
-      --entrypoint sh "$IMAGE" -c 'cat >/dev/shm/worker.py && exec python3 /dev/shm/worker.py --make-room "$1"' sh "$1" >&2 || true
+      --entrypoint sh "$IMAGE" -c 'cat >/dev/shm/worker.py && exec python3 /dev/shm/worker.py --prune' >&2 || true
   done
 }
 
@@ -517,8 +518,13 @@ ensure_space() {
   if [ "$free" -lt "$need" ]; then
     step "Make room for your agents"
     hint "Setup needs $need GB of free disk space. You have $free GB."
-    clear_leftovers "$need"
+    clear_leftovers
     read_space || return 0
+    # Updating the sandbox is optional when one is already there.
+    if [ "$free" -lt "$need" ] && $DOCKER image inspect "$IMAGE" >/dev/null 2>&1 </dev/null; then
+      need=$ROOM_GB
+      if [ "$free" -ge "$need" ]; then KEEP_IMAGE=1; fi
+    fi
   fi
   if [ "$free" -lt "$need" ] && (: </dev/tty) 2>/dev/null; then
     cache=$($DOCKER system df --format '{{.Type}}|{{.Reclaimable}}' 2>/dev/null | sed -n 's/^Build Cache|\([^ ]*\).*/\1/p')
@@ -589,7 +595,11 @@ build_image() (
   trap 'stop_spinner; rm -rf "$build_dir"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM HUP
-  curl -fsSL "$BASE/challenge/worker.Dockerfile" >"$build_dir/Dockerfile" || exit 1
+  if [ -n "$KEEP_IMAGE" ]; then done_line "Sandbox ready  ${dim}kept your current one to save space${reset}"; exit 0; fi
+  if ! curl -fsSL --retry 3 --retry-connrefused "$BASE/challenge/worker.Dockerfile" >"$build_dir/Dockerfile"; then
+    current_image && exit 0
+    say "     Couldn’t reach $BASE. Check your connection, then run setup again."; exit 1
+  fi
   recipe=$(cksum <"$build_dir/Dockerfile" | tr ' ' -)
   if [ "$(image_recipe)" = "$recipe" ]; then done_line "Sandbox ready"; exit 0; fi
   if [ -n "$blue" ] && [ "${LC_NO_ANIMATION:-0}" != 1 ]; then
@@ -603,12 +613,20 @@ build_image() (
   else
     status=$?
     stop_spinner
+    # A failed update leaves the previous sandbox untouched, so work can go on with it.
+    current_image && exit 0
     say "  ${gold}Docker couldn’t build the sandbox.${reset}"
     cat "$build_dir/log" >&2
     if grep -qi 'no space left on device' "$build_dir/log"; then disk_full; fi
     exit "$status"
   fi
 )
+
+current_image() {
+  $DOCKER image inspect "$IMAGE" >/dev/null 2>&1 </dev/null || return 1
+  done_line "Using the sandbox you already have"
+  hint "It couldn’t be updated this time. Setup tries again on the next run."
+}
 
 disk_full() {
   say ""

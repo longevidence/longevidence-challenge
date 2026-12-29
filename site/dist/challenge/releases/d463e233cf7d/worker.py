@@ -1153,7 +1153,7 @@ def execute_agent(argv, prompt, timeout, workdir, check_quota, env, should_stop=
     return out
 
 
-LOW_DISK = 5 * 2 ** 30   # below this, folders of submitted tasks are deleted
+PRUNE_SECONDS = 600      # folders of submitted tasks are deleted this often, and after each submission
 MIN_DISK = 2 * 2 ** 30   # below this, no task starts: one task can download more than 2 GB
 
 
@@ -1177,21 +1177,15 @@ def active_folders(top):
     return active
 
 
-def make_room(top, want=LOW_DISK):
-    """Delete folders of submitted tasks, oldest first, until `want` bytes are free. Returns the free bytes.
-    Tasks that are running, paused or ended without a submission are never touched. Unsent checkpoints live in the outbox."""
-    top, removed = Path(top), 0
-    free = free_disk(top)
-    if free >= want:
-        return free
-    last = {}
+def prune_submitted(top):
+    """Delete the folders of submitted tasks. Tasks that are running, paused or ended without a submission are never touched.
+    Submissions are on the site, and unsent checkpoints live in the outbox."""
+    top, removed, last = Path(top), 0, {}
     try:
         for line in CONTRIBUTIONS.read_text(encoding='utf-8').splitlines():
             try:
                 row = json.loads(line)
-                key = int(row['slot']), row['task']
-                last.pop(key, None)
-                last[key] = row['outcome']
+                last[int(row['slot']), row['task']] = row['outcome']
             except (ValueError, KeyError, TypeError):
                 continue
         for (slot, ref), outcome in last.items():
@@ -1201,16 +1195,17 @@ def make_room(top, want=LOW_DISK):
             if folder.is_symlink() or not folder.is_dir() or active_folders(top) & {folder, folder.parent}:
                 continue
             shutil.rmtree(folder, ignore_errors=True)
+            if folder.exists() and Path('/usr/local/bin/lc-worker').exists():
+                # In the sandbox an agent can leave files behind that belong to root.
+                subprocess.run(['sudo', '-n', 'rm', '-rf', '--', str(folder.absolute())], capture_output=True, timeout=300)
             removed += not folder.exists()
-            free = free_disk(top)
-            if free >= want:
-                break
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        print(f'  could not clear finished task folders: {exc}', flush=True)
+    except FileNotFoundError:
+        pass   # nothing submitted yet
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        print(f'  could not clear submitted task folders: {exc}', flush=True)
     if removed:
-        print(f'Disk space was low. Deleted {removed} finished task folder{"" if removed == 1 else "s"}; '
-              f'{free / 2 ** 30:.1f} GB is free now.', flush=True)
-    return free
+        print(f'  cleared {removed} submitted task folder{"" if removed == 1 else "s"}; {free_disk(top) / 2 ** 30:.1f} GB free.', flush=True)
+    return removed
 
 
 def wait(seconds):
@@ -1315,8 +1310,7 @@ def main(argv=None):
     ap.add_argument('--quota', action='store_true', help='print local quota and pacing as JSON and exit')
     ap.add_argument('--wait', action='store_true', help='with --quota: wait locally, without model calls, until a task can start')
     ap.add_argument('--hardware', action='store_true', help='print the hardware sent with claims as JSON and exit')
-    ap.add_argument('--make-room', type=float, metavar='GB',
-                    help='delete folders of submitted tasks, oldest first, until this much disk is free, then exit')
+    ap.add_argument('--prune', action='store_true', help='delete the folders of submitted tasks and exit')
     ap.add_argument('--checkpoint', action='store_true', help='inside a task: ask the worker to upload handoff/ now')
     ap.add_argument('--specialist', nargs=2, metavar=('ROLE', 'BRIEF'))
     ap.add_argument('--say', nargs=2, metavar=('ACTION', 'TEXT'), help='add one public update to Longevidence Lab and exit: search, think, test, write or finding, then a short sentence')
@@ -1364,8 +1358,8 @@ def main(argv=None):
     if a.hardware:
         print(json.dumps(hardware()))
         return
-    if a.make_room is not None:
-        make_room(a.workdir, a.make_room * 2 ** 30)
+    if a.prune:
+        prune_submitted(a.workdir)
         return
     if a.checkpoint:
         (Path(ENV('LC_TASK_DIR') or '.') / CHECKPOINT_SIGNAL).touch()
@@ -1477,11 +1471,15 @@ def main(argv=None):
     def heartbeat():
         while state['phase'] != 'stopped':
             lab_status(state['phase'])
-            # A running task can fill the disk too, so this does not wait for the next one.
-            if tidy:
-                make_room(top)
             time.sleep(10)
     threading.Thread(target=heartbeat, daemon=True).start()
+
+    def prune():
+        while state['phase'] != 'stopped':
+            prune_submitted(top)
+            time.sleep(PRUNE_SECONDS)
+    if tidy:
+        threading.Thread(target=prune, daemon=True).start()
 
     def stop(*_):
         phase('stopped')
@@ -1535,7 +1533,7 @@ def main(argv=None):
                 continue
             if STOP_FILE.exists() or (deadline and time.time() >= deadline):
                 break
-        free = make_room(top) if tidy else free_disk(top)
+        free = free_disk(top)
         if free < MIN_DISK:
             message = f'Only {free / 2 ** 30:.1f} GB of disk space is free'
             print(f'{message}. Waiting for {MIN_DISK // 2 ** 30} GB before the next task.', flush=True)
@@ -1703,6 +1701,8 @@ def main(argv=None):
         state['lease'] = state['sup'] = None
         if receipt:
             record_contribution(task, started, 'submitted', receipt)
+            if tidy:
+                prune_submitted(top)
             done, failures = done + 1, 0
             print(f'  submitted {receipt["ref"]}: {receipt["url"]}', flush=True)
             phase('waiting')

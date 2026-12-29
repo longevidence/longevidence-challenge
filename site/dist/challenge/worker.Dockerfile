@@ -18,7 +18,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN set -eu; \
     rev=a1aa5073a1197ceffab2fc7cec6cd96920f98626; \
     sha=f4eb0a0bbdfc26881a49f66f23654165a9128deba0163f63f2d4cf4c86e53467; \
-    curl -fsSL --retry 3 "https://codeload.github.com/ssinder/bioinformatics-agent-skills/tar.gz/$rev" -o /tmp/skills.tar.gz; \
+    curl -fsSL --connect-timeout 20 --retry 7 --retry-all-errors "https://codeload.github.com/ssinder/bioinformatics-agent-skills/tar.gz/$rev" -o /tmp/skills.tar.gz; \
     echo "$sha  /tmp/skills.tar.gz" | sha256sum -c -; \
     mkdir -p /opt/research; \
     tar -xzf /tmp/skills.tar.gz --strip-components=1 --no-same-owner -C /opt/research; \
@@ -33,7 +33,8 @@ RUN set -eu; \
 
 # The four agent CLIs: Codex, Claude Code and OpenCode from npm, Antigravity from Google's installer.
 RUN npm install -g @openai/codex @anthropic-ai/claude-code opencode-ai \
- && curl -fsSL https://antigravity.google/cli/install.sh | HOME=/opt/agy bash \
+ && curl -fsSL --connect-timeout 20 --retry 7 --retry-all-errors https://antigravity.google/cli/install.sh -o /tmp/agy.sh \
+ && HOME=/opt/agy bash /tmp/agy.sh && rm /tmp/agy.sh \
  && chmod -R a+rX /opt/agy && ln -s /opt/agy/.local/bin/agy /usr/local/bin/agy
 
 # The launcher runs containers as your user id so the shared login file stays yours. Let any id use
@@ -72,7 +73,7 @@ RUN printf '%s\n' \
       'v=$(field version); sum=$(field worker_sha256); d="$HOME/.longevidence/releases/$v"' \
       'mkdir -p "$d"' \
       'if ! echo "$sum  $d/worker.py" | sha256sum -c - >/dev/null 2>&1; then' \
-      '  curl -fsSL --retry 5 "$B/challenge/releases/$v/worker.py" -o "$d/worker.py.new"' \
+      '  curl -fsSL --retry 5 --retry-all-errors "$B/challenge/releases/$v/worker.py" -o "$d/worker.py.new"' \
       '  echo "$sum  $d/worker.py.new" | sha256sum -c - >/dev/null || { echo "worker.py does not match release $v" >&2; exit 1; }' \
       '  mv "$d/worker.py.new" "$d/worker.py"' \
       'fi' \

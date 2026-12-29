@@ -1,4 +1,4 @@
-"""The worker clears submitted tasks when space runs low and never starts one without room."""
+"""The worker keeps clearing submitted tasks and never starts one without room."""
 import io
 import json
 import os
@@ -10,8 +10,6 @@ import unittest
 from unittest.mock import patch
 from test_quota import worker, offline
 
-GB = 2 ** 30
-
 
 class DiskSpace(unittest.TestCase):
     def setUp(self):
@@ -20,11 +18,9 @@ class DiskSpace(unittest.TestCase):
         self.home = Path(temp.name)
         self.top = self.home / 'work'
         self.rows = []
-        for p in (patch.object(worker, 'CONTRIBUTIONS', self.home / 'contributions.jsonl'),
-                  # Every task folder that exists takes 1 GB of a disk with 6 GB for tasks.
-                  patch.object(worker, 'free_disk', lambda _: (6 - len(self.folders())) * GB)):
-            p.start()
-            self.addCleanup(p.stop)
+        p = patch.object(worker, 'CONTRIBUTIONS', self.home / 'contributions.jsonl')
+        p.start()
+        self.addCleanup(p.stop)
 
     def folders(self):
         return sorted(str(p.relative_to(self.top)) for p in [*self.top.glob('T-*'), *self.top.glob('worker-*/T-*')])
@@ -39,18 +35,40 @@ class DiskSpace(unittest.TestCase):
         if active:
             (root / '.pending-a.json').write_text(json.dumps({'task': {'ref': ref}}))
 
-    def clean(self, want):
+    def clean(self):
         with redirect_stdout(io.StringIO()):
-            return worker.make_room(self.top, want * GB)
+            return worker.prune_submitted(self.top)
 
-    def test_oldest_submitted_first_and_only_as_much_as_needed(self):
+    def test_submitted_folders_of_every_slot_go(self):
+        self.top.mkdir()
+        self.assertEqual(self.clean(), 0)   # no history yet
         self.task(2, 'T-000003', 'submitted')
         self.task(1, 'T-000001', 'submitted')
-        self.task(1, 'T-000002', 'submitted')
-        self.assertEqual(self.clean(3), 3 * GB)
-        self.assertEqual(len(self.folders()), 3)
-        self.assertEqual(self.clean(4), 4 * GB)
-        self.assertEqual(self.folders(), ['T-000001', 'T-000002'])
+        self.assertEqual(self.clean(), 2)
+        self.assertEqual(self.folders(), [])
+        self.assertEqual(self.clean(), 0)
+
+    def test_sandbox_worker_prunes_at_start_and_after_each_submission(self):
+        self.task(1, 'T-000001', 'submitted')
+        task = {'ref': 'T-000002', 'title': 'test', 'type': 'test'}
+        seen = []
+        def reply(base, path, body=None, **_):
+            if path == '/submit':
+                seen.append(self.folders())
+                return 201, {'ref': 'W-1', 'url': 'u'}
+            return 201, {'task': task, 'lease': 'a'}
+        policy = self.home / 'settings'
+        policy.write_text('immediate 0 0\n')
+        ready = {'can_start': True, 'checked_at': worker.time.time(), 'windows': {}}
+        with patch.dict(os.environ, LC_QUOTA_FILE=str(policy), LC_WORKER_SLOT='1'), patch.object(worker, 'API_KEY', 'test'), \
+                patch.object(worker, 'STOP_FILE', self.home / 'stop'), patch.object(worker.signal, 'signal'), \
+                offline()[0], offline()[1], offline()[2], patch.object(worker, 'lab_status'), patch.object(worker, 'lab_event'), \
+                patch.object(worker, 'quota_status', return_value=ready), patch.object(worker, 'call', side_effect=reply), \
+                patch.object(worker, 'run_agent', side_effect=lambda *a, **k: worker.time.sleep(.3) or '{"result": {}}'), \
+                redirect_stdout(io.StringIO()):
+            worker.main(['--agent', json.dumps([sys.executable]), '--workdir', str(self.top), '--max-tasks', '1'])
+        self.assertEqual(seen, [['T-000002']])   # the old one went at the start, the running one stayed
+        self.assertEqual(self.folders(), [])
 
     def test_unfinished_work_is_never_deleted(self):
         self.task(1, 'T-000001', 'handed_off')
@@ -59,7 +77,7 @@ class DiskSpace(unittest.TestCase):
         self.task(2, 'T-000004', 'submitted')
         self.task(2, 'T-000004', 'released')
         self.task(3, 'T-000001', 'submitted')                # same task, other slot
-        self.clean(6)
+        self.clean()
         self.assertEqual(self.folders(), ['T-000001', 'T-000002', 'T-000003', 'worker-2/T-000004'])
 
     def test_unreadable_claim_protects_its_slot_and_odd_history_is_skipped(self):
@@ -68,7 +86,7 @@ class DiskSpace(unittest.TestCase):
         (self.top / '.pending-a.json').write_text('{')
         self.rows += ['{', '[]', json.dumps({'slot': 1, 'task': '../..', 'outcome': 'submitted'})]
         self.task(1, 'T-000002', 'submitted')
-        self.clean(6)
+        self.clean()
         self.assertEqual(self.folders(), ['T-000001', 'T-000002'])
         self.assertTrue(self.home.exists())
 
