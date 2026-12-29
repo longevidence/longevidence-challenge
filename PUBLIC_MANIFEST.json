@@ -9176,6 +9176,18 @@
     "sha256": "3bd1475ade4d1c66ef1b37b4ec0bad012aef5384ed8d5d99bca2a1c729181a18"
   },
   {
+    "file": "site/dist/challenge/muse/index.html",
+    "sha256": "a2560143daa370f03c231a3a058a63d4a882da04b86a64ef119ffa63c19e0611"
+  },
+  {
+    "file": "site/dist/challenge/muse/muse.css",
+    "sha256": "9bf1e310f9f77a86aca6c4df0ae2a88912b5bd9874db2fe1d055cc0b2afbbdc9"
+  },
+  {
+    "file": "site/dist/challenge/muse/muse.js",
+    "sha256": "5935a1c1862fa6c0c2569cd830133b29c2f694c0acc6021f80f7c63c7538e21a"
+  },
+  {
     "file": "site/dist/challenge/nav.js",
     "sha256": "13f144c83f018b119f6ef7b590d7411bd4cbb7b8c61aab6bcb67c6a605e71477"
   },
