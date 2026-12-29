@@ -298,3 +298,26 @@ const header = document.querySelector('.top');
 const onScroll = () => header.classList.toggle('scrolled', scrollY > 8);
 addEventListener('scroll', onScroll, {passive: true});
 onScroll();
+
+const museDialog = document.getElementById('muse-dialog');
+if (museDialog && museDialog.showModal) {
+  const invite = document.querySelector('.muse-invite');
+  const prompt = museDialog.querySelector('textarea');
+  const status = museDialog.querySelector('[role="status"]');
+  invite.hidden = false;
+  invite.querySelector('button').addEventListener('click', () => {
+    status.textContent = '';
+    museDialog.showModal();
+    prompt.scrollTop = 0;
+  });
+  museDialog.querySelector('.cta').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(prompt.value);
+      status.textContent = 'Copied ✓ Paste it into Meta Muse.';
+    } catch {
+      prompt.focus();
+      prompt.select();
+      status.textContent = 'Copy the selected text, then paste it into Meta Muse.';
+    }
+  });
+}

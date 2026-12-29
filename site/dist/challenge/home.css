@@ -348,3 +348,15 @@ main>.closer{margin-bottom:clamp(40px,6vw,72px);padding:clamp(40px,6vw,72px) cla
   .top .public-nav+.gh-link{margin-left:0}
 }
 @media(max-width:470px){.top:has(.public-nav) .brand span{display:none}}
+
+.muse-invite:not([hidden]){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:2px 12px;margin:14px 4px 0;border-top:1px solid var(--hair);padding-top:12px;font-size:14px;line-height:1.5}
+.muse-invite button{background:none;border:none;padding:6px 0;font-weight:600;color:#146c36;text-underline-offset:3px}
+.muse-invite button:hover{text-decoration:underline}
+#muse-dialog{width:min(560px,94vw);max-height:92dvh;border:0;border-radius:18px;padding:clamp(16px,4vw,28px);color:var(--ink);text-align:left}
+#muse-dialog::backdrop{background:rgba(20,20,20,.48)}
+#muse-dialog form button{float:right;border:0;background:none;width:36px;height:36px;font-size:26px;line-height:1}
+#muse-title{font:800 22px/1.4 var(--display);letter-spacing:-.03em}
+#muse-dialog p{margin-top:10px;font-size:15px;color:var(--ink-2)}
+#muse-dialog textarea{display:block;width:100%;height:min(30dvh,260px);margin:18px 0;border:1px solid var(--hair);border-radius:10px;padding:14px;background:#fafaf8;color:var(--ink);font:16px/1.5 var(--sans);resize:vertical}
+#muse-dialog .cta{justify-content:center;width:100%}
+#muse-dialog p:empty{margin:0}
