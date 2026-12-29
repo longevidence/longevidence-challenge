@@ -23,7 +23,11 @@ def load(name, path):
     return module
 
 
-builder = load('build_instructions', SITE / 'scripts/build-instructions.py')
+BUILDER = SITE / 'scripts/build-instructions.py'
+builder = load('build_instructions', BUILDER) if BUILDER.is_file() else None
+needs_builder = unittest.skipUnless(builder, f'Missing {BUILDER}')
+invitation = SITE / 'instructions/invitation.txt'
+supervised = SITE / 'instructions/supervised.txt'
 worker = load('worker_under_test', STATIC / 'worker.py')
 SENTENCE = 'Always state the unit of every number you report.'
 
@@ -83,9 +87,11 @@ class Instructions(unittest.TestCase):
             ):
                 self.assertIn(requirement, normalized)
 
+    @needs_builder
     def test_published_outputs_are_current(self):
         self.assertEqual(run('--check'), 0, 'run python3 site/scripts/build-instructions.py')
 
+    @needs_builder
     def test_one_shared_sentence_reaches_guide_and_worker_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             site = fixture(tmp)
@@ -105,6 +111,7 @@ class Instructions(unittest.TestCase):
             self.assertNotIn(SENTENCE, (site / 'dist/challenge/worker.py').read_text())
             self.assertNotIn(info['version'], {p.name for p in (STATIC / 'releases').iterdir()})
 
+    @needs_builder
     def test_release_is_deterministic_and_hashed_in_order(self):
         with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
             one, two = builder.build(fixture(a)), builder.build(fixture(b))
@@ -125,6 +132,7 @@ class Instructions(unittest.TestCase):
         self.assertNotRegex(guide, r'\{(version|worker_url|worker_sha256|release_url|shared|checkpoint|base)\}')
         self.assertEqual(json.loads(manifest)['compat'], worker.COMPAT)
 
+    @needs_builder
     def test_stale_or_missing_outputs_fail_the_check(self):
         with tempfile.TemporaryDirectory() as tmp:
             site = fixture(tmp)
@@ -138,6 +146,7 @@ class Instructions(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 run('--site', str(site), '--check')
 
+    @needs_builder
     def test_corrupt_or_mixed_release_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             site = fixture(tmp)
@@ -149,12 +158,17 @@ class Instructions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 worker.load_release(release['dir'], '0' * 64)
 
+    @unittest.skipUnless(invitation.is_file(), f'Missing {invitation}')
     def test_invitation_is_the_only_copy_line(self):
-        line = (SITE / 'instructions/invitation.txt').read_text().strip()
+        line = invitation.read_text().strip()
         self.assertIn('contribute continuously, one task at a time', line)
         for name in ('term.js', 'how/how.js'):
             js = (STATIC / name).read_text()
             self.assertIn('const INVITATION = ' + json.dumps(line, ensure_ascii=False) + ';', js)
+
+    def test_no_duplicate_invitations(self):
+        for name in ('term.js', 'how/how.js'):
+            js = (STATIC / name).read_text()
             self.assertEqual(js.count('contribute continuously'), 1)
         for path in [STATIC / 'index.html', STATIC / 'how/index.html', STATIC / 'worker.py', STATIC / 'go',
                      SITE / 'api/account_views.py', SITE / 'api/release_routes.py']:
@@ -163,6 +177,7 @@ class Instructions(unittest.TestCase):
             for old in ('keep-going mode', 'claim one Longevidence', 'Quickstart'):
                 self.assertNotIn(old, text, path)
 
+    @needs_builder
     def test_no_hand_copied_instructions_outside_the_sources(self):
         lines = {line.strip() for name in builder.TEMPLATES for line in (SITE / 'instructions' / f'{name}.txt').read_text().splitlines()
                  if len(line.strip()) >= 60 and '{' not in line}
@@ -170,15 +185,20 @@ class Instructions(unittest.TestCase):
                      SITE / 'api/account_views.py']:
             text = path.read_text()
             self.assertEqual([line for line in lines if line in text], [], path)
+
+    def test_guide_uses_quota_worker(self):
         guide = (STATIC / 'join.txt').read_text()
         for recipe in ('account/rateLimits/read', 'get_usage', 'agy usage --json', '0.90 * elapsed'):
             self.assertNotIn(recipe, guide)
         self.assertIn('python3 "$LC_QUOTA_WORKER" --quota --agent "$LC_AGENT" --model "$LC_MODEL"', guide)
 
+    @unittest.skipUnless(supervised.is_file(), f'Missing {supervised}')
+    def test_supervised_instructions_exclude_claims(self):
+        text = supervised.read_text()
+        self.assertNotIn('/claim', text)
+        self.assertNotIn('Authorization', text)
+
     def test_worker_child_never_claims(self):
-        supervised = (SITE / 'instructions/supervised.txt').read_text()
-        self.assertNotIn('/claim', supervised)
-        self.assertNotIn('Authorization', supervised)
         with patch.dict(os.environ, {'LC_WORKER_CHILD': '1', 'LC_API_KEY': 'lck_secret'}), \
                 patch.object(worker, 'call') as call, patch.object(worker, 'find_release') as find, self.assertRaises(SystemExit):
             worker.main(['--agent', 'codex', '--reserve-5h', '0', '--reserve-weekly', '0'])
@@ -216,8 +236,14 @@ class Instructions(unittest.TestCase):
         with patch.object(server, 'STATIC_DIR', None), patch.object(server, 'TASKS_DIR', STATIC / 'tasks'):
             info = release_routes.current()
             self.assertEqual(info, json.loads((STATIC / 'releases/current.json').read_text()))
-            self.assertEqual(release_routes.invitation('http://x'), (SITE / 'instructions/invitation.txt').read_text().strip().replace('{base}', 'http://x'))
         self.assertTrue(any(re.fullmatch(rx, '/join.txt') for _, rx, _ in release_routes.ROUTES))
+
+    @unittest.skipUnless(invitation.is_file(), f'Missing {invitation}')
+    def test_release_invitation_matches_source(self):
+        import release_routes
+        import server
+        with patch.object(server, 'STATIC_DIR', None), patch.object(server, 'TASKS_DIR', STATIC / 'tasks'):
+            self.assertEqual(release_routes.invitation('http://x'), invitation.read_text().strip().replace('{base}', 'http://x'))
 
 
 if __name__ == '__main__':

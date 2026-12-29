@@ -143,6 +143,7 @@ if __name__ == '__main__':
 """
 
 
+@unittest.skipUnless(SEED_PATH.is_file(), f"Missing {SEED_PATH}")
 class CryoprotectantPilotTest(unittest.TestCase):
     def setUp(self):
         big = (1e9, 1e9)

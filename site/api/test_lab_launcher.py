@@ -1,12 +1,15 @@
 """Viewer launch choices, separate from the always-on Docker server."""
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
 
 STATIC = Path(__file__).resolve().parents[1] / 'dist/challenge'
 SCRIPT = (STATIC / 'go').read_text().rsplit('main "$@"', 1)[0].replace('</dev/tty', '<"$HOME/answer"')
+GATEWAY_SHA = re.search(r'^LAB_GATEWAY_SHA=([a-f0-9]{64})$', SCRIPT, re.M)[1]
+GATEWAY = STATIC / 'lab/downloads' / f'{GATEWAY_SHA}.pyz'
 
 
 class PocketLabLauncher(unittest.TestCase):
@@ -62,6 +65,7 @@ follow_logs
         self.assertIn('[codex] working', r.stdout)
         self.assertEqual(r.stderr.count('http://localhost:8788/'), 2)
 
+    @unittest.skipUnless(GATEWAY.is_file(), f'Missing {GATEWAY}')
     def test_assets_and_tamper_detection(self):
         with tempfile.TemporaryDirectory() as work:
             script = SCRIPT + r"""

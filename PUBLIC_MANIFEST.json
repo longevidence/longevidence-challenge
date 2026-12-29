@@ -8625,7 +8625,7 @@
   },
   {
     "file": "site/api/knowledge.py",
-    "sha256": "5d77c6940e525d7fc1982bba42d122f054e7a95522dfdb1e1c64f4f63a763930"
+    "sha256": "ecdad1e3d8959cd8ed000ad7080232c8d9eae988f89c446eb1aa7dd0f3daa333"
   },
   {
     "file": "site/api/knowledge_api.py",
@@ -8733,7 +8733,7 @@
   },
   {
     "file": "site/api/server.py",
-    "sha256": "8f77e6be2d7b0c325fda2dbfcb1f0ff27e2b827f25a3720aa669b808ec298645"
+    "sha256": "c7cde783e01928e2a3007c77902471c3d1fd7aacdd9e30ec3b84ba4468abe006"
   },
   {
     "file": "site/api/sources_seed.py",
@@ -8741,7 +8741,7 @@
   },
   {
     "file": "site/api/test_accounts.py",
-    "sha256": "8646df260378d445f2bba3285ea3a8805802fddee57232d936f8ad8d4cef0920"
+    "sha256": "97964d49486b0f22da4814b27aa3043c8babd7d9e4d396b9be39d8909a823ca6"
   },
   {
     "file": "site/api/test_atlas.py",
@@ -8777,15 +8777,15 @@
   },
   {
     "file": "site/api/test_instructions.py",
-    "sha256": "40f680850c93b3477a6674fe9ab065dc28bff266122a153a2f3d931c8db76193"
+    "sha256": "84a05d2068bcbae71bce9d87d343c71c4f859c2fd163aad6cc7049018d7058b2"
   },
   {
     "file": "site/api/test_knowledge.py",
-    "sha256": "8892ca60eb1f248f4093e84b609f1e58076869d7620a5d1abd6e07059afc184b"
+    "sha256": "9e9c67e1f44c2cf054c902ee0829c619e9f98f20952770297b029e47c8e6ca63"
   },
   {
     "file": "site/api/test_lab_launcher.py",
-    "sha256": "d9faaa132f0888488e142f6944ff0359b5f53c1b38d8dc4015986af3b854bc7d"
+    "sha256": "5d17099c28a4b416a1455c55e27e212e0f98913626d6394a2f05d503e9f48412"
   },
   {
     "file": "site/api/test_lab_usage.py",
@@ -8809,7 +8809,7 @@
   },
   {
     "file": "site/api/test_mission_pilot.py",
-    "sha256": "76f4c565ef7b3dc73725d683798075b54247c0f8cf4facf958fc5be998e42987"
+    "sha256": "148a9b60a3efb28b4951105259f3861c05b785c63f0df742d1ce923353a53e8d"
   },
   {
     "file": "site/api/test_missions.py",
@@ -8841,7 +8841,7 @@
   },
   {
     "file": "site/api/test_server.py",
-    "sha256": "dd553f3aaef570afff622c5e8d1e1c65a7c670ed441faa9d7fa59c1b0739e919"
+    "sha256": "8d5a39f911545192e28e8ff5a1b48231c052442abdedf7170eaffdd131185eee"
   },
   {
     "file": "site/api/test_team.py",

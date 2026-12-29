@@ -417,9 +417,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Cache-Control', 'no-store' if ctype.startswith('application/json') else 'public, max-age=30')
         for k, v in (extra or {}).items():
             self.send_header(k, v)
-        self.end_headers()
-        if self.command != 'HEAD':
-            self.wfile.write(data)
+        try:
+            self.end_headers()
+            if self.command != 'HEAD':
+                self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
 
     def html(self, code, body):
         self.send(code, body, 'text/html; charset=utf-8')
@@ -863,6 +866,7 @@ class Handler(BaseHTTPRequestHandler):
                     suffix = '?' + urllib.parse.urlencode(tags) if tags else ''
                     return self.account_html(200, account_views.signin_page(accounts.github_ready(), campaign_query=suffix))
                 key = accounts.visible_key(c, sess)
+                c.commit()   # a key shown on the page must already work
                 msg = (q.get('msg') or [None])[0]
                 return self.account_html(200, account_views.account_page(sess, BASE, key, msg and msg[:200],
                                                                           director=account_views.director_card(sess, BASE, director_auth.account_section(c, sess))))
@@ -877,14 +881,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self.redirect('/challenge/account')
             if p == '/challenge/account/logout':
                 accounts.end_session(c, self.cookie('lc_user'))
+                c.commit()   # before the reply, here and below: the browser loads the next page at once
                 return self.redirect('/challenge/', [self.user_cookie('', 0)])
             if p == '/challenge/account/key':
                 key = accounts.new_key(c, sess['id'])
                 c.execute('UPDATE account_sessions SET new_key=? WHERE id_hash=?', (key, sess['id_hash']))
                 engine.event(c, 'account.key', sess['handle'])
+                c.commit()
                 return self.redirect('/challenge/account')
             if p == '/challenge/account/anonymous':
                 accounts.set_anonymous(c, sess['id'], field('anonymous') == '1')
+                c.commit()
                 return self.redirect('/challenge/account?msg=' + ('Your+work+now+shows+as+anonymous.' if field('anonymous') == '1' else 'Your+work+now+shows+your+handle.'))
             if p == '/challenge/account/handle':
                 try:
@@ -892,6 +899,7 @@ class Handler(BaseHTTPRequestHandler):
                 except work_types.Invalid as exc:
                     return self.account_html(400, account_views.account_page(sess, BASE, new_key=accounts.visible_key(c, sess), error=str(exc),
                                                                               director=account_views.director_card(sess, BASE, director_auth.account_section(c, sess))))
+                c.commit()
                 return self.redirect('/challenge/account?msg=Handle+saved.')
         return self.send(404, {'error': 'Not found'})
 
@@ -920,6 +928,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.private_html(403, admin_views.login_page('Your session expired. Sign in again.', accounts.github_ready()))
             if p == '/challenge/admin/logout':
                 accounts.end_session(c, self.cookie('lc_user'))
+                c.commit()
                 return self.redirect('/challenge/admin', [self.user_cookie('', 0)])
         nxt = (form.get('next') or [''])[0]
         nxt = nxt if re.fullmatch(r'/challenge/admin(/[A-Za-z0-9/_.-]{0,80})?(\?[A-Za-z0-9=&_.%-]{0,200})?', nxt) else ''

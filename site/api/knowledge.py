@@ -10,6 +10,7 @@ import sqlite3
 import threading
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 
 API = '/api/kb'
@@ -20,14 +21,19 @@ _lock = threading.Lock()
 _encoder = None
 
 
+@contextmanager
 def connect(write=False):
     import psycopg
     from psycopg.rows import dict_row
-    c = psycopg.connect(DSN, row_factory=dict_row, connect_timeout=2)
-    if not write:
-        c.read_only = True
-        c.execute("SET LOCAL statement_timeout = '2s'")
-    return c
+    with psycopg.connect(DSN, row_factory=dict_row, connect_timeout=2) as c:
+        if write:
+            # Take this before any table or row locks. CREATE INDEX takes SHARE,
+            # which blocks an embedding batch upgrading from FOR UPDATE to UPDATE.
+            c.execute('SELECT pg_advisory_xact_lock(761410)')
+        else:
+            c.read_only = True
+            c.execute("SET LOCAL statement_timeout = '2s'")
+        yield c
 
 
 def embedding(text):
@@ -380,7 +386,6 @@ def refresh():
             prior = c.execute("SELECT items FROM kb_catalog WHERE kind='dataset'").fetchone()
         catalog = get_catalog(prior['items'] if prior else [])
     with connect(write=True) as c:
-        c.execute('SELECT pg_advisory_xact_lock(761410)')
         c.execute(SCHEMA)
         if catalog:
             for kind, items in catalog.items():
@@ -393,8 +398,8 @@ def refresh():
         graph.finish(next((r['items'] for r in feeds if r['name']=='DOI metadata'),[]))
         print('records', len(graph.records), 'changed', sync(c, graph))
     if MODEL:
-        with connect(write=True) as c:
-            while True:
+        while True:
+            with connect(write=True) as c:
                 batch = c.execute("""SELECT id,title,summary FROM kb_record WHERE embedding IS NULL
                                      LIMIT 64 FOR UPDATE SKIP LOCKED""").fetchall()
                 if not batch:
@@ -402,7 +407,6 @@ def refresh():
                 for item in batch:
                     vec = embedding(item['title']+' '+item['summary'])
                     c.execute('UPDATE kb_record SET embedding=%s::vector WHERE id=%s', (vec,item['id']))
-                c.commit()
     if failed:
         sys.exit('Failed feeds: '+', '.join(failed))
 

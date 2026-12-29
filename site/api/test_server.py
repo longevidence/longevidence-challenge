@@ -11,6 +11,40 @@ import engine
 import server
 import review_store
 
+
+class ResponseWrites(unittest.TestCase):
+    def test_disconnect_releases_knowledge_and_request_slots(self):
+        from unittest.mock import MagicMock, patch
+        api = server.knowledge_api
+        for failure in ([BrokenPipeError], [None, ConnectionResetError]):
+            h = object.__new__(server.Handler)
+            h.command, h.path, h.headers = 'GET', '/api/kb/stats', {}
+            h.client_address = ('127.0.0.1', 1)
+            h.request_version, h.requestline = 'HTTP/1.1', 'GET /api/kb/stats HTTP/1.1'
+            h.wfile = MagicMock()
+            h.wfile.write.side_effect = failure
+            with patch.object(api.kb, 'DSN', 'test'), patch.object(api.kb, 'connect') as db, \
+                    patch.object(api, 'query', return_value={}), patch.object(api, 'SLOTS') as slots, \
+                    patch.object(server.ratelimit, 'inflight') as inflight, patch.object(h, 'log_message') as log, \
+                    self.assertNoLogs():
+                h.do_GET()
+            self.assertTrue(h.close_connection)
+            self.assertEqual(h.wfile.write.call_count, len(failure))
+            log.assert_called_once()
+            db.return_value.__exit__.assert_called_once_with(None, None, None)
+            slots.release.assert_called_once()
+            inflight.release.assert_called_once()
+
+    def test_query_error_is_still_logged_and_answered(self):
+        from unittest.mock import Mock, patch
+        api = server.knowledge_api
+        h = Mock(headers={})
+        with patch.object(api.kb, 'DSN', 'test'), patch.object(api.kb, 'connect'), \
+                patch.object(api, 'query', side_effect=ConnectionResetError), self.assertLogs(level='ERROR'):
+            api.handle(h, '/api/kb/stats', {}, '', None)
+        h.send.assert_called_once_with(503, {'error': 'Knowledge temporarily unavailable'})
+
+
 class PublicWorkflow(unittest.TestCase):
     def setUp(self):
         server.ratelimit.buckets = server.ratelimit.Buckets()   # every test talks from 127.0.0.1

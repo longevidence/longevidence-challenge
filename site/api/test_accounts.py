@@ -10,6 +10,7 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 import accounts
 import fake_agent
@@ -229,6 +230,22 @@ class Accounts(Fixture):
         self.assertEqual(code, 401, res)
         code, res = self.work(handle='anon-person', ip='10.1.0.23')
         self.assertEqual(code, 401, res)
+
+    def test_account_changes_are_saved_before_the_reply(self):
+        cookie = self.github_signin()
+        key, body = self.key_from(cookie)
+        csrf = re.search(r'name="csrf" value="([^"]+)"', body).group(1)
+        seen, redirect = [], server.Handler.redirect
+
+        def look(handler, location, cookies=()):
+            with server.db() as c:   # what the browser's next request would find
+                seen.append(tuple(c.execute('SELECT key_value, anonymous FROM accounts WHERE key_value IS NOT NULL').fetchone()))
+            return redirect(handler, location, cookies)
+        with patch.object(server.Handler, 'redirect', look):
+            self.req('/challenge/account/key', form={'csrf': csrf}, cookie=cookie)
+            self.req('/challenge/account/anonymous', form={'csrf': csrf, 'anonymous': '1'}, cookie=cookie)
+        self.assertNotEqual(seen[0][0], key)
+        self.assertEqual(seen[1][1], 1)
 
     def test_anonymous_credit_key_rotation_and_logout(self):
         cookie = self.github_signin()

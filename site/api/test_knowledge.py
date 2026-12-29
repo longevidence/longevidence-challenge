@@ -7,6 +7,40 @@ import knowledge as kb
 
 
 class Index(unittest.TestCase):
+    def test_refresh_locks_before_schema_and_each_embedding_batch(self):
+        from contextlib import contextmanager
+        from unittest.mock import MagicMock, patch
+
+        transactions = []
+        batches = iter([[dict(id=i, title='A', summary='B')] for i in (1, 2)] + [[]])
+
+        @contextmanager
+        def connect(*args, **kwargs):
+            c = MagicMock(read_only=False)
+            c.execute.return_value.fetchone.return_value = None
+            c.execute.return_value.fetchall.side_effect = lambda: (
+                next(batches) if 'FOR UPDATE' in c.execute.call_args.args[0] else [])
+            yield c
+            transactions.append((c.read_only, [call.args[0] for call in c.execute.call_args_list]))
+
+        modules = {name: MagicMock() for name in ('psycopg', 'psycopg.rows', 'psycopg.types.json')}
+        modules['psycopg'].connect = connect
+        with patch.dict('sys.modules', modules), patch('sys.argv', ['knowledge.py', '--feeds', '--catalog']), \
+                patch.object(kb, 'challenge_graph', return_value=kb.Graph()), patch.object(kb, 'get_catalog', return_value={}), \
+                patch.object(kb.aging_catalog, 'update', return_value=[]), patch.object(kb.aging_catalog, 'doi_titles', return_value=[]), \
+                patch.object(kb, 'MODEL', 'test'), patch.object(kb, 'embedding', return_value='[]'):
+            kb.refresh()
+        lock = 'SELECT pg_advisory_xact_lock(761410)'
+        for read_only, sql in transactions:
+            if read_only:
+                self.assertNotIn(lock, sql)
+            else:
+                self.assertEqual(sql[0], lock)
+        writes = [sql for _, sql in transactions if any('UPDATE kb_record SET embedding' in q for q in sql)]
+        self.assertEqual(len(writes), 2)
+        for sql in writes:
+            self.assertIn('FOR UPDATE', sql[1])
+
     def test_graph(self):
         db = sqlite3.connect(':memory:')
         self.addCleanup(db.close)
