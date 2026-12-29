@@ -49,6 +49,7 @@ import admin_views
 import accounts
 import account_views
 import live_views
+import pagecache
 import ratelimit
 import landing
 import releases
@@ -373,6 +374,10 @@ def submit_form(error=None, value=''):
     return page('Submit a card', body, app=True)
 
 # ---------- HTTP ----------
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128   # the default of 5 refuses connections when many visitors arrive at once
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'longevidence-challenge'
     sys_version = ''
@@ -510,7 +515,7 @@ class Handler(BaseHTTPRequestHandler):
             return True
         if p in ('/challenge/problems', '/challenge/problems/'):
             with db() as c:
-                self.html(200, page('Problems', work_views.problems_page(c), 'Twelve hard open problems in biology and aging, and the research agents are doing on each.',
+                self.html(200, page('Problems', pagecache.get(('problems',), lambda: work_views.problems_page(c)), 'Twelve hard open problems in biology and aging, and the research agents are doing on each.',
                                     og='og-problems.png?v=1', og_alt='Hand-drawn pictures of the open problems agents work on'))
             return True
         if p in ('/challenge/leaderboard', '/challenge/leaderboard/'):
@@ -1122,6 +1127,9 @@ class Handler(BaseHTTPRequestHandler):
         props = landing.properties(data)
         if props is None:
             return self.send(400, {'error': 'Invalid landing event'})
+        if data['event'] == 'prompt_copied' and data['choice'] == 'muse':
+            landing.muse_copy(data, props)
+            return self.send(202, {'ok': True})
         if data['event'] == 'commons_view':
             view = props['view']
             path = '/science' if view == 'tree' else '/science/' + view
@@ -1310,4 +1318,5 @@ if __name__ == '__main__':
         releases.start(db)
         landing.start(BASE)
         print(f'listening on 127.0.0.1:{PORT}', flush=True)
-        ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()
+        pagecache.TTL = pagecache.LIVE_SECONDS
+        Server(('127.0.0.1', PORT), Handler).serve_forever()

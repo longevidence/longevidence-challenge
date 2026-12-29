@@ -17,6 +17,7 @@ import urllib.parse
 import engine
 import knowledge as kb
 import knowledge_api as api
+import pagecache
 
 HEAD = ('<link rel="stylesheet" href="/challenge/knowledge.css?v=20261216b"><link rel="stylesheet" href="/challenge/map.css?v=8">'
         '<script defer src="/challenge/map.js?v=7"></script><script defer src="/challenge/knowledge.js?v=20261217first"></script>')
@@ -36,7 +37,7 @@ def commons(fn):
     """Run fn on a read-only Commons connection, sharing the API's concurrency slots."""
     if not kb.DSN:
         raise Offline('The Commons index is offline')
-    if not api.SLOTS.acquire(False):
+    if not api.SLOTS.acquire(timeout=2):   # a short queue, so a burst of readers is not turned away
         raise Offline('The Commons index is busy')
     try:
         with kb.connect() as c:
@@ -74,7 +75,10 @@ def handle(h, path, args, db, page, base):
                 raise LookupError(key)
             body, title = record(key, args, db, base)
         elif view in VIEWS:
-            body = commons(lambda c: knowledge_views.browser(c, dict(args, view=view), base))
+            build = lambda: commons(lambda c: knowledge_views.browser(c, dict(args, view=view), base))
+            # The unfiltered views are the same for everyone. Link labels do not change them.
+            plain = all(k in ('view', 'fragment', 's') or k.startswith('utm_') for k in args)
+            body = pagecache.get(('science', view), build) if plain else build()
             title = TITLES[view]
         else:
             with db() as c:

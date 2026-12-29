@@ -272,6 +272,14 @@ class Portfolio(unittest.TestCase):
         self.assertIn('database is locked', degraded['degraded'])
         self.assertEqual(degraded['missions'][0]['priority'], 'P1')
 
+    def test_readers_get_the_last_snapshot_while_one_rebuilds(self):
+        pv.snapshot(self.c, fresh=True)
+        ms.revise_mission(self.c, 'cryo-sim', {'priority': 'P1'}, 'admin', 'Second priority now')
+        self.c.execute("UPDATE portfolio_snapshots SET built_at=?", (engine.ago(minutes=1),))
+        with pv._rebuild:   # another request is rebuilding: do not join in, do not wait
+            self.assertNotEqual(pv.snapshot(self.c)['missions'][0]['priority'], 'P1')
+        self.assertEqual(pv.snapshot(self.c)['missions'][0]['priority'], 'P1')
+
     def test_commons_links_back_to_missions(self):
         g = kb.Graph()
         g.challenge(self.c, 'https://example.org/challenge')

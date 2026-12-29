@@ -17,8 +17,10 @@ def outstanding(c, target_id):
 def eligible(c, task, account_id, model, handle=None):
     import engine
     import model_policy as mp
+    if not account_id:
+        return False
     target = engine.submission(c, task['target_submission'])
-    if not target or not account_id or not mp.qualified(c, account_id, model, target['type']):
+    if not target or not mp.qualified(c, account_id, model, target['type']):
         return False
     if engine.same_person(handle, account_id, target['handle'], target['account_id']):
         return False

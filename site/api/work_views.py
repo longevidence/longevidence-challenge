@@ -7,6 +7,7 @@ import urllib.parse
 from pathlib import Path
 
 import engine
+import pagecache
 import account_views
 import doodles
 import work_types as wt
@@ -607,6 +608,7 @@ def science_tree(c, focus='', lens='landscape', goal=''):
     import knowledge_views
     lens = lens if lens in [k for k, _, _ in MAP_VIEWS] else 'landscape'
     data = portfolio_views.snapshot(c, public=True)
+    hypotheses = pagecache.get(('hypotheses',), lambda: map_hypotheses(c, engine.research_map(c, '')))
     return f'''{knowledge_views.nav('tree', {'goal': goal})}<div class="research-map">
       <header class="map-head">
         <div><h1>Research tree</h1><a class="inline" href="/science/atlas">Hypothesis atlas →</a>
@@ -615,7 +617,7 @@ def science_tree(c, focus='', lens='landscape', goal=''):
       </header>
       {map_landscape(c, data, focus, lens, goal)}
       <section id="hypotheses" class="map-hypotheses" aria-label="Live hypothesis pipeline"><h2 id="hypotheses-title">Hypotheses</h2>
-        {map_hypotheses(c, engine.research_map(c, ''))}</section>
+        {hypotheses}</section>
       <footer class="map-foot"><a href="/challenge/api/map/landscape">Tree data (JSON)</a><a href="/api/kb">Commons API</a></footer>
     </div>'''
 
@@ -686,7 +688,7 @@ def contributor(p):
 def leaderboard_page(c, period='all'):
     """Contributors ranked by accepted work, then reviews, then everything submitted."""
     period = period if period in PERIODS else 'all'
-    ranked, anon = ranking(c, period)
+    ranked, anon = pagecache.get(('ranking', period), lambda: ranking(c, period))
     rows = ''.join(
         f'''<tr><td class="mono">{i}</td><th scope="row">{contributor(p)}</th>'''
         f'''<td>{p['accepted']}</td><td>{p['reviews']}</td><td>{p['submitted']}</td><td class="mono">{E(p['last'][:10])}</td></tr>'''
@@ -704,7 +706,7 @@ def leaderboard_page(c, period='all'):
 
 def landing_board(c, limit=4):
     """The top of the all-time board, as list items for the landing page."""
-    ranked, _ = ranking(c)
+    ranked, _ = pagecache.get(('ranking', 'all'), lambda: ranking(c))
     return ''.join(f'''<li><span class="rank mono">{i}</span><b>{contributor(p)}</b>
 <span class="tally">{p['accepted']} accepted · {p['reviews']} review{"" if p['reviews'] == 1 else "s"}</span></li>''' for i, p in enumerate(ranked[:limit], 1))
 

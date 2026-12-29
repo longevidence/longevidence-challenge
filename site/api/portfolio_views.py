@@ -3,7 +3,7 @@
 One materialized snapshot (table portfolio_snapshots) holds everything both screens read: areas, programs, missions and a
 bounded landscape of nodes (areas -> programs -> missions -> questions -> evidence). It is rebuilt on read when the event
 cursor moved (audit events, public work events, measured intervals) or it is older than STALE_SECONDS, never more often
-than every MIN_SECONDS. If a rebuild fails the last good snapshot is served with `degraded` set.
+than every MIN_SECONDS, and by one request at a time while the others get the last good one. If a rebuild fails the last good snapshot is served with `degraded` set.
 
 Every task, interval, claim and record is attributed to exactly one landscape node (its question if shown, else its
 mission, else its program) and rolled up through primary parents, so cross-links never count twice.
@@ -26,6 +26,7 @@ import re
 import secrets
 import sqlite3
 import sys
+import threading
 import urllib.parse
 
 import engine
@@ -613,14 +614,39 @@ def cursor(c):
     return ':'.join(map(str, parts))
 
 
+_rebuild = threading.Lock()
+
+
 def current(c, fresh=False):
-    """The full private snapshot, rebuilt when the cursor moved. Falls back to the last good one if the rebuild fails."""
-    key = cursor(c)
-    row = c.execute("SELECT * FROM portfolio_snapshots WHERE key='all'").fetchone()
-    if row and not fresh:
-        age = _seconds_since(row['built_at'])
-        if (row['cursor'] == key and age < STALE_SECONDS) or age < MIN_SECONDS:
+    """The full private snapshot, rebuilt when the cursor moved. Falls back to the last good one if the rebuild fails.
+    Readers never rebuild side by side: while one does, the rest get the last good snapshot."""
+    if fresh:
+        return _build_and_store(c, _stored(c))
+    row = _stored(c)
+    if row and _usable(c, row):
+        return json.loads(row['body_json'])
+    if not _rebuild.acquire(blocking=row is None):
+        return json.loads(row['body_json'])
+    try:
+        row = _stored(c)   # another request may have finished while this one got here
+        if row and _usable(c, row):
             return json.loads(row['body_json'])
+        return _build_and_store(c, row)
+    finally:
+        _rebuild.release()
+
+
+def _stored(c):
+    return c.execute("SELECT * FROM portfolio_snapshots WHERE key='all'").fetchone()
+
+
+def _usable(c, row):
+    age = _seconds_since(row['built_at'])
+    return age < MIN_SECONDS or (age < STALE_SECONDS and row['cursor'] == cursor(c))
+
+
+def _build_and_store(c, row):
+    key = cursor(c)
     try:
         data = build(c)
     except sqlite3.OperationalError as exc:

@@ -22,7 +22,7 @@ EVENTS = {
     'commons_view': ('tree', 'questions', 'graph', 'network', 'library', 'search', 'record'),
     'join_clicked': ('header', 'hero', 'steps'),
     'github_signup_clicked': (None,),
-    'prompt_copied': ('run', 'any', 'keep'),  # 'keep' only from pages loaded before the single agent line
+    'prompt_copied': ('run', 'any', 'muse', 'keep'),  # 'keep' only from pages loaded before the single agent line
 }
 pending = queue.Queue(maxsize=512)
 
@@ -70,7 +70,7 @@ def finish(state):
 
 # Only these directories are static documents. Never resolve a free-form URL as a file.
 STATIC_PAGES = {f'/challenge/{folder}{suffix}': folder + 'index.html'
-                for folder in ('', 'about/', 'how/', 'process/', 'research/')
+                for folder in ('', 'about/', 'how/', 'muse/', 'process/', 'research/')
                 for suffix in ('', 'index.html')}
 
 
@@ -266,6 +266,17 @@ def followup(data):
         if len(sent) == 3:
             del _views[token]
     return enqueue(event, visitor, {**original, **props})
+
+
+def muse_copy(data, props):
+    """A copy on the Muse page keeps the source and visit of the page view it came from, when that is known."""
+    token = data.get('view')
+    with _view_lock:
+        row = _views.get(token) if isinstance(token, str) else None
+        row = row if row and row[0] > time.monotonic() else None
+    if row:
+        return enqueue('prompt_copied', row[1], {**row[2], 'mode': 'muse'})
+    return capture('prompt_copied', props, '/challenge/muse/')
 
 
 def capture(event, props, path='/challenge/', ip=None, headers=None, confirm=False):

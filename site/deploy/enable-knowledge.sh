@@ -19,14 +19,14 @@ cat >/etc/systemd/system/longevidence-challenge-api.service.d/knowledge.conf <<'
 EnvironmentFile=/etc/longevidence-challenge/knowledge
 ExecStart=
 ExecStart=/opt/longevidence-challenge/kb/env/bin/python /opt/longevidence-challenge/api/server.py
-MemoryMax=768M
+MemoryMax=3G
 UNIT
 cat >/etc/systemd/system/longevidence-index.timer <<'UNIT'
 [Unit]
 Description=Refresh the public research graph on this host
 [Timer]
 OnBootSec=2min
-OnUnitInactiveSec=2min
+OnUnitInactiveSec=10min
 Unit=longevidence-index.service
 [Install]
 WantedBy=timers.target

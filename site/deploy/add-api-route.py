@@ -85,9 +85,14 @@ new = documents_new.replace('/challenge/sources/\n', '/challenge/sources/ /chall
 missions_new = new
 new = missions_new.replace(paths + '\n', paths + ' /challenge/lab/sw.js\n')
 new = new.replace('\t\t@lcLanding path', '\t\theader /challenge/lab/manifest.webmanifest Content-Type application/manifest+json\n\t\t@lcLanding path')
+# The Muse page is a counted document too.
+before_muse = new
+new = before_muse.replace(documents, documents + ' /challenge/muse/ /challenge/muse/index.html')
 if new in text:
     print('API route already present; no config change.'); raise SystemExit(0)
-if missions_new in text:
+if before_muse in text:
+    old = before_muse
+elif missions_new in text:
     old = missions_new
 elif documents_new in text:
     old = documents_new

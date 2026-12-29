@@ -356,7 +356,7 @@ def branch_contributors(c, task_id):
 
 def branch_accounts(c, submission_id):
     """Account ids that must not review a submission: its author and everyone who worked on any branch of its task."""
-    sub = engine.submission(c, submission_id)
+    sub = c.execute('SELECT task_id, account_id FROM work_submissions WHERE id=?', (submission_id,)).fetchone()
     if not sub:
         return set()
     ids = {r[0] for r in c.execute('''SELECT DISTINCT a.account_id FROM attempts a WHERE a.task_id=? AND a.account_id IS NOT NULL AND

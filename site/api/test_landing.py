@@ -64,6 +64,20 @@ class Landing(test_accounts.Fixture):
         self.assertEqual(self.events.get(timeout=1)['event'], 'join_clicked')
         self.assertTrue(self.events.empty())
 
+    def test_muse_page_and_copies_keep_their_source(self):
+        self.page('/challenge/muse/?s=x1', {'Referer': 'https://t.co/secret'})
+        view = self.events.get(timeout=1)
+        self.assertEqual(view['properties']['$pathname'], '/challenge/muse/')
+        token = re.search(rb'data-view="([0-9a-f]{32})"', self.html)[1].decode()
+        self.assertEqual(self.send('prompt_copied', choice='muse', view=token)[0], 202)
+        copy = self.events.get(timeout=1)
+        self.assertEqual(copy['distinct_id'], view['distinct_id'])
+        props = copy['properties']
+        self.assertEqual((props['utm_source'], props['utm_content'], props['mode'], props['$pathname']),
+                         ('x', 'x1', 'muse', '/challenge/muse/'))
+        self.assertEqual(self.send('prompt_copied', choice='muse', view='expired')[0], 202)
+        self.assertEqual(self.events.get(timeout=1)['properties']['$pathname'], '/challenge/muse/')
+
     def test_landing_offers_the_sandbox_and_one_agent_line(self):
         html = (test_accounts.HERE.parent / 'dist/challenge/index.html').read_text()
         self.assertEqual(re.findall(r'data-mode="(\w+)"', html), ['run', 'any'])

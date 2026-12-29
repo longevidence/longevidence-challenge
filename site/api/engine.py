@@ -236,6 +236,21 @@ def program_weights(c):
         "SELECT pr.id, pr.weight*pb.weight w FROM programs pr JOIN problems pb ON pb.id=pr.problem_id WHERE pr.status='open' AND pb.status='open'")}
 
 
+def add_indexes(c):
+    """Indexes for the queries behind claims, the science tree and the research map. Runs after every migration,
+    because some of these columns are added by other modules."""
+    for ddl in (
+            'interval_attempt ON attempt_intervals(attempt_id)',
+            'node_kind ON nodes(kind, status)',
+            'node_parent ON nodes(parent_node, kind, status)',
+            'wt_question ON work_tasks(question_id, status)',
+            'wt_node ON work_tasks(node_id, type)',
+            'ws_type ON work_submissions(type, status, program_id, task_id)',
+            'ws_program ON work_submissions(program_id, status, type, updated_at)',
+            'ws_people ON work_submissions(account_id, handle, task_id, model)'):
+        c.execute('CREATE INDEX IF NOT EXISTS ' + ddl)
+
+
 def replenish(c):
     """Keep every open program supplied with standing work, so the queue never silently empties. Paused or closed
     programs and problems get nothing; mission work comes from missions.reconcile, not from here."""
@@ -265,13 +280,15 @@ def replenish(c):
 
 
 def _author(c, task):
-    """Handle, account and model of whoever's work this task evaluates, if anyone."""
+    """Handle, account and model of whoever's work this task evaluates, if anyone. Reads only those columns: ranking
+    calls this for every open review, and whole submissions are large."""
+    who = lambda sub_id: c.execute('SELECT handle, account_id, model FROM work_submissions WHERE id=?', (sub_id,)).fetchone()
     sub = None
     if task['target_submission']:
-        sub = submission(c, task['target_submission'])
+        sub = who(task['target_submission'])
     elif task['node_id'] and task['type'] == 'redteam':
         origin = c.execute('SELECT origin_submission FROM nodes WHERE id=?', (task['node_id'],)).fetchone()
-        sub = submission(c, origin[0]) if origin and origin[0] else None
+        sub = who(origin[0]) if origin and origin[0] else None
     return (sub['handle'], sub['account_id'], sub['model']) if sub else (None, None, None)
 
 

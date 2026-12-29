@@ -151,8 +151,14 @@ def _charged(rows, since):
     hours = {}
     for spans in groups.values():
         cuts = sorted({t for s, e, _ in spans for t in (s, e)})
+        starts, ends = defaultdict(list), defaultdict(list)
+        for s, e, i in spans:
+            starts[s].append(i)
+            ends[e].append(i)
+        live = set()   # walk along the cuts, so the cost does not grow with the square of the history
         for a, b in zip(cuts, cuts[1:]):
-            live = [i for s, e, i in spans if s <= a and e >= b]
+            live.difference_update(ends[a])
+            live.update(starts[a])
             for i in live:
                 hours[i] = hours.get(i, 0.0) + (b - a).total_seconds() / 3600 / len(live)
     return hours
@@ -359,6 +365,8 @@ def rank(c, x, w, scope=None, limit=20, rejected=None, *, routing=None, compare_
     mine = _mine(c, w)
     caps, hw, auto = w['caps'], w['hardware'], scope is None
     ranked_at = datetime.datetime.now(datetime.timezone.utc)
+    # Ranking runs many times on one context. Whose work a task checks does not change within it.
+    authors, reviewers = x.setdefault('authors', {}), x.setdefault('reviewers', {})
     why_not = (lambda k: rejected.__setitem__(k, rejected.get(k, 0) + 1)) if rejected is not None else (lambda k: None)
     scored = []
     for t in x['tasks']:
@@ -397,14 +405,19 @@ def rank(c, x, w, scope=None, limit=20, rejected=None, *, routing=None, compare_
             why_not('flood limit: hypotheses awaiting red-team')
             continue
         if t['type'] in ('review', 'replicate', 'redteam'):
-            a_handle, a_account, a_model = engine._author(c, t)
+            if t['id'] not in authors:
+                authors[t['id']] = engine._author(c, t)
+            a_handle, a_account, a_model = authors[t['id']]
             if engine.self_eval_blocked(w['handle'], w['account_id'], w['model'], a_handle, a_account, a_model):
                 why_not('checks work by you or your model')
                 continue
-            if w['account_id'] and t['target_submission'] and w['account_id'] != a_account and \
-                    w['account_id'] in handoffs.branch_accounts(c, t['target_submission']):
-                why_not('checks work you contributed to')
-                continue   # people who worked on a branch don't review it
+            target = t['target_submission']
+            if w['account_id'] and target and w['account_id'] != a_account:
+                if target not in reviewers:
+                    reviewers[target] = handoffs.branch_accounts(c, target)
+                if w['account_id'] in reviewers[target]:
+                    why_not('checks work you contributed to')
+                    continue   # people who worked on a branch don't review it
         pending = t['type'] == 'review' and t.get('target_submission') in x['pending_reviews']
         if pending:
             import review_policy
@@ -627,7 +640,7 @@ def forecast(c, limit=20, window_hours=WINDOW_HOURS):
     x = context(c, window_hours, readonly=True)
     w = worker(None, None, hardware=ANY, protocol=2)
     rejected = {}
-    pool = rank(c, x, w, None, limit=100000, rejected=rejected)
+    pool = rank(c, x, w, None, limit=100000, rejected=rejected, compare_shadow=False)
     fleet = [h for h in (clean_hardware(json.loads(r[0])) for r in c.execute("SELECT DISTINCT hardware_json FROM attempts WHERE started_at>?",
                                                                             (engine.ago(days=7),))) if h and (h['ram_gb'] or h['gpus'])]
     needs_of = lambda t: json.loads(t.get('needs_json') or '{}')
@@ -672,7 +685,7 @@ def forecast(c, limit=20, window_hours=WINDOW_HOURS):
         conflicts.append(f'Targets plus protected commitments add up to {total_target + total_protected:.0%}; protected commitments are met first.')
     nxt = []
     for _ in range(limit):
-        top = rank(c, x, w, None, limit=1)
+        top = rank(c, x, w, None, limit=1, compare_shadow=False)
         if not top:
             break
         t = top[0]

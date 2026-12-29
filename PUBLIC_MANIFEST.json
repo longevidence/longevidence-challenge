@@ -8521,7 +8521,7 @@
   },
   {
     "file": "site/README.md",
-    "sha256": "c77cd6a03beda14f50e71fe415d23573a6bdc7299f4c15de04b40c7b15658497"
+    "sha256": "ce131986c8fc6de14932d84c51bb5ce31155b9644885c7d87790165e1c921b37"
   },
   {
     "file": "site/api/account_views.py",
@@ -8601,7 +8601,7 @@
   },
   {
     "file": "site/api/dispatch.py",
-    "sha256": "660a132f8ce2caf8b9966162a0577796468c231aa78012ef5b31e827453f1706"
+    "sha256": "cf30814c3751c3ea57c44cf584fe16b1fa2259c39aa1b932163207580f6b8d96"
   },
   {
     "file": "site/api/doodles.py",
@@ -8609,7 +8609,7 @@
   },
   {
     "file": "site/api/engine.py",
-    "sha256": "e5450651be885af81280589451dd46a003f1ee004480538f989c61587f7dca3e"
+    "sha256": "58be2e028d146845fbff21b7dfe7ff1fa2bfcf87cd137d3a4b1dd35b570f9464"
   },
   {
     "file": "site/api/fake_agent.py",
@@ -8621,7 +8621,7 @@
   },
   {
     "file": "site/api/handoffs.py",
-    "sha256": "ddde2576429262f5e8f9252377731c7773734c7800b402faade10d06fb4d33a1"
+    "sha256": "41dde27764cf1fd1b8cb7c8a1be41fc4f12ee71c80505ddb9b4e5ed800e8286e"
   },
   {
     "file": "site/api/knowledge.py",
@@ -8645,7 +8645,7 @@
   },
   {
     "file": "site/api/landing.py",
-    "sha256": "122d5d47758206d682b2069d56ae3cf26240e38e26bc2771809e38556e359c3c"
+    "sha256": "0127b112df0e076b06963f53f540ccdc286860d3eac235ce223ca10ddf660071"
   },
   {
     "file": "site/api/live_views.py",
@@ -8657,7 +8657,7 @@
   },
   {
     "file": "site/api/mission_routes.py",
-    "sha256": "a00cd95209651b854816a30d6114772381ee271741a7ee81a756e3a5a6cca5d0"
+    "sha256": "fc8fc26d4879687ee57cf9cfb6ec0eaf007a788c0a4a0fcd9d8d0bc9fa38e2ff"
   },
   {
     "file": "site/api/missions.py",
@@ -8668,12 +8668,16 @@
     "sha256": "a377cf31065e28494e5e4926344f645296d21ee42baea9040dd4949d1550640c"
   },
   {
+    "file": "site/api/pagecache.py",
+    "sha256": "dceff74ca8eca127821e94b17e2a6c3ff26de331dea849d9069b74b29ed14d15"
+  },
+  {
     "file": "site/api/pocket-lab-status.json",
     "sha256": "5d15e2fbbb6cdec0b9c63cf09c8911e968637920724955035314b98c2e923828"
   },
   {
     "file": "site/api/portfolio_views.py",
-    "sha256": "ce3ff745a8abea83e1730260bccba11e34acd291ff27cf7dad472110e3dc199e"
+    "sha256": "ef2997cfe4cbcde25c1822de25db3adacf0df51c4c47d294bf70bd9e38d4fb4c"
   },
   {
     "file": "site/api/ratelimit.py",
@@ -8689,7 +8693,7 @@
   },
   {
     "file": "site/api/review_policy.py",
-    "sha256": "524542309be97f1f157669646654f437180373dcb92cfab195af34a4b6c3e255"
+    "sha256": "9d89011a78129f5cf8ba61d07fb5db8baacda23f756303d2ae137be7ee724478"
   },
   {
     "file": "site/api/review_store.py",
@@ -8713,7 +8717,7 @@
   },
   {
     "file": "site/api/science.py",
-    "sha256": "5188e4a51fa979f797967821c49e58cefb5b5e2aac610a88133463895714847a"
+    "sha256": "5535d670ee30db57f1d821a04eb6038078af53f3359d7c0e345f00ccd3204eb0"
   },
   {
     "file": "site/api/scientific_memory.py",
@@ -8729,7 +8733,7 @@
   },
   {
     "file": "site/api/server.py",
-    "sha256": "38d224d043a0bdbc8e562e5373221f708d73a95ac3a46c140ad1fc763b0ae71e"
+    "sha256": "8f77e6be2d7b0c325fda2dbfcb1f0ff27e2b827f25a3720aa669b808ec298645"
   },
   {
     "file": "site/api/sources_seed.py",
@@ -8793,7 +8797,7 @@
   },
   {
     "file": "site/api/test_landing.py",
-    "sha256": "d3c62b2ccf6c4155918d1217a955dd05c2866c931300635f6621c90ccd7d80d1"
+    "sha256": "3a3e6cba55ddca0deeacd62dc86734f3b5df6eb74aaba25a996c5d520b5e0e8e"
   },
   {
     "file": "site/api/test_launcher.py",
@@ -8812,8 +8816,12 @@
     "sha256": "b14031c4006f5fae8c10f437c95b0e13762a82b4e20873f2d77ba85a944c0fda"
   },
   {
+    "file": "site/api/test_pagecache.py",
+    "sha256": "ed40c30b98275cdfa329ed780a08344f870c67e2134236d60275790b137fde18"
+  },
+  {
     "file": "site/api/test_portfolio.py",
-    "sha256": "635363cc629a3704a396c11f37a5887aa5328a97c74226b99429097683d1a87a"
+    "sha256": "41f5e48dbf91c539e8369b84c2f261f8ecef6eab582335b0a1c6f561e1ae89b9"
   },
   {
     "file": "site/api/test_quota.py",
@@ -8845,11 +8853,11 @@
   },
   {
     "file": "site/api/work_views.py",
-    "sha256": "cdb7b1eaa9bb156a85b6814de77c78999f578675be78b7b9fc384d1c9817e794"
+    "sha256": "fe499a6bec53f2ec028e37fe63f2e186ea4a5f3a33ba0a2740ca7a3825dfc74a"
   },
   {
     "file": "site/deploy/add-api-route.py",
-    "sha256": "b8a9dc93265d28947179f9ccf4e82938f73bd68b70ec38054a001629992a8444"
+    "sha256": "02b0980c389c6436a090c50db09d1a15a627b5c1367b18877901d8c2db00c4aa"
   },
   {
     "file": "site/deploy/add-caddy-route.py",
@@ -8877,7 +8885,7 @@
   },
   {
     "file": "site/deploy/enable-knowledge.sh",
-    "sha256": "90920610b6de02bb9b626ff4285f7c0847b91a4e4b9508baf97ef5b2626b6067"
+    "sha256": "58b3c2573377708be14014b61c1de3705b6894e31a636afa202ad6c862972374"
   },
   {
     "file": "site/deploy/install-knowledge.sh",
@@ -9193,7 +9201,7 @@
   },
   {
     "file": "site/dist/challenge/muse/index.html",
-    "sha256": "07691095e7f41eed364c4404ac8ccd94f174d4c45f58f31e033e27c35c5f910f"
+    "sha256": "ecfd4b7ee62485e249f9570d8c5ff2d7d536c49b5765cf05fbcb3b1c55d66136"
   },
   {
     "file": "site/dist/challenge/muse/muse.css",
@@ -9201,7 +9209,7 @@
   },
   {
     "file": "site/dist/challenge/muse/muse.js",
-    "sha256": "5935a1c1862fa6c0c2569cd830133b29c2f694c0acc6021f80f7c63c7538e21a"
+    "sha256": "98d329bbd012ddb41f91b5115cdf04abbe35309b201cf3e84b49787903810f04"
   },
   {
     "file": "site/dist/challenge/nav.js",

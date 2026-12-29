@@ -63,3 +63,5 @@ def migrate(c):
             continue
         if hasattr(mod, 'migrate'):
             mod.migrate(c)
+    import engine
+    engine.add_indexes(c)
