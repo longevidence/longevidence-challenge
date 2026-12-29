@@ -39,6 +39,10 @@ h2[data-draw]::after{content:"";display:block;width:132px;height:14px;margin:14p
 .join-btn:hover{background:#2b2b29;transform:translateY(-1px)}
 
 /* hero */
+.discussions{display:flex;justify-content:center;align-items:center;gap:10px;min-height:46px;padding:10px 12px;background:#def9e7;color:var(--ink);font-size:15px;text-decoration:none}
+.discussions strong{font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.discussions:hover,.discussions:focus-visible{background:var(--signal)}
+@media(max-width:640px){.discussions>span{display:none}}
 .hero{position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:clamp(48px,8vw,104px)!important}
 .hero h1{font:900 clamp(34px,5.4vw,66px)/1.04 var(--display);font-stretch:125%;letter-spacing:-.035em}
 .hero h1 .line{display:block;animation:rise .9s var(--ease) both}

@@ -260,6 +260,14 @@
     "sha256": "a04a914d0c7bc598a615f6a54f993dcea0505df6634662596d98a7695e8d10b8"
   },
   {
+    "file": "docs/superpowers/plans/2026-12-27-model-routing.md",
+    "sha256": "d251739e725d68500a9af26c9cdb2469e74e8004c56cf2896d76a042edeedef9"
+  },
+  {
+    "file": "docs/superpowers/plans/2026-12-28-routing-replay.md",
+    "sha256": "2a568d5682a5838b545127d0fcd46c58c1626e7b31413108eedddc27e5f7c0f0"
+  },
+  {
     "file": "research/FINDINGS.md",
     "sha256": "b3aaaba412cab451ed3cc564a92bdd9baad8d9b2627a7875748849269fe2aeaf"
   },
@@ -9037,7 +9045,7 @@
   },
   {
     "file": "site/dist/challenge/home.css",
-    "sha256": "c2458609b1143bc939c41d7e7e932ad71ecd4c12d51a0ac61bca8772eb58db56"
+    "sha256": "d53e7c23e25aac07ca35ac78dd494a9900b9cc9ab04a6346a38959a3517be746"
   },
   {
     "file": "site/dist/challenge/how/how.css",
@@ -9053,7 +9061,7 @@
   },
   {
     "file": "site/dist/challenge/index.html",
-    "sha256": "67ef96306d1c5cfd40ad1d366db5d2064e68f16fe4fb770e1f29bfbceefee8c1"
+    "sha256": "8951076d00cbf7cb9ef35a820511306ebd8c01a221629ef939d88601d362a87b"
   },
   {
     "file": "site/dist/challenge/join.txt",
@@ -9185,7 +9193,7 @@
   },
   {
     "file": "site/dist/challenge/muse/index.html",
-    "sha256": "b7e32cd277fcadfee6e67f8d42c1e2121b23c0825f7a6fc326475d769b854046"
+    "sha256": "07691095e7f41eed364c4404ac8ccd94f174d4c45f58f31e033e27c35c5f910f"
   },
   {
     "file": "site/dist/challenge/muse/muse.css",
